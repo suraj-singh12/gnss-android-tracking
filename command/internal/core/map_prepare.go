@@ -12,8 +12,8 @@ package core
 import (
 	"bufio"
 	"context"
-	"encoding/binary"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -48,20 +48,20 @@ const (
 )
 
 type prepJobState struct {
-	ID          string   `json:"id"`
-	Stage       string   `json:"stage"`
-	Detail      string   `json:"detail,omitempty"`
-	Error       string   `json:"error,omitempty"`
-	Consent     bool     `json:"awaiting_consent,omitempty"`
-	Cancelled   bool     `json:"cancelled,omitempty"`
-	MapID       string   `json:"map_id,omitempty"`
-	Missing     []string `json:"missing,omitempty"`
-	Started     string   `json:"started"`
-	Updated     string   `json:"updated"`
-	Received    int64    `json:"received_bytes"`
+	ID          string     `json:"id"`
+	Stage       string     `json:"stage"`
+	Detail      string     `json:"detail,omitempty"`
+	Error       string     `json:"error,omitempty"`
+	Consent     bool       `json:"awaiting_consent,omitempty"`
+	Cancelled   bool       `json:"cancelled,omitempty"`
+	MapID       string     `json:"map_id,omitempty"`
+	Missing     []string   `json:"missing,omitempty"`
+	Started     string     `json:"started"`
+	Updated     string     `json:"updated"`
+	Received    int64      `json:"received_bytes"`
 	Circle      [2]float64 `json:"centre"`
-	RadiusM     float64  `json:"radius_m"`
-	Recoverable bool     `json:"recoverable,omitempty"`
+	RadiusM     float64    `json:"radius_m"`
+	Recoverable bool       `json:"recoverable,omitempty"`
 }
 
 type prepJob struct {
@@ -859,7 +859,7 @@ func worldCoverTileName(lat, lon int) string {
 // aligned to multiples of 3 and named by their lower-left (south-west) corner.
 func worldCoverTilesFor(bounds [4]float64) [][2]int {
 	base := func(v float64) int {
-		return int(math.Floor(v / 3)) * 3
+		return int(math.Floor(v/3)) * 3
 	}
 	south, west := base(bounds[1]), base(bounds[0])
 	north, east := base(bounds[3]), base(bounds[2])
@@ -1032,7 +1032,7 @@ func assembleElevationGrid(ctx context.Context, hgtPaths []string, bounds [4]flo
 		return g, errors.New("area exceeds the numeric elevation grid limit — choose a smaller radius")
 	}
 	g = terrainGrid{
-		Bounds: [4]float64{float64(w) / 3600, float64(s) / 3600, float64(e) / 3600, float64(n) / 3600},
+		Bounds:  [4]float64{float64(w) / 3600, float64(s) / 3600, float64(e) / 3600, float64(n) / 3600},
 		Columns: e - w + 1, Rows: n - s + 1, ArcSeconds: 1,
 		Source: "Mapzen Terrain Tiles · AWS Open Data · Skadi composite", Datum: "EGM96",
 		Components: components, Provenance: provenance,
@@ -1530,6 +1530,7 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	if data == nil {
 		var e error
 		data, e = p.request(ctx, "GET", catalog, "")
+		fresh := e == nil
 		if e != nil {
 			// offline repeat preparation must not depend on catalog freshness:
 			// the cached copy is safe because every artifact it names is
@@ -1543,11 +1544,15 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 				return nil, errors.New("regional source catalog unavailable — check network connection")
 			}
 		}
-		if e = os.MkdirAll(cache, 0700); e == nil {
-			if os.WriteFile(index+".tmp", data, 0600) == nil {
-				_ = os.Remove(index)
-				if os.Rename(index+".tmp", index) == nil {
-					_ = os.WriteFile(index+".sha256", []byte(shaMap(data)+"\n"+catalog), 0600)
+		// only a genuinely fresh response may renew the cache: rewriting the
+		// stale fallback copy would reset its age and pin outdated coverage
+		if fresh {
+			if e = os.MkdirAll(cache, 0700); e == nil {
+				if os.WriteFile(index+".tmp", data, 0600) == nil {
+					_ = os.Remove(index)
+					if os.Rename(index+".tmp", index) == nil {
+						_ = os.WriteFile(index+".sha256", []byte(shaMap(data)+"\n"+catalog), 0600)
+					}
 				}
 			}
 		}
@@ -1622,8 +1627,8 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 			wcCached++
 		}
 	}
-	const demTileAvg = 12 << 20 // observed compressed Skadi gzip average, conservative
-	const wcTileAvg = 120 << 20   // observed WorldCover tile average, conservative
+	const demTileAvg = 12 << 20       // observed compressed Skadi gzip average, conservative
+	const wcTileAvg = 120 << 20       // observed WorldCover tile average, conservative
 	const maxRegionBytes = 1500 << 20 // beyond this the extract is continent-scale and absurd for a local map
 	if !cached && regionBytes > maxRegionBytes {
 		return nil, errors.New("only a continent-scale source covers this area, which is unreasonable for a local map — choose an area away from region boundaries")
