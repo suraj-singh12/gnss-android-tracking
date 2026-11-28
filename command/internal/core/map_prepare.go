@@ -1317,6 +1317,14 @@ func (s *Store) runPrepJob(ctx context.Context, p *mapProvider, job *prepJob, c 
 
 // prepPipeline is the single-attempt pipeline body.
 func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, plan mapPlan, packDir, work string, emit func(string)) error {
+	// subprocess paths must stay valid even when the daemon was launched with
+	// relative -db paths: pack commands resolve against absolute locations only
+	if abs, e := filepath.Abs(work); e == nil {
+		work = abs
+	}
+	if abs, e := filepath.Abs(packDir); e == nil {
+		packDir = abs
+	}
 	id := job.snapshot().ID
 	// budget machinery: all downloads count against this job's consent ledger
 	budget := &mapBudget{s: s, id: id, emit: func(ev DEMProgress) {
@@ -1523,7 +1531,17 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 		var e error
 		data, e = p.request(ctx, "GET", catalog, "")
 		if e != nil {
-			return nil, errors.New("regional source catalog unavailable — check network connection")
+			// offline repeat preparation must not depend on catalog freshness:
+			// the cached copy is safe because every artifact it names is
+			// content-verified against its own sha256 before use
+			if stale, se := os.ReadFile(index); se == nil && len(stale) > 0 {
+				if hash, he := os.ReadFile(index + ".sha256"); he == nil && string(hash) == shaMap(stale)+"\n"+catalog {
+					data, e = stale, nil
+				}
+			}
+			if e != nil {
+				return nil, errors.New("regional source catalog unavailable — check network connection")
+			}
 		}
 		if e = os.MkdirAll(cache, 0700); e == nil {
 			if os.WriteFile(index+".tmp", data, 0600) == nil {
@@ -1675,6 +1693,13 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 		if pack == nil {
 			failure(w, 422, "pack_required", errors.New("preparation tools are not installed — set them up first"))
 			return true
+		}
+		packBin := filepath.Join(s.prepPackRoot(), pack.Dir, "bin")
+		for _, tool := range []string{"osmium", "ogr2ogr", "gdalwarp", "gdal_translate", "gdaladdo", "gdaldem", "gnss-mvt-repair"} {
+			if _, e := os.Stat(filepath.Join(packBin, tool)); e != nil {
+				failure(w, 422, "pack_outdated", errors.New("installed preparation tools are incomplete for automated preparation — update them with Set up preparation tools"))
+				return true
+			}
 		}
 		if !terrainPreparation.TryLock() {
 			failure(w, 409, "map_busy", errors.New("another map preparation is active"))
