@@ -3758,6 +3758,7 @@ async function pollPrepJob() {
     const st = d.state;
     if (!st || st === "none" || typeof st === "string") return;
     enhancedPrep.job = st;
+    enhancedPrep.transfer = d.transfer || null;
     const stageEl = $("prep-enhanced-stage"),
       detailEl = $("prep-enhanced-detail");
     if (st.stage === "complete") {
@@ -3817,8 +3818,14 @@ async function approvePrepEscalation() {
   if (!st) return;
   $("prep-enhanced-approve").disabled = true;
   try {
-    const asked = st.required_bytes || 0;
-    const allowance = (st.approved_bytes || 0) + Math.max(asked, 50e6);
+    const transfer = enhancedPrep.transfer || {};
+    // the ledger validates cumulative allowance against the outstanding
+    // requirement — approve exactly what it asks for, never a guess
+    const allowance = transfer.approval_required_bytes || 0;
+    if (!allowance) {
+      $("prep-enhanced-approve").disabled = false;
+      return;
+    }
     if (!confirm(`Approve up to ${fmtMB(allowance)} total download for this preparation? The download continues automatically and nothing incomplete is ever published.`)) {
       $("prep-enhanced-approve").disabled = false;
       return;
@@ -4154,13 +4161,17 @@ function initializeMapModal() {
     $("confirm-map-cost").checked = true;
     $("confirm-map-cost").dispatchEvent(new Event("change"));
   }, true);
+  // capture the original plan-actions row before moving its children out:
+  // the enhanced preparation blocks added ahead of it carry their own
+  // .map-actions rows, which must survive this redesign
+  const planActionsRow = $("preview-map").closest(".map-actions");
   const technical = el("details");
   technical.append(
     el("summary", "Coverage, sources & resource limits"),
     $("map-plan-details"),
     $("preview-map"),
   );
-  form.querySelector(".map-actions").remove();
+  if (planActionsRow) planActionsRow.remove();
   get.append(technical);
   technical.hidden = true;
   // The old details container now has no plan content; remove that empty wrapper.
@@ -4196,13 +4207,19 @@ function initializeMapModal() {
     $("download-map").disabled = true;
     $("download-map").setAttribute("aria-busy", "true");
     try {
-      if (!preparedMap) {
-        const expected = preparationRevision + 1;
-        await $("preview-map").onclick();
-        if (preparationRevision !== expected) return;
-      }
-      if (preparedMap && !preparedMap.plan?.unsupported)
+      if (enhancedMode() && enhancedPrep.estimate) {
+        // enhanced preparation never sets preparedMap: dispatch directly to the
+        // original handler, which routes into startRadiusDownload
         await originalDownload();
+      } else {
+        if (!preparedMap) {
+          const expected = preparationRevision + 1;
+          await $("preview-map").onclick();
+          if (preparationRevision !== expected) return;
+        }
+        if (preparedMap && !preparedMap.plan?.unsupported)
+          await originalDownload();
+      }
     } finally {
       primaryPending = false;
       $("download-map").removeAttribute("aria-busy");
