@@ -15,7 +15,7 @@ import (
 	"sync"
 )
 
-const terrainLimit = 1024 * 1024
+const terrainLimit = 9*1024*1024 - 480*1024 // GTERR001 grids up to the 2048-dimension cap (enhanced preparation) plus metadata
 
 var terrainPreparation sync.Mutex // at most one bounded upload/decoder at a time
 var hgtName = regexp.MustCompile(`^([NS])(\d{2})([EW])(\d{3})\.hgt$`)
