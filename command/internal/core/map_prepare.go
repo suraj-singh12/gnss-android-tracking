@@ -187,6 +187,50 @@ type pbfCacheEntry struct {
 // acquireRegionalPBF returns the path of a verified cached regional PBF covering
 // the bounds, downloading it through the consent-counted transport when missing.
 // Discovery reuses the existing catalog/footprint/publisher validation exactly;
+// loadRegionCatalog resolves the regional source index fresh-first, falling
+// back to a hash-verified stale copy when the network is unreachable. The
+// fallback is safe because every artifact the catalog names is independently
+// content-verified before use. Only genuinely fresh bytes renew the cache, so
+// a fallback never resets its age or pins outdated coverage after reconnection.
+func loadRegionCatalog(ctx context.Context, p *mapProvider, cache, catalog string) ([]byte, error) {
+	index := filepath.Join(cache, "regions.json")
+	var data []byte
+	if st, e := os.Stat(index); e == nil && time.Since(st.ModTime()) < 24*time.Hour && st.Size() <= mapLimit {
+		data, _ = os.ReadFile(index)
+		hash, _ := os.ReadFile(index + ".sha256")
+		if string(hash) != shaMap(data)+"\n"+catalog {
+			data = nil
+		}
+	}
+	if data != nil {
+		return data, nil
+	}
+	data, err := p.request(ctx, "GET", catalog, "")
+	if err != nil {
+		if stale, se := os.ReadFile(index); se == nil && len(stale) > 0 {
+			if hash, he := os.ReadFile(index + ".sha256"); he == nil && string(hash) == shaMap(stale)+"\n"+catalog {
+				return stale, nil
+			}
+		}
+		return nil, errors.New("regional source catalog unavailable — check network connection")
+	}
+	var check struct {
+		Features []regionFeature `json:"features"`
+	}
+	if json.Unmarshal(data, &check) != nil || len(check.Features) == 0 {
+		return nil, errors.New("invalid regional source index")
+	}
+	if os.MkdirAll(cache, 0700) == nil {
+		if os.WriteFile(index+".tmp", data, 0600) == nil {
+			_ = os.Remove(index)
+			if os.Rename(index+".tmp", index) == nil {
+				_ = os.WriteFile(index+".sha256", []byte(shaMap(data)+"\n"+catalog), 0600)
+			}
+		}
+	}
+	return data, nil
+}
+
 // the difference from the legacy path is durability: the file is the enhanced
 // pipeline's input, so it is retained and content-verified on reuse.
 func (s *Store) acquireRegionalPBF(ctx context.Context, p *mapProvider, job *prepJob, bounds [4]float64) (string, *pbfCacheEntry, error) {
@@ -197,39 +241,14 @@ func (s *Store) acquireRegionalPBF(ctx context.Context, p *mapProvider, job *pre
 	if e := os.MkdirAll(filepath.Join(cache, "pbf"), 0700); e != nil {
 		return "", nil, e
 	}
-	// catalog discovery — same source as the legacy path
 	catalog := p.catalog
 	if catalog == "" {
 		catalog = "https://download.geofabrik.de/index-v1.json"
 	}
-	index := filepath.Join(cache, "regions.json")
-	var data []byte
-	if st, e := os.Stat(index); e == nil && time.Since(st.ModTime()) < 24*time.Hour && st.Size() <= mapLimit {
-		data, _ = os.ReadFile(index)
-		hash, _ := os.ReadFile(index + ".sha256")
-		if string(hash) != shaMap(data)+"\n"+catalog {
-			data = nil
-		}
-	}
-	if data == nil {
-		job.set(prepStageDownload, "checking regional source catalog")
-		var e error
-		data, e = p.request(ctx, "GET", catalog, "")
-		if e != nil {
-			return "", nil, e
-		}
-		var check struct {
-			Features []regionFeature `json:"features"`
-		}
-		if json.Unmarshal(data, &check) != nil || len(check.Features) == 0 {
-			return "", nil, errors.New("invalid regional source index")
-		}
-		if e = os.WriteFile(index+".tmp", data, 0600); e == nil {
-			_ = os.Remove(index)
-			if os.Rename(index+".tmp", index) == nil {
-				_ = os.WriteFile(index+".sha256", []byte(shaMap(data)+"\n"+catalog), 0600)
-			}
-		}
+	job.set(prepStageDownload, "checking regional source catalog")
+	data, cerr := loadRegionCatalog(ctx, p, cache, catalog)
+	if cerr != nil {
+		return "", nil, cerr
 	}
 	var root struct {
 		Features []regionFeature `json:"features"`
@@ -1518,44 +1537,9 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 		catalog = "https://download.geofabrik.de/index-v1.json"
 	}
 	cache := s.path + ".map-cache"
-	index := filepath.Join(cache, "regions.json")
-	var data []byte
-	if st, e := os.Stat(index); e == nil && time.Since(st.ModTime()) < 24*time.Hour && st.Size() <= mapLimit {
-		data, _ = os.ReadFile(index)
-		hash, _ := os.ReadFile(index + ".sha256")
-		if string(hash) != shaMap(data)+"\n"+catalog {
-			data = nil
-		}
-	}
-	if data == nil {
-		var e error
-		data, e = p.request(ctx, "GET", catalog, "")
-		fresh := e == nil
-		if e != nil {
-			// offline repeat preparation must not depend on catalog freshness:
-			// the cached copy is safe because every artifact it names is
-			// content-verified against its own sha256 before use
-			if stale, se := os.ReadFile(index); se == nil && len(stale) > 0 {
-				if hash, he := os.ReadFile(index + ".sha256"); he == nil && string(hash) == shaMap(stale)+"\n"+catalog {
-					data, e = stale, nil
-				}
-			}
-			if e != nil {
-				return nil, errors.New("regional source catalog unavailable — check network connection")
-			}
-		}
-		// only a genuinely fresh response may renew the cache: rewriting the
-		// stale fallback copy would reset its age and pin outdated coverage
-		if fresh {
-			if e = os.MkdirAll(cache, 0700); e == nil {
-				if os.WriteFile(index+".tmp", data, 0600) == nil {
-					_ = os.Remove(index)
-					if os.Rename(index+".tmp", index) == nil {
-						_ = os.WriteFile(index+".sha256", []byte(shaMap(data)+"\n"+catalog), 0600)
-					}
-				}
-			}
-		}
+	data, cerr := loadRegionCatalog(ctx, p, cache, catalog)
+	if cerr != nil {
+		return nil, cerr
 	}
 	var root struct {
 		Features []regionFeature `json:"features"`
