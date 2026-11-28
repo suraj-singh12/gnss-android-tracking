@@ -37,27 +37,28 @@ type prepPackRelease struct {
 
 // prepPackReleases pins the official artifacts. The digests are measured from
 // the exact CI-built candidate archives validated for this issue; the operator
-// publishes those same verified artifacts at the official location. Empty
-// digests are placeholders filled when the operator publishes — acquisition
-// for such targets fails honestly before any download begins.
+// publishes those same verified artifacts byte-identical at the official
+// location: the release tagged preparation-pack-v1.1.0 in this repository,
+// with the three artifact files of preparation-pack CI run 46200618904
+// attached unmodified.
 var prepPackReleases = map[string]prepPackRelease{
 	"linux-x64": {
 		Version: "1.1.0",
 		URL:     "https://github.com/suraj-singh12/gnss-android-tracking/releases/download/preparation-pack-v1.1.0/gnss-prep-pack-linux-x64.tar.gz",
 		SHA256:  prepPackDigestLinuxX64,
-		Bytes:   66768402,
+		Bytes:   66773553,
 	},
 	"windows-x64": {
 		Version: "1.1.0",
 		URL:     "https://github.com/suraj-singh12/gnss-android-tracking/releases/download/preparation-pack-v1.1.0/gnss-prep-pack-windows-x64.zip",
 		SHA256:  prepPackDigestWindowsX64,
-		Bytes:   0,
+		Bytes:   61208564,
 	},
 	"macos-arm64": {
 		Version: "1.1.0",
 		URL:     "https://github.com/suraj-singh12/gnss-android-tracking/releases/download/preparation-pack-v1.1.0/gnss-prep-pack-macos-arm64.tar.gz",
 		SHA256:  prepPackDigestMacosARM64,
-		Bytes:   0,
+		Bytes:   47680381,
 	},
 }
 
