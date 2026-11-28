@@ -354,6 +354,36 @@ bytes before extraction begins — never a digest carried inside the archive —
 so a substitute archive with a coherently rewritten manifest cannot be admitted.
 Viewing and importing maps never require the pack.
 See `preparation/README.md`.
+
+## Automated offline map preparation (#98)
+
+Get a Map prepares a complete enhanced offline map in one consent-carrying
+action when a validated pack is active; the legacy chunked downloader remains
+available behind the Advanced fold. Managed pack acquisition downloads the
+operator-published archive from the official release location compiled into
+Command and authenticates it against the compiled-in per-target sha256 before
+extraction — independent of any bytes inside the download — so tool download
+consent and geographical-data consent stay separate and explicit. The pipeline
+runs inside one bounded job registry entry at a time (never concurrent with
+terrain preparation), isolated from ingestion, recording, SOS and ACK handling:
+catalog discovery reuses the legacy regional-source machinery with validated
+redirects, the smallest covering extract is preferred and continent-scale
+sources are refused as unreasonable for a local map; osmium crops with a small
+halo, the POC classifier port (parity-tested) assigns zoom-dependent bands,
+GDAL assembles MVT with the qualified SIMPLIFICATION=4 configuration and
+`gnss-mvt-repair` enforces the deterministic zero-invalid gate; Skadi DEM warps
+to EPSG:3857 and encodes as Terrarium PNG plus the numeric GTERR001 grid;
+WorldCover landcover renders through the soft color-relief palette. Downloads
+ride the existing consent ledger (initial operator approval, honest escalation
+pauses), verified caches under `<db>.map-cache` make repeat preparation of the
+same area fully offline, and interruption/cancellation keeps every validated
+byte for resume. Publication is one atomic transaction that replaces the
+in-progress job row: tiles land in immutable `offline_map_tiles` storage exactly
+as imported Format 2 packages do, identical content deduplicates naturally, and
+a failed or cancelled job publishes nothing and leaves existing maps untouched.
+Missing products (no DEM or landcover coverage) degrade honestly into the
+descriptor's `missing` list, which the operator sees before activating the map.
+Preparation in-progress rows orphaned by a crash are swept at startup.
 an `offline_maps` library table to the existing Command SQLite file. The PR #17
 extension adds an associated `offline_terrain` table in that same file: bounded
 binary DEM crops, not GeoJSON raster samples. One source grid supports the selected

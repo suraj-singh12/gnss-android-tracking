@@ -428,6 +428,9 @@ func (s *Store) mapRequest(w http.ResponseWriter, r *http.Request, p *mapProvide
 	if s.mapJobRequest(w, r, p) {
 		return true
 	}
+	if s.mapPrepareHTTP(w, r, p) {
+		return true
+	}
 	if s.terrainRequest(w, r, p) {
 		return true
 	}

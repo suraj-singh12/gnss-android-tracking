@@ -1857,6 +1857,10 @@ $("preview-map").onclick = async () => {
   }
 };
 $("download-map").onclick = async () => {
+  if (enhancedMode() && enhancedPrep.estimate) {
+    await startRadiusDownload();
+    return;
+  }
   if (!preparedMap) return;
   if (preparedMap.plan) {
     await startRadiusDownload();
@@ -2997,6 +3001,37 @@ async function previewRadius() {
     radius_m: Number($("map-radius").value) * Number($("radius-unit").value),
   };
   const revision = preparationRevision;
+  if (enhancedMode()) {
+    $("prep-enhanced-progress").hidden = true;
+    $("prep-enhanced-done").hidden = true;
+    try {
+      const est = await mapPost("map-prepare-estimate", request);
+      if (revision !== preparationRevision) return;
+      enhancedPrep.estimate = est;
+      const dl = fmtMB(est.estimated_download_bytes || 0),
+        st = fmtMB(est.estimated_storage_bytes || 0);
+      $("map-plan-details").textContent =
+        `Estimated download ${dl} (uncached geographical data for this area; already-cached data is reused) · storage about ${st}. Region: ${est.region || "unknown"}. WGS84 centre ${request.lat}, ${request.lon}; radius ${request.radius_m} m. ${est.estimate_note || ""} Preparing works fully offline afterwards: viewing, recording, playback and Travel Back.`;
+      $("map-preparation-status").textContent =
+        `${request.radius_m} m radius · about ${dl} to download · ${st} storage`;
+      $("map-preview").replaceChildren();
+      const b = est.bounds;
+      if (b && b.length === 4) {
+        const x0 = 40, x1 = 360, y0 = 20, y1 = 160;
+        $("map-preview").append(
+          svg("rect", { x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: "#4084aa22", stroke: "#2677a8", "stroke-width": 2 }),
+          svg("circle", { cx: 200, cy: 90, r: 3.5, class: "map-preview-centre" }),
+        );
+      }
+      const btn = $("download-map");
+      btn.disabled = false;
+      btn.textContent = `Download about ${dl} and prepare map`;
+      return;
+    } catch (e) {
+      $("map-preparation-status").textContent = e.message;
+      return;
+    }
+  }
   try {
     const plan = await mapPost("map-plan", request);
     if (revision !== preparationRevision) return;
@@ -3042,11 +3077,21 @@ async function previewRadius() {
       );
     }
     $("download-map").disabled = !!plan.unsupported;
+    $("download-map").textContent = "Download Map";
   } catch (e) {
     $("map-preparation-status").textContent = e.message;
   }
 }
 async function startRadiusDownload() {
+  if (enhancedMode()) {
+    const request = {
+      lat: Number($("map-lat").value),
+      lon: Number($("map-lon").value),
+      radius_m: Number($("map-radius").value) * Number($("radius-unit").value),
+    };
+    await startEnhancedPreparation(request);
+    return;
+  }
   const candidate = preparedMap;
   if (!$("confirm-map-cost").checked) {
     $("map-preparation-status").textContent +=
@@ -3602,6 +3647,220 @@ $("source-map-file").onchange = () => {
 
 // V3 adapts the existing popup and controls in place. No duplicate action/state
 // owners: moved nodes retain their original backend handlers and identifiers.
+
+// ---- enhanced offline map preparation (issue #98) ----
+// When a validated preparation pack is active, Get a Map prepares a complete
+// enhanced offline map automatically: one consent-carrying action, staged
+// plain-language progress, honest interruption and coverage disclosure. The
+// legacy chunked downloader remains available behind the Advanced fold.
+const enhancedPrep = {
+  pack: undefined,      // undefined = unknown, null = absent, object = active
+  estimate: null,
+  job: null,            // active/completed job state
+  poller: 0,
+  busy: false,
+};
+function fmtMB(n) {
+  return n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.ceil(n / 1e6) + " MB";
+}
+async function enhancedPackStatus() {
+  try {
+    const r = await fetch("/local/preparation-pack");
+    const d = await r.json();
+    enhancedPrep.pack = d.active && d.active.valid ? d.active : null;
+  } catch {
+    enhancedPrep.pack = null;
+  }
+  return enhancedPrep.pack;
+}
+function enhancedMode() {
+  return !!enhancedPrep.pack && !$("prep-use-legacy")?.checked;
+}
+function updatePrepMode() {
+  const enhanced = !!enhancedPrep.pack;
+  $("prep-pack-setup").hidden = enhanced || enhancedPrep.pack === undefined;
+  $("prep-legacy-fold").hidden = !enhanced;
+  const legacy = $("prep-use-legacy")?.checked;
+  const fs = $("legacy-terrain-fieldset");
+  if (fs) fs.hidden = enhanced && !legacy;
+  const confirm = $("confirm-map-cost")?.closest("label");
+  if (confirm) confirm.hidden = enhanced && !legacy;
+  if (!enhanced && !enhancedPrep.pack && enhancedPrep.pack !== undefined) {
+    $("prep-pack-setup-text").textContent =
+      "Preparation tools are not installed on this Command. They are required once to prepare new offline maps for areas you have not cached — using existing maps always works without them. The tools download is authenticated against the official fingerprint compiled into this Command.";
+    $("prep-pack-setup-button").textContent = "Set up preparation tools";
+  }
+}
+async function setupPrepPack() {
+  const btn = $("prep-pack-setup-button");
+  btn.disabled = true;
+  try {
+    const rel = await (await fetch("/local/preparation-pack-release")).json();
+    if (!rel.managed || !rel.bytes) {
+      $("prep-pack-progress").hidden = false;
+      $("prep-pack-progress").textContent =
+        "Preparation tools are not yet published for this platform — use Import or the legacy downloader meanwhile.";
+      return;
+    }
+    const size = fmtMB(rel.bytes);
+    if (
+      !confirm(
+        `Download and install the preparation tools (${size})?\n\nThis one-time download comes from the official GNSS Command distribution location and is verified against the trusted fingerprint compiled into this Command before installation. Preparing new geographical areas requires it; using existing maps never does.`,
+      )
+    ) {
+      btn.disabled = false;
+      return;
+    }
+    const r = await fetch("/local/preparation-pack-download", { method: "POST" });
+    if (!r.ok) throw Error((await r.json()).message || "download failed to start");
+    $("prep-pack-progress").hidden = false;
+    const poll = async () => {
+      try {
+        const st = await (await fetch("/local/preparation-pack-download-status")).json();
+        if (st.stage === "complete") {
+          $("prep-pack-progress").textContent = "Preparation tools installed.";
+          await enhancedPackStatus();
+          updatePrepMode();
+          previewRadius().catch(showError);
+          return;
+        }
+        if (st.stage === "failed") {
+          $("prep-pack-progress").textContent =
+            "Tool download failed: " + (st.error || "unknown") + ". Retry anytime — completed portions resume.";
+          btn.disabled = false;
+          return;
+        }
+        if (st.stage === "cancelled") {
+          $("prep-pack-progress").textContent = "Tool download cancelled; partial progress is kept for resume.";
+          btn.disabled = false;
+          return;
+        }
+        $("prep-pack-progress").textContent =
+          `Downloading preparation tools — ${fmtMB(st.received_bytes || 0)} of ${fmtMB(st.total_bytes || rel.bytes)}`;
+        setTimeout(poll, 900);
+      } catch { setTimeout(poll, 2000); }
+    };
+    poll();
+  } catch (e) {
+    $("prep-pack-progress").hidden = false;
+    $("prep-pack-progress").textContent = e.message;
+    btn.disabled = false;
+  }
+}
+function stopPrepPoller() {
+  if (enhancedPrep.poller) clearTimeout(enhancedPrep.poller);
+  enhancedPrep.poller = 0;
+}
+async function pollPrepJob() {
+  try {
+    const d = await (await fetch("/local/map-prepare-status")).json();
+    const st = d.state;
+    if (!st || st === "none" || typeof st === "string") return;
+    enhancedPrep.job = st;
+    const stageEl = $("prep-enhanced-stage"),
+      detailEl = $("prep-enhanced-detail");
+    if (st.stage === "complete") {
+      $("prep-enhanced-progress").hidden = true;
+      $("prep-enhanced-done").hidden = false;
+      const missing = (st.missing_products || []);
+      $("prep-enhanced-done-text").textContent = "Your offline map is ready.";
+      $("prep-enhanced-coverage").textContent =
+        missing.length
+          ? "Coverage limitation: " + missing.join(", ") + " could not be prepared for this area and will be absent. Everything else is complete."
+          : "This area now works fully offline — viewing, recording, playback and Travel Back.";
+      enhancedPrep.doneMapID = st.map_id;
+      $("prep-enhanced-use").onclick = async () => {
+        try {
+          await refreshMaps(st.map_id).catch(() => {});
+          await loadSavedMap(st.map_id);
+          $("prep-enhanced-done-text").textContent = "This map is now active — fully offline.";
+          $("map-settings").close();
+        } catch (e) {
+          $("prep-enhanced-coverage").textContent = e.message;
+        }
+      };
+      return;
+    }
+    if (st.stage === "failed" || st.stage === "cancelled") {
+      stageEl.textContent = st.stage === "failed" ? "Preparation failed." : "Preparation cancelled.";
+      detailEl.textContent = (st.error || "") +
+        " Nothing was published — your existing maps are unchanged, and everything already downloaded is kept so retrying continues quickly.";
+      $("prep-enhanced-approve").hidden = true;
+      $("prep-enhanced-cancel").hidden = true;
+      enhancedPrep.busy = false;
+      return;
+    }
+    const stageNames = {
+      downloading: "Downloading geographical data",
+      features: "Processing map features",
+      terrain: "Preparing terrain & elevation",
+      quality: "Checking map quality",
+      consent: "Additional download approval needed",
+    };
+    stageEl.textContent = stageNames[st.stage] || st.detail || st.stage;
+    detailEl.textContent = st.detail || "";
+    const needsConsent = st.stage === "consent";
+    $("prep-enhanced-approve").hidden = !needsConsent;
+    if (needsConsent) {
+      detailEl.textContent =
+        "This area needs more geographical data than first estimated. Approving continues immediately; declining leaves everything as it is — nothing incomplete is published.";
+    }
+    enhancedPrep.poller = setTimeout(pollPrepJob, 900);
+  } catch {
+    enhancedPrep.poller = setTimeout(pollPrepJob, 2500);
+  }
+}
+function selectTabVerify() {}
+async function approvePrepEscalation() {
+  const st = enhancedPrep.job;
+  if (!st) return;
+  $("prep-enhanced-approve").disabled = true;
+  try {
+    const asked = st.required_bytes || 0;
+    const allowance = (st.approved_bytes || 0) + Math.max(asked, 50e6);
+    if (!confirm(`Approve up to ${fmtMB(allowance)} total download for this preparation? The download continues automatically and nothing incomplete is ever published.`)) {
+      $("prep-enhanced-approve").disabled = false;
+      return;
+    }
+    await mapPost(`maps/${encodeURIComponent(st.id)}/approve-transfer`, { approved_bytes: allowance });
+  } catch (e) {
+    $("prep-enhanced-detail").textContent = e.message;
+  } finally {
+    $("prep-enhanced-approve").disabled = false;
+  }
+}
+async function cancelPrepJob() {
+  try {
+    await fetch("/local/map-prepare-cancel", { method: "POST" });
+  } catch {}
+}
+async function startEnhancedPreparation(request) {
+  const est = enhancedPrep.estimate;
+  $("download-map").disabled = true;
+  try {
+    const r = await fetch("/local/map-prepare", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        lat: request.lat, lon: request.lon, radius_m: request.radius_m,
+        approved_bytes: est ? est.estimated_download_bytes : 5e6,
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw Error(d.message || "preparation failed to start");
+    enhancedPrep.busy = true;
+    $("prep-enhanced-progress").hidden = false;
+    $("prep-enhanced-done").hidden = true;
+    $("prep-enhanced-cancel").hidden = false;
+    $("prep-enhanced-approve").hidden = true;
+    $("map-preparation-status").textContent = "Preparation started.";
+    pollPrepJob();
+  } catch (e) {
+    $("map-preparation-status").textContent = e.message;
+    $("download-map").disabled = false;
+  }
+}
+
 function initializeMapModal() {
   const dialog = $("map-settings"),
     get = $("map-preparation"),
@@ -3689,6 +3948,11 @@ function initializeMapModal() {
   });
   current.after(tabs);
   current.hidden = true;
+  $("prep-pack-setup-button").onclick = () => setupPrepPack().catch(showError);
+  $("prep-enhanced-cancel").onclick = () => cancelPrepJob().catch(showError);
+  $("prep-enhanced-approve").onclick = () => approvePrepEscalation().catch(showError);
+  if ($("prep-use-legacy")) $("prep-use-legacy").onchange = () => { updatePrepMode(); previewRadius().catch(showError); };
+  enhancedPackStatus().then(() => { updatePrepMode(); }).catch(() => {});
   const body = el("div");
   body.className = "map-modal-body";
   const feedback = dialog.querySelector(".map-download-feedback");
