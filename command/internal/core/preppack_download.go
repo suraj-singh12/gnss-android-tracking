@@ -185,6 +185,10 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 			})
 			return
 		}
+		expected := int64(0)
+		if rel, ok := prepPackReleases[prepPackTarget()]; ok {
+			expected = rel.Bytes
+		}
 		total = existing + resp.ContentLength
 		packDownloadSet(func(st *packDownloadState) { st.Total = total })
 		buf := make([]byte, 128<<10)
@@ -192,6 +196,15 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 		for {
 			n, readErr := resp.Body.Read(buf)
 			if n > 0 {
+				if expected > 0 && existing+int64(n) > expected {
+					// the official archive size is compiled in alongside its digest:
+					// anything larger is not the authentic artifact — stop before it
+					// consumes disk, regardless of what the mirror claims.
+					resp.Body.Close()
+					f.Close()
+					packDownloadSet(func(st *packDownloadState) { st.Stage, st.Error = "failed", "download exceeds the official package size — the source is not serving the authentic artifact" })
+					return
+				}
 				if _, werr := f.Write(buf[:n]); werr != nil {
 					resp.Body.Close()
 					f.Close()
@@ -334,6 +347,10 @@ func (s *Store) prepPackDownloadHTTP(w http.ResponseWriter, r *http.Request) boo
 	case "/local/preparation-pack-download-cancel":
 		if r.Method != "POST" {
 			failure(w, 405, "method_not_allowed", errors.New("use POST"))
+			return true
+		}
+		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host && origin != "https://"+r.Host {
+			failure(w, 403, "forbidden", errors.New("same-origin controls only"))
 			return true
 		}
 		packDownload.Lock()
