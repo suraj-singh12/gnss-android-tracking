@@ -1756,6 +1756,9 @@ function invalidatePreparation(resetConsent = true) {
   if (resetConsent !== false) $("confirm-map-cost").checked = false;
   preparationRevision++;
   preparedMap = undefined;
+  // a stale enhanced estimate must not survive an area change: consent is
+  // per-area, so the next download re-estimates the new selection first
+  if (typeof enhancedPrep === "object" && enhancedPrep) enhancedPrep.estimate = null;
   $("map-preview").replaceChildren();
   $("map-plan-details").textContent = "";
   $("map-preparation-status").textContent =
