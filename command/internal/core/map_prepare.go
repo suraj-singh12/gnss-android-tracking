@@ -425,6 +425,9 @@ func classifyBands(ctx context.Context, work string) (map[string]int, error) {
 			return bands, ctx.Err()
 		}
 		line, readErr := reader.ReadBytes('\n')
+		if len(line) > 0 && line[0] == 0x1e {
+			line = line[1:] // RFC 8142 record separator prefixes each geojsonseq feature
+		}
 		if len(line) > 0 {
 			var feat struct {
 				Type       string          `json:"type"`

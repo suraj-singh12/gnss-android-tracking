@@ -1306,6 +1306,7 @@ async function loadSavedMap(id) {
     await loadRadiusManifest(id);
     return;
   }
+  if (enhancedMap) return; // enhanced maps carry their own products — no legacy terrain grid
   await loadTerrain(id);
   await readDownloadReport(id);
 }
