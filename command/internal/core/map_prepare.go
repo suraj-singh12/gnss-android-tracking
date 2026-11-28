@@ -829,7 +829,7 @@ func terrariumProduct(ctx context.Context, packDir, work string, hgtPaths []stri
 	_ = os.Remove(mb)
 	emit("assembling elevation tiles")
 	if err := runPack(ctx, packDir, "gdal_translate", "-of", "MBTILES", "-co", "TILE_FORMAT=PNG",
-		"-co", "ZOOM_LEVEL_STRATEGY=UPPER", "-co", "RESAMPLING=NEAREST", "-co", "NAME=Copernicus DEM terrarium",
+		"-co", "ZOOM_LEVEL_STRATEGY=UPPER", "-co", "RESAMPLING=NEAREST", "-co", "NAME=Skadi composite DEM terrarium",
 		enviRGB, mb); err != nil {
 		return nil, err
 	}

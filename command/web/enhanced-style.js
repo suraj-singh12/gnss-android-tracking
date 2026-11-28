@@ -63,7 +63,7 @@ export function buildStyle(mapID, products, coverage) {
     sources: {
       ...(vp ? { osm: { type: "vector", tiles: tiles("vector"), minzoom: vp.minzoom, maxzoom: vp.maxzoom, attribution: "© OpenStreetMap contributors" } } : {}),
       ...(lp ? { landcover: { type: "raster", tiles: tiles("landcover"), tileSize: 256, minzoom: lp.minzoom, maxzoom: lp.maxzoom, attribution: "ESA WorldCover 2021 (CC BY 4.0)" } } : {}),
-      ...(dp ? { dem: { type: "raster-dem", tiles: tiles("dem"), tileSize: 256, encoding: "terrarium", minzoom: dp.minzoom, maxzoom: dp.maxzoom, attribution: "Copernicus DEM GLO-30 © DLR/Airbus, ESA/EU" } } : {}),
+      ...(dp ? { dem: { type: "raster-dem", tiles: tiles("dem"), tileSize: 256, encoding: "terrarium", minzoom: dp.minzoom, maxzoom: dp.maxzoom, attribution: "Mapzen Terrain Tiles (Skadi composite; Europe: EU-DEM © Copernicus programme) — see package provenance" } } : {}),
       extent: { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [extentRing] } } },
     },
     layers: [
