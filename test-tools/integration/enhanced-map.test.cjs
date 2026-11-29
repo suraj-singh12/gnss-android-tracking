@@ -2,6 +2,7 @@
 // Pure logic only — browser behaviour is verified live per AGENTS.md.
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 
 async function load() {
   return await import("../../command/web/enhanced-style.js");
@@ -52,4 +53,19 @@ test("viewport coverage accounts for visible edges, not just centre", async () =
   // degenerate inputs never falsely report
   assert.equal(viewportOverflowsCoverage(cx, cy, 0, 800, 600, coverage), false);
   assert.equal(viewportOverflowsCoverage(cx, cy, 1, 800, 600, null), false);
+});
+
+
+test("enhanced GTERR001 remains available for numeric elevation inspection", () => {
+  // Regression for issue #99 acceptance: loading an enhanced package previously
+  // returned before loadTerrain, so Command served a valid GTERR001 product while
+  // the UI falsely reported that no terrain existed and disabled inspection.
+  const src = fs.readFileSync(require("node:path").join(__dirname, "../../command/web/app.js"), "utf8");
+  const loader = src.slice(src.indexOf("async function loadSavedMap"), src.indexOf("const terrainLayers"));
+  assert.ok(!/if \(enhancedMap\) return/.test(loader), "enhanced activation must not skip GTERR loading");
+  assert.ok(loader.includes("await loadTerrain(id)"), "enhanced activation loads the numeric terrain product");
+  assert.match(src, /available = enhancedMap \? kind === "elevation" && legacyAvailable : legacyAvailable/);
+  assert.match(src, /elevationInspectionOn/);
+  assert.match(src, /components: \{ \.\.\.grid\.components, hillshade: false, contours: false \}/);
+  assert.ok(src.indexOf("inspectionGrid") < src.indexOf("Terrain.prepare(inspectionGrid)"));
 });

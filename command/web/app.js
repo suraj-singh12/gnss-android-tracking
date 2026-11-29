@@ -1306,7 +1306,8 @@ async function loadSavedMap(id) {
     await loadRadiusManifest(id);
     return;
   }
-  if (enhancedMap) return; // enhanced maps carry their own products — no legacy terrain grid
+  // Enhanced packages carry GTERR001 as their own product; load it for numeric
+  // elevation inspection while rendering remains owned by the enhanced style.
   await loadTerrain(id);
   await readDownloadReport(id);
 }
@@ -1316,23 +1317,37 @@ function updateLayers() {
   if (enhancedControls) enhancedControls.hidden = !enhancedMap;
   for (const kind of terrainLayers) {
     const control = $("layer-" + kind),
-      available =
+      legacyAvailable =
         !!terrain?.components[kind] &&
         !(kind === "contours" && terrain.contour_error) &&
-        !(kind === "hillshade" && terrain.hillshade_error);
+        !(kind === "hillshade" && terrain.hillshade_error),
+      // Enhanced rendering owns hillshade visually. Its GTERR001 product still
+      // supports numeric elevation inspection; legacy hillshade/contours must
+      // not present as effective independent render layers.
+      available = enhancedMap ? kind === "elevation" && legacyAvailable : legacyAvailable;
     control.disabled = !available;
     control.checked =
       available &&
       localStorage.getItem(`gnss-layer-${activeMapID}-${kind}`) === "true";
-    $("availability-" + kind).textContent = available
-      ? control.checked
-        ? "Downloaded · visible"
-        : "Downloaded · hidden"
-      : kind === "hillshade" && terrain?.hillshade_error
-        ? terrain.hillshade_error
-        : kind === "contours" && terrain?.contour_error
-          ? terrain.contour_error
-          : "Not downloaded / prepared";
+    $("availability-" + kind).textContent = enhancedMap
+      ? kind === "elevation"
+        ? available
+          ? control.checked
+            ? "Saved numeric elevation · hover inspection visible"
+            : "Saved numeric elevation · hover inspection hidden"
+          : "Numeric elevation not included in this package"
+        : kind === "hillshade"
+          ? "Rendered by the enhanced map · use Enhanced hillshade below"
+          : "Advanced contours outside the enhanced map scope"
+      : available
+        ? control.checked
+          ? "Downloaded · visible"
+          : "Downloaded · hidden"
+        : kind === "hillshade" && terrain?.hillshade_error
+          ? terrain.hillshade_error
+          : kind === "contours" && terrain?.contour_error
+            ? terrain.contour_error
+            : "Not downloaded / prepared";
     if (offlineMap?.plan)
       $("availability-" + kind).textContent = available
         ? `Available in visible DEM chunks · ${control.checked ? "visible" : "hidden"}; inspect coverage gaps`
@@ -1382,8 +1397,17 @@ async function loadTerrain(id) {
   if (activeMapID !== id) return;
   const generationStart = performance.now();
   try {
+    // Enhanced rendering consumes the package DEM raster itself. Preparing the
+    // legacy visual hillshade here would cost a full-grid UI-thread pass without
+    // ever being drawn; retain only the numeric elevation product.
+    const inspectionGrid = enhancedMap
+      ? {
+          ...grid,
+          components: { ...grid.components, hillshade: false, contours: false },
+        }
+      : grid;
     terrain = {
-      ...Terrain.prepare(grid),
+      ...Terrain.prepare(inspectionGrid),
       _recordingAsset: r.headers.get("X-Presentation-Asset") || "",
     };
   } catch (e) {
@@ -2161,6 +2185,8 @@ function drawMap() {
   if (offlineMap?.plan) scheduleRadiusView(w, h);
   const terrainVisible = mapVisible && terrain;
   const layerOn = (kind) => terrainVisible && $("layer-" + kind).checked;
+  const elevationInspectionOn =
+    terrain && $("map-mode").value === "offline" && $("layer-elevation").checked;
   const night = document.documentElement.dataset.appearance === "night";
   const mapColors = night
     ? {
@@ -2216,7 +2242,7 @@ function drawMap() {
     inspectedPoint = p;
     $("hover").textContent =
       `${state.devices[p.device_id].snapshot.party.id} · ${p.fix.latitude.toFixed(6)}, ${p.fix.longitude.toFixed(6)} · ${time(p.fix.observed_at)} · accuracy ±${p.fix.horizontal_accuracy_m ?? "unknown"} m · ${raw ? "Unfiltered diagnostic; distance remains qualified" : p.segment_reason === "provisional" ? "Provisional movement" : "Qualified distance " + distance(p.cumulative_m ?? state.devices[p.device_id].total_m)}`;
-    if (layerOn("elevation"))
+    if (elevationInspectionOn)
       $("hover").textContent += terrainReadout(p.fix.longitude, p.fix.latitude);
   }
   if (!reuseHistory) {
