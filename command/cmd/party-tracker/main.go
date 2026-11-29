@@ -41,6 +41,7 @@ func run() error {
 	// Optional native preparation pack detection (#97): absence disables only
 	// enhanced preparation; map viewing/import and every operational path are
 	// unaffected. Corrupt or foreign-target packs are reported, never fatal.
+	store.SweepPrepJobRows()
 	if active := store.ActivePrepPackSummary(); active != "" {
 		log.Printf("preparation pack: %s", active)
 	}

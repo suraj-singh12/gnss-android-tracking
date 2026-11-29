@@ -687,7 +687,34 @@
             /></label>
           </div>
         </div>
-        <fieldset>
+        <div id="prep-pack-setup" hidden>
+          <p id="prep-pack-setup-text" class="muted"></p>
+          <div class="map-actions">
+            <button id="prep-pack-setup-button" class="primary">Set up preparation tools</button>
+          </div>
+          <p id="prep-pack-progress" role="status" class="muted" hidden></p>
+        </div>
+        <div id="prep-enhanced-progress" hidden>
+          <p id="prep-enhanced-stage" role="status" aria-live="polite"></p>
+          <p id="prep-enhanced-detail" class="muted"></p>
+          <div class="map-actions">
+            <button id="prep-enhanced-approve" hidden>Approve additional download</button>
+            <button id="prep-enhanced-cancel">Cancel preparation</button>
+          </div>
+        </div>
+        <div id="prep-enhanced-done" hidden>
+          <p id="prep-enhanced-done-text" role="status"></p>
+          <p id="prep-enhanced-coverage" class="muted"></p>
+          <div class="map-actions">
+            <button id="prep-enhanced-use" class="primary">Use this map now</button>
+          </div>
+        </div>
+        <details id="prep-legacy-fold" hidden>
+          <summary>Advanced · legacy chunked download</summary>
+          <p class="muted">The legacy downloader acquires vectors and optional terrain in small chunks with explicit per-transfer approval. The enhanced preparation above already produces the complete map automatically.</p>
+          <label><input type="checkbox" id="prep-use-legacy" /> Use the legacy downloader for this map instead</label>
+        </details>
+        <fieldset id="legacy-terrain-fieldset">
           <legend>Optional terrain · automatic offline acquisition</legend>
           <details class="map-provider-notice">
             <summary>Provider coverage & attribution</summary>

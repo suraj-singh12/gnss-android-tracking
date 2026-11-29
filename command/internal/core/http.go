@@ -110,6 +110,9 @@ func (s *Store) LocalHandler(assets http.Handler) http.Handler {
 		if s.prepPackHTTP(w, r) {
 			return
 		}
+		if s.prepPackDownloadHTTP(w, r) {
+			return
+		}
 		switch r.URL.Path {
 		case "/local/live", "/local/state", "/local/history":
 			var done func()

@@ -49,7 +49,10 @@ func (p *mapProvider) cachedDEMTile(ctx context.Context, name, address string, r
 			if report != nil {
 				report.CachedTiles = append(report.CachedTiles, name)
 			}
-			emitDEM(emit, DEMProgress{Stage: "verified cached source", Tile: name, Bytes: int64(len(raw))})
+			// no Bytes here: nothing was transferred. Emitting the raw tile size
+			// would charge the job's download accounting for bytes the cache
+			// already held — cache reuse must read as zero download.
+			emitDEM(emit, DEMProgress{Stage: "verified cached source", Tile: name})
 			return raw, nil
 		}
 		// Discard invalid disposable entries before replacement (also works on Windows).

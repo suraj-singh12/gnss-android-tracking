@@ -12,7 +12,7 @@ libraries and data with a hash-verified manifest.
 
 | Component | Version | Role |
 |---|---|---|
-| GDAL/OGR (`ogr2ogr`, `ogrinfo`, `gdalinfo`, `gdal_translate`, `gdalwarp`) | 3.13.3 | MVT tiling (`SIMPLIFICATION=4`), raster/DEM stages |
+| GDAL/OGR (`ogr2ogr`, `ogrinfo`, `gdalinfo`, `gdal_translate`, `gdalwarp`, `gdaladdo`, `gdaldem`) | 3.13.3 | MVT tiling (`SIMPLIFICATION=4`), raster/DEM stages, overviews, color-relief |
 | PROJ (+ data) | 9.9.0 | datum/CRS, offline (`PROJ_NETWORK=OFF`) |
 | osmium | 1.19.1 | OSM crop/assembly |
 | GEOS | 3.14.1 | geometry validity core |
@@ -135,3 +135,36 @@ features, same 7 repaired tiles), zero invalid after encoding, 386 unchanged
 tiles byte-identical, all 59555 feature identities preserved including 15440
 named and 9672 ref-carrying features. Native repair wall time ≈ 0.5s versus
 ≈1.5s for the Python experiment on the same machine.
+
+## Automated preparation pipeline (issue #98)
+
+Version 1.1.0 adds `gdaladdo` and `gdaldem` for the automated preparation
+pipeline; everything else is unchanged. Managed acquisition downloads the
+operator-published archive from the official release location compiled into
+Command and authenticates it against the compiled-in per-target sha256 before
+extraction. The digests live in `command/internal/core/preppack_digests.go`;
+targets without a published official digest fail honestly rather than trusting
+anything else. For controlled testing, `GNSS_PREP_PACK_MIRROR` redirects the
+download location — authentication still anchors on the compiled-in digest, so
+the mirror cannot substitute content.
+
+Pipeline stages (all inside the pack environment, `PROJ_NETWORK=OFF`):
+
+1. **Acquisition** — smallest covering Geofabrik extract (continent-scale
+   sources refused), Skadi DEM tiles, ESA WorldCover tiles; everything verifies
+   into `<db>.map-cache` with sha256 sidecars so repeat preparation is fully
+   offline.
+2. **Features** — osmium crop (`-s smart`, small halo) → tag filter →
+   geojsonseq → the Go port of the qualified POC classifier (zoom-dependent
+   bands, parity-tested against 900 fixture vectors) → per-band GPKG → GDAL MVT
+   with `SIMPLIFICATION=4`, minzoom>14 clamped to z14 → `gnss-mvt-repair`
+   zero-invalid gate.
+3. **Terrain** — 1-arcsecond DEM stitch (bounded grid), warp to EPSG:3857,
+   Terrarium PNG tiles plus the numeric GTERR001 grid; WorldCover color-relief
+   landcover.
+4. **Quality** — per-tile validation identical to Format 2 admission.
+5. **Publication** — one atomic transaction into immutable library storage;
+   nothing partial is ever visible, identical content deduplicates.
+
+Missing products degrade honestly into the descriptor's `missing` list instead
+of fabricating coverage.

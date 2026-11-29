@@ -15,7 +15,7 @@ import (
 	"sync"
 )
 
-const terrainLimit = 1024 * 1024
+const terrainLimit = 9*1024*1024 - 480*1024 // GTERR001 grids up to the 2048-dimension cap (enhanced preparation) plus metadata
 
 var terrainPreparation sync.Mutex // at most one bounded upload/decoder at a time
 var hgtName = regexp.MustCompile(`^([NS])(\d{2})([EW])(\d{3})\.hgt$`)
@@ -40,7 +40,7 @@ func (g terrainGrid) validateCoverage(allowVoid bool) error {
 	if math.IsNaN(g.ArcSeconds) || math.IsInf(g.ArcSeconds, 0) {
 		return errors.New("invalid terrain spacing")
 	}
-	if g.Columns < 2 || g.Rows < 2 || g.Columns > 257 || g.Rows > 257 || len(g.Samples) != g.Columns*g.Rows || b[0] >= b[2] || b[1] >= b[3] || math.Abs(b[0]) > 180 || math.Abs(b[2]) > 180 || math.Abs(b[1]) > 85 || math.Abs(b[3]) > 85 || g.ArcSeconds < 1 || g.ArcSeconds > 3 || len(g.Source) > 200 || g.Source == "" || g.Datum != "EGM96" {
+	if g.Columns < 2 || g.Rows < 2 || g.Columns > 2048 || g.Rows > 2048 || len(g.Samples) != g.Columns*g.Rows || b[0] >= b[2] || b[1] >= b[3] || math.Abs(b[0]) > 180 || math.Abs(b[2]) > 180 || math.Abs(b[1]) > 85 || math.Abs(b[3]) > 85 || g.ArcSeconds < 1 || g.ArcSeconds > 3 || len(g.Source) > 200 || g.Source == "" || g.Datum != "EGM96" {
 		return errors.New("invalid bounded WGS84/EGM96 terrain grid")
 	}
 	for _, v := range b {
@@ -108,7 +108,7 @@ func decodeTerrain(b []byte) (terrainGrid, error) {
 	if err := json.Unmarshal(b[12:12+n], &g); err != nil {
 		return g, err
 	}
-	if g.Rows < 2 || g.Rows > 257 || g.Columns < 2 || g.Columns > 257 || len(b) != 12+n+g.Rows*g.Columns*2 {
+	if g.Rows < 2 || g.Rows > 2048 || g.Columns < 2 || g.Columns > 2048 || len(b) != 12+n+g.Rows*g.Columns*2 {
 		return g, errors.New("invalid terrain dimensions")
 	}
 	g.Samples = make([]*float64, g.Rows*g.Columns)

@@ -2,3 +2,4 @@
 .DS_Store
 Thumbs.db
 *.test
+test-tools/integration/node_modules/

@@ -29,7 +29,7 @@ from pathlib import Path
 
 # Pinned inputs (issue #97): exact package versions qualified in the #93
 # geometry and Windows evidence. conda-forge immutable artifacts.
-PACK_VERSION = "1.0.0"
+PACK_VERSION = "1.1.0"
 PINNED = {
     "libgdal-core": "3.13.3",
     "osmium-tool": "1.19.1",
@@ -176,7 +176,7 @@ def assemble(target, envdir, repair_bin, packdir, pkg_inventory):
     (packdir / "share").mkdir()
     windows = target == "windows-x64"
     root = envdir / "Library" if windows else envdir
-    bins = ["ogr2ogr", "ogrinfo", "osmium", "gdal_translate", "gdalwarp", "gdalinfo"]
+    bins = ["ogr2ogr", "ogrinfo", "osmium", "gdal_translate", "gdalwarp", "gdalinfo", "gdaladdo", "gdaldem"]
     ext = ".exe" if windows else ""
     for b in bins:
         shutil.copy2(root / "bin" / (b + ext), packdir / "bin" / (b + ext))
