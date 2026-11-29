@@ -15,7 +15,7 @@ function writeReport(){fs.writeFileSync(path.join(work,"native-command-smoke.jso
 async function port(){const s=net.createServer();s.listen(0,"127.0.0.1");await once(s,"listening");const p=s.address().port;await new Promise(r=>s.close(r));return p}
 async function wait(check,timeout=60000,interval=250){const end=Date.now()+timeout;while(Date.now()<end){if(await check())return;await new Promise(r=>setTimeout(r,interval))}throw Error("timed out")}
 async function start(phone,local){command=spawn(binary,["-db",database,"-ingest-listen",phone.slice(7),"-dashboard-listen",local.slice(7)],{stdio:["ignore","ignore",fs.openSync(path.join(work,"command.log"),"a")]});await wait(async()=>{try{return(await fetch(local+"/local/state")).ok}catch{return false}})}
-async function stop(){if(command&&command.exitCode===null){const exited=once(command,"exit");command.kill(process.platform==="win32"?"SIGTERM":"SIGINT");await Promise.race([exited,new Promise(r=>setTimeout(r,5000)).then(()=>{if(command.exitCode===null)command.kill("SIGKILL")})]);await exited.catch(()=>{})}command=null}
+async function stop(){if(command&&command.exitCode===null){command.kill(process.platform==="win32"?"SIGTERM":"SIGINT");const deadline=Date.now()+5000;while(command.exitCode===null&&Date.now()<deadline)await new Promise(r=>setTimeout(r,50));if(command.exitCode===null)command.kill("SIGKILL");while(command.exitCode===null)await new Promise(r=>setTimeout(r,50))}command=null}
 (async()=>{
  assert(!fs.existsSync(database),"use a fresh native acceptance directory");
  const phone=`http://127.0.0.1:${await port()}`,local=`http://127.0.0.1:${await port()}`;
