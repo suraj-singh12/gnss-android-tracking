@@ -1397,8 +1397,17 @@ async function loadTerrain(id) {
   if (activeMapID !== id) return;
   const generationStart = performance.now();
   try {
+    // Enhanced rendering consumes the package DEM raster itself. Preparing the
+    // legacy visual hillshade here would cost a full-grid UI-thread pass without
+    // ever being drawn; retain only the numeric elevation product.
+    const inspectionGrid = enhancedMap
+      ? {
+          ...grid,
+          components: { ...grid.components, hillshade: false, contours: false },
+        }
+      : grid;
     terrain = {
-      ...Terrain.prepare(grid),
+      ...Terrain.prepare(inspectionGrid),
       _recordingAsset: r.headers.get("X-Presentation-Asset") || "",
     };
   } catch (e) {

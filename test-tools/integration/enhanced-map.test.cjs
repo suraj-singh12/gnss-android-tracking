@@ -66,4 +66,6 @@ test("enhanced GTERR001 remains available for numeric elevation inspection", () 
   assert.ok(loader.includes("await loadTerrain(id)"), "enhanced activation loads the numeric terrain product");
   assert.match(src, /available = enhancedMap \? kind === "elevation" && legacyAvailable : legacyAvailable/);
   assert.match(src, /elevationInspectionOn/);
+  assert.match(src, /components: \{ \.\.\.grid\.components, hillshade: false, contours: false \}/);
+  assert.ok(src.indexOf("inspectionGrid") < src.indexOf("Terrain.prepare(inspectionGrid)"));
 });
