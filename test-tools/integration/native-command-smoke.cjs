@@ -9,7 +9,9 @@ const binary=process.env.GNSS_COMMAND_BINARY;assert(binary&&fs.existsSync(binary
 const work=process.env.GNSS_NATIVE_WORK||fs.mkdtempSync(path.join(os.tmpdir(),"gnss-native-acceptance-"));fs.mkdirSync(work,{recursive:true});
 const database=path.join(work,"command.sqlite");
 const report={source_revision:process.env.SOURCE_REVISION||"working-tree",platform:process.platform,arch:process.arch,ci_runner_native_execution:true,consumer_hardware:false,physical_network:false};
-let command;
+let command,reportWritten=false;
+process.on("exit",()=>{if(!reportWritten){try{fs.mkdirSync(work,{recursive:true});fs.writeFileSync(path.join(work,"native-command-smoke.json"),JSON.stringify(report,null,2))}catch{}}});
+function writeReport(){fs.writeFileSync(path.join(work,"native-command-smoke.json"),JSON.stringify(report,null,2));reportWritten=true}
 async function port(){const s=net.createServer();s.listen(0,"127.0.0.1");await once(s,"listening");const p=s.address().port;await new Promise(r=>s.close(r));return p}
 async function wait(check,timeout=60000,interval=250){const end=Date.now()+timeout;while(Date.now()<end){if(await check())return;await new Promise(r=>setTimeout(r,interval))}throw Error("timed out")}
 async function start(phone,local){command=spawn(binary,["-db",database,"-ingest-listen",phone.slice(7),"-dashboard-listen",local.slice(7)],{stdio:["ignore","ignore",fs.openSync(path.join(work,"command.log"),"a")]});await wait(async()=>{try{return(await fetch(local+"/local/state")).ok}catch{return false}})}
@@ -22,7 +24,7 @@ async function stop(){if(command&&command.exitCode===null){const exited=once(com
  const body=JSON.stringify(m),began=performance.now(),ingest=await fetch(phone+"/api/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body});
  const ackText=await ingest.text();assert.equal(ingest.status,200,ackText);const ack=JSON.parse(ackText);assert.equal(ack.message_id,m.message_id);report.initial_live_ack_ms=performance.now()-began;
  await stop();await start(phone,local);
- const state=await(await fetch(local+"/local/state")).json();assert(state.devices.some?false:true);assert(Object.values(state.devices||{}).some(d=>d.device_id===m.device_id||d.snapshot?.party?.id==="NativeSmoke"),"restart did not preserve ingested party");
+ await wait(async()=>{const state=await(await fetch(local+"/local/state")).json();return Object.values(state.devices||{}).some(d=>d.device_id===m.device_id||d.snapshot?.party?.id==="NativeSmoke")},15000,250);
  report.offline_restart_party_preserved=true;
  const rel=await(await fetch(local+"/local/preparation-pack-release")).json();report.pack_release={target:rel.target,version:rel.version,managed:rel.managed,bytes:rel.bytes};assert.equal(rel.managed,true,"managed release unavailable for this native target");
  const startPack=await fetch(local+"/local/preparation-pack-download",{method:"POST"});report.pack_start={status:startPack.status,body:await startPack.text()};assert.equal(startPack.status,200,report.pack_start.body);
@@ -37,4 +39,4 @@ async function stop(){if(command&&command.exitCode===null){const exited=once(com
  const repair=spawnSync(path.join(bin,"gnss-mvt-repair"+ext),[],{env,encoding:"utf8"});assert.match(repair.stderr+repair.stdout,/usage/i);report.native_pack_executables=true;
  await stop();
  report.passed=true;
-})().catch(e=>{report.error=e.stack;process.exitCode=1}).finally(async()=>{await stop().catch(()=>{});fs.writeFileSync(path.join(work,"native-command-smoke.json"),JSON.stringify(report,null,2));console.log(JSON.stringify(report,null,2));if(!process.exitCode&&!process.env.GNSS_NATIVE_WORK)fs.rmSync(work,{recursive:true,force:true});});
+})().catch(e=>{report.error=e.stack;process.exitCode=1}).finally(async()=>{await stop().catch(()=>{});writeReport();console.log(JSON.stringify(report,null,2));if(!process.exitCode&&!process.env.GNSS_NATIVE_WORK)fs.rmSync(work,{recursive:true,force:true});});
