@@ -284,8 +284,15 @@ Command receipt” or “no Wi-Fi” is not success. A saved SOS whose delivery 
 (for example the sender's `Wi-Fi unavailable` transport error) stays **SOS pending** in
 the dock with its original event ID while the sender retries; Tracking shows it as
 pending with Command offline, not as a red failure. Only a local persistence failure
-shows **SOS NOT SAVED**. Operator acknowledgement is **Command-only**;
-Protocol v1 has no return channel for it. A received emergency remains on Command
+shows **SOS NOT SAVED**. Operator acknowledgement belongs to Command.
+An enrolled phone shows it only after an authenticated Command notice (Issue #87):
+the SOS card's **Acknowledged by an operator** step then reads `<time UTC> ·
+confirmed by Command` and the dock reads **SOS acknowledged by an operator**. Until
+then it reads **Not yet — Command has not reported an operator acknowledgement**
+(dock **SOS received · awaiting operator ACK**); an unenrolled phone reads **Not
+shown on this phone — enroll this phone in Command access to receive it**; before
+receipt it reads **Waiting until Command receives the SOS**. The notice is display
+evidence only and never changes SOS delivery. A received emergency remains on Command
 until the operator acknowledges it, and acknowledgement retains the event.
 Activate again after three seconds for a distinct deliberate event; rapid duplicate
 activations coalesce, even across engine/database recreation. Do not use repeated

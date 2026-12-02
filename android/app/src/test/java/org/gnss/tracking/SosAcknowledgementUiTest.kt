@@ -103,7 +103,7 @@ class SosAcknowledgementUiTest {
         until {
             texts(a).contains("Not yet — Command has not reported an operator acknowledgement")
         }
-        assertTrue(texts(a).contains("SOS received by Command · awaiting operator ACK"))
+        assertTrue(texts(a).contains("SOS received · awaiting operator ACK"))
         assertFalse(texts(a).any { it.contains("Operator ACK at Command") })
         assertFalse(texts(a).contains("SOS acknowledged by an operator"))
     }
@@ -112,7 +112,7 @@ class SosAcknowledgementUiTest {
     fun appliedCommandNoticeShowsTheOperatorAcknowledgement() = open { a ->
         enroll()
         val sos = saveSos(delivered = true)
-        until { texts(a).contains("SOS received by Command · awaiting operator ACK") }
+        until { texts(a).contains("SOS received · awaiting operator ACK") }
         applyNotice(sos.messageId, "2026-10-06T12:01:00.000Z")
         until { texts(a).contains("6 Oct · 12:01 UTC · confirmed by Command") }
         assertTrue(texts(a).contains("SOS acknowledged by an operator"))
@@ -138,6 +138,6 @@ class SosAcknowledgementUiTest {
             texts(a)
                 .contains("Not shown on this phone — enroll this phone in Command access to receive it")
         }
-        assertTrue(texts(a).contains("SOS received by Command · enroll phone to see ACK"))
+        assertTrue(texts(a).contains("SOS received · ACK not shown on phone"))
     }
 }

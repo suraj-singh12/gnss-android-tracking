@@ -1027,13 +1027,13 @@ class CommandControlTest {
             "Not yet — Command has not reported an operator acknowledgement",
             SosAcknowledgement.stepDetail(waiting, null),
         )
-        assertEquals("SOS received by Command · awaiting operator ACK", SosAcknowledgement.dockStatus(waiting))
+        assertEquals("SOS received · awaiting operator ACK", SosAcknowledgement.dockStatus(waiting))
         val unenrolled = SosAcknowledgement.step(true, null, enrolled = false)
         assertEquals(
             "Not shown on this phone — enroll this phone in Command access to receive it",
             SosAcknowledgement.stepDetail(unenrolled, null),
         )
-        assertEquals("SOS received by Command · enroll phone to see ACK", SosAcknowledgement.dockStatus(unenrolled))
+        assertEquals("SOS received · ACK not shown on phone", SosAcknowledgement.dockStatus(unenrolled))
         assertEquals(
             "Waiting until Command receives the SOS",
             SosAcknowledgement.stepDetail(SosAcknowledgement.step(false, null, true), null),

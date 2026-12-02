@@ -263,7 +263,7 @@ channel, GNSS listener or runtime dependency is introduced.
 | WAITING_FOR_NETWORK   | Saved, no Wi-Fi; cannot transmit without a LAN path                                |
 | SENT / RETRYING       | Attempt evidence and durable retry metadata; still awaiting receipt                |
 | COMMAND_RECEIVED      | Matching validated v1 stored/duplicate ACK committed to Room                       |
-| OPERATOR_ACKNOWLEDGED | Command-only persisted acknowledgement of device + event; not transmitted to phone |
+| OPERATOR_ACKNOWLEDGED | Command-owned persisted acknowledgement of device + event; enrolled phones receive an authenticated `sos_acknowledged` control notice (#87), legacy/unenrolled phones do not |
 
 One successful activation is one event/message (`event_id=message_id`). Retries
 never allocate new IDs. Within three seconds of the last saved activation,
@@ -279,7 +279,11 @@ raw-ingestion transaction. Legacy reserved SOS envelopes are projected during
 additive database opening; no raw data is rewritten. Identical retries return the
 first receipt and cannot reset human acknowledgement. A local-only, same-origin
 JSON control acknowledges exactly `(device_id,event_id)` in a transaction, retaining
-the first acknowledgement time. Recording Start/Pause/Resume/Stop/Save/Discard never changes
+the first acknowledgement time. The same transaction queues the #87 `sos_acknowledged`
+control notice for an enrolled originating phone, or records why it could not
+(`phone_not_enrolled`, `phone_control_storage_full`); the acknowledgement never fails
+because of the phone. Android shows an operator acknowledgement only after applying
+that notice; Command receipt alone is shown as received, not acknowledged. Recording Start/Pause/Resume/Stop/Save/Discard never changes
 alerts. Neither acknowledgement nor any phone control cancels/deletes an event.
 All operational SOS and raw dedupe rows are retained indefinitely under the existing
 store policy, including ACKed Android rows; storage exhaustion must be corrected

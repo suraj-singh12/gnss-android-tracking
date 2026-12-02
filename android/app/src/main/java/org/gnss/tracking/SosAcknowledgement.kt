@@ -76,17 +76,17 @@ object SosAcknowledgement {
     fun dockStatus(step: Step) =
         when (step) {
             Step.ACKNOWLEDGED -> "SOS acknowledged by an operator"
-            Step.NOT_ENROLLED -> "SOS received by Command · enroll phone to see ACK"
-            else -> "SOS received by Command · awaiting operator ACK"
+            Step.NOT_ENROLLED -> "SOS received · ACK not shown on phone"
+            else -> "SOS received · awaiting operator ACK"
         }
 
     /** Short value for compact rows (Diagnostics health row and SOS facts). */
     fun shortValue(step: Step, acknowledgedAt: String?): String =
         when (step) {
             Step.ACKNOWLEDGED -> shortUtcTime(acknowledgedAt!!)
-            Step.AWAITING_RECEIPT -> "Waiting for Command receipt"
-            Step.NOT_ENROLLED -> "Not available · phone not enrolled"
+            Step.AWAITING_RECEIPT,
             Step.AWAITING_OPERATOR -> "Not yet"
+            Step.NOT_ENROLLED -> "Not available"
         }
 
     fun enrolled(state: Installation?) =
