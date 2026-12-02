@@ -51,6 +51,14 @@ internal class CollapsingTextView(context: Context) : TextView(context) {
         if (text.isNullOrEmpty()) setMeasuredDimension(View.MeasureSpec.getSize(widthMeasureSpec), 0)
         else super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
+
+    // TextView skips requestLayout when a new one-line text keeps its internal layout height,
+    // which left a collapsed (0 px) message invisible after setText (#89). Re-measure whenever
+    // the label toggles between empty and non-empty.
+    override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
+        super.onTextChanged(text, start, lengthBefore, lengthAfter)
+        if (measuredHeight == 0 || text.isNullOrEmpty()) requestLayout()
+    }
 }
 
 internal enum class StatusTone { POSITIVE, WARNING, NEUTRAL }

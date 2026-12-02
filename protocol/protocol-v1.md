@@ -421,6 +421,11 @@ UUID. No trust is learned from an unauthenticated LAN response; no QR app, disco
 server or phone listener is involved. Never transfer credentials through an
 unverified LAN server, logs, diagnostic exports or shared clipboard services.
 The local provisioning response alone contains the secret, with `no-store`.
+The wire format is unchanged by display/input conveniences (#89): Command shows the
+credential grouped for reading (one part per line, secret in blocks of 8) while its
+Copy action copies the exact canonical string; Android removes whitespace, line breaks
+and zero-width characters and lower-cases hex/UUIDs before the strict check, so a
+grouped or re-typed credential yields the same canonical value. No part is shortened.
 Control APIs require both a loopback peer and localhost/loopback Host, including
 when an operator overrides the dashboard bind flag; same-origin JSON mutations
 additionally reject cross-site requests and DNS-rebinding console access.

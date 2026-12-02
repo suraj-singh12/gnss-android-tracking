@@ -113,10 +113,23 @@ async function wait(check) {
   assert.equal((await page.locator("#control-authority").textContent()).includes("gnss1:"),false);
   let provisioningPrompts=0;
   const credentials=new Map(), confirmations=[];
-  page.on("dialog",async dialog=>{if(dialog.type()==="prompt"){provisioningPrompts++;assert.match(dialog.defaultValue(),/^gnss1:/);credentials.set(dialog.defaultValue().split(":")[2],dialog.defaultValue());}else confirmations.push(dialog.message());await dialog.accept();});
+  page.on("dialog",async dialog=>{if(dialog.type()==="prompt")provisioningPrompts++;else confirmations.push(dialog.message());await dialog.accept();});
 
   await page.locator("#control-enrollment button").first().click();
-  await wait(async()=>provisioningPrompts===1);
+  // #89: the credential is shown in the in-page panel (no browser prompt); Copy yields the
+  // canonical gnss1 string while the display is grouped for reading.
+  await page.locator("#control-credential").waitFor({state:"visible"});
+  assert.equal(provisioningPrompts,0);
+  await page.locator("#control-credential-copy").click();
+  const copied=await page.evaluate(()=>navigator.clipboard.readText());
+  assert.match(copied,/^gnss1:[0-9a-f-]{36}:[0-9a-f-]{36}:[0-9a-f-]{36}:[0-9a-f]{64}$/);
+  const shown=await page.locator("#control-credential-value").textContent();
+  assert.notEqual(shown,copied);
+  assert.equal(shown.replace(/\s/g,""),copied);
+  credentials.set(copied.split(":")[2],copied);
+  await page.locator("#control-credential-hide").click();
+  assert.equal(await page.locator("#control-credential").isVisible(),false);
+  assert.equal(await page.locator("#control-credential-value").textContent(),"");
   // Enroll remaining phones through the same production local API.
   for(const id of ids){const v=await (await fetch(local+"/local/control")).json();if(!v.phones[id]){const enrolled=await post("control/enroll",{device:id,confirmed:true});credentials.set(id,enrolled.credential);}}
   await page.locator("#phone-tab-send").click();

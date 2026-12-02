@@ -4309,6 +4309,67 @@ class MainActivity : Activity() {
         stepsCard.addView(credential, LinearLayout.LayoutParams(-1, -2))
         add(credential, secretLabel)
         ui.addPx(credential, secret, ui.px(R.dimen.field_label_gap))
+        // #89: feedback sits directly under the field. The preview shows public facts only
+        // (never the secret) so the operator can confirm a paste before reviewing.
+        val credentialPreview = ui.collapsingLabel(TextRole.Caption, R.color.muted)
+        val credentialError = ui.collapsingLabel(TextRole.Caption, R.color.danger)
+        credential.addView(credentialPreview, LinearLayout.LayoutParams(-1, -2))
+        credential.addView(credentialError, LinearLayout.LayoutParams(-1, -2))
+        fun showCredentialError(message: String) {
+            val repeated = credentialError.text.toString() == message
+            credentialPreview.text = ""
+            credentialError.text = message
+            secret.requestFocus()
+            // Keep the field and its message on screen; repeated identical taps are re-announced.
+            credential.post {
+                credential.requestRectangleOnScreen(android.graphics.Rect(0, 0, credential.width, credential.height))
+            }
+            @Suppress("DEPRECATION")
+            if (repeated) credentialError.announceForAccessibility(message)
+        }
+        fun credentialProblem(problem: ControlCrypto.CredentialProblem): String =
+            when (problem) {
+                ControlCrypto.CredentialProblem.EMPTY ->
+                    "Paste the private credential from Phone controls first."
+                ControlCrypto.CredentialProblem.NOT_CREDENTIAL ->
+                    "This is not a Command credential. Command credentials start with gnss1:"
+                ControlCrypto.CredentialProblem.UNREADABLE ->
+                    "The credential contains characters Command never issues. Copy it again from Phone controls."
+                ControlCrypto.CredentialProblem.INCOMPLETE ->
+                    "The credential is incomplete. Copy the whole credential again from Phone controls."
+                ControlCrypto.CredentialProblem.MALFORMED ->
+                    "The credential is damaged or has extra text. Copy it again from Phone controls."
+                ControlCrypto.CredentialProblem.OTHER_PHONE ->
+                    "This credential is for a different phone. In Phone controls, enroll the phone whose ID starts with ${savedInstallation?.deviceId?.take(8) ?: "this phone's ID"}."
+            }
+        secret.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                credentialError.text = ""
+                val raw = s?.toString().orEmpty()
+                val check = ControlCrypto.checkCredential(raw, savedInstallation?.deviceId)
+                credentialPreview.text =
+                    if (check is ControlCrypto.CredentialCheck.Valid)
+                        "Ready to review · for this phone · Command ID ${check.credential.authority.take(8)}…${check.credential.authority.takeLast(4)} · secret hidden" +
+                            if (ControlCrypto.normalizeCredential(raw) != raw) " · spaces and line breaks ignored" else ""
+                    else ""
+            }
+        })
+        val paste = ui.button("Paste") {
+            // Reads the clipboard only on this explicit tap; the clipboard is left unchanged.
+            val text = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                .primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+            if (text.isNullOrBlank()) {
+                showCredentialError("The clipboard is empty. Copy the credential in Phone controls first.")
+                return@button
+            }
+            secret.setText(ControlCrypto.normalizeCredential(text))
+            secret.setSelection(secret.length())
+            val check = ControlCrypto.checkCredential(text, savedInstallation?.deviceId)
+            if (check is ControlCrypto.CredentialCheck.Invalid) showCredentialError(credentialProblem(check.problem))
+        }.apply { contentDescription = "Paste credential from clipboard" }
+        credential.addView(paste, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
         val secretHint = footer(access, "Issued by Command; never exported.")
         val accessError = ui.collapsingLabel(TextRole.Caption, R.color.danger)
         add(access, accessError)
@@ -4335,25 +4396,37 @@ class MainActivity : Activity() {
                     }
                     return@button
                 }
+                when (val check = ControlCrypto.checkCredential(secret.text.toString(), state.deviceId)) {
+                    is ControlCrypto.CredentialCheck.Invalid -> {
+                        showCredentialError(credentialProblem(check.problem))
+                        return@button
+                    }
+                    is ControlCrypto.CredentialCheck.Valid -> Unit
+                }
                 try {
                     val key = ControlCrypto.parseCredential(secret.text.toString())
                     require(key.device == state.deviceId)
                     secret.text.clear()
                     accessError.text = ""
+                    credentialError.text = ""
                     enrollmentSecret = key
                     val reviewedGeneration = state.endpointGeneration
+                    // Unauthenticated hint only: a mismatch is worth a warning, a match proves nothing.
+                    val otherCommand = state.authority?.takeIf { it != key.authority }?.let {
+                        "\n\nThe Command at the saved address reported a different Command ID. Check that this credential came from that Command."
+                    } ?: ""
                     AlertDialog.Builder(this)
                         .setTitle("Authorize Command?")
                         .setMessage(
-                            "This phone UUID\n${state.deviceId}\n\nCommand UUID from credential\n${key.authority}\n\nCompare Command identities before authorizing."
+                            "This phone UUID\n${state.deviceId}\n\nCommand UUID from credential\n${key.authority}\n\nCompare Command identities before authorizing.$otherCommand"
                         )
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Authorize") { _, _ ->
                             val approved = enrollmentSecret
                             enrollmentSecret = null
                             if (approved == null) {
-                                accessError.text =
-                                    "Authorization review expired; paste the private credential and compare identities again."
+                                showCredentialError(
+                                    "Authorization review expired; paste the private credential and compare identities again.")
                             } else
                                 app.workScope.launch {
                                     try {
@@ -4365,8 +4438,8 @@ class MainActivity : Activity() {
                                         }
                                     } catch (_: Exception) {
                                         withContext(Dispatchers.Main) {
-                                            accessError.text =
-                                                "Authorization failed; verify identity and secure storage"
+                                            showCredentialError(
+                                                "Authorization failed; verify identity and secure storage")
                                         }
                                     }
                                 }
@@ -4374,8 +4447,7 @@ class MainActivity : Activity() {
                         .setOnDismissListener { enrollmentSecret = null }
                         .showRefined()
                 } catch (_: Exception) {
-                    accessError.text = "Enter a valid gnss1 credential for this phone UUID."
-                    secret.requestFocus()
+                    showCredentialError(credentialProblem(ControlCrypto.CredentialProblem.MALFORMED))
                 }
             }
         ui.style(authorize, primary = true)
@@ -5123,7 +5195,10 @@ class MainActivity : Activity() {
             val accessDisabled = state?.controlDisabled == true
             val enrolling = state != null && !enrolled && !accessDisabled
             // A completed enrollment retires any earlier enrollment-attempt message.
-            if (enrolled && accessWasEnrolled == false) accessError.text = ""
+            if (enrolled && accessWasEnrolled == false) {
+                accessError.text = ""
+                credentialError.text = ""
+            }
             if (state != null) accessWasEnrolled = enrolled
             for (v in listOf(enrollHeader, stepsCard, secretHint, authorize)) v.visibility = if (enrolling) View.VISIBLE else View.GONE
             contactRow.visibility = if (enrolled || accessDisabled) View.VISIBLE else View.GONE

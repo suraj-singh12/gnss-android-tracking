@@ -3625,6 +3625,12 @@ body.hide-party-labels:not(.playback) #tracks [data-party-label], body.hide-part
 #command #phone-control .control-identity .formrow { margin: 0 0 8px; }
 #command #phone-control #control-authority { margin: 0; padding: 12px 13px; border: 1px solid #afc0ba; border-radius: 10px; font-size: 12px; overflow-wrap: anywhere; }
 #command #phone-control .control-identity-actions { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 11px; color: var(--muted); }
+/* #89 private credential panel: grouped for reading; Copy copies the canonical string. */
+#command #phone-control .control-credential { margin: 12px 0 0; padding: 14px; border: 1px solid var(--green); border-radius: 10px; background: var(--greenwash); }
+#command #phone-control .control-credential h2 { margin: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--ink); }
+#command #phone-control .control-credential-for { margin: 0 0 10px; font-size: 11px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+#command #phone-control .control-credential-value { display: block; margin: 0 0 10px; padding: 12px 13px; border: 1px solid #afc0ba; border-radius: 10px; background: var(--panel); font: 600 13px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .02em; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; color: var(--ink); }
+#command #phone-control .control-credential .note { margin: 0; }
 #command #phone-control .control-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 11px; overflow-wrap: anywhere; }
 #command #phone-control .control-status > div { min-width: 0; }
 #command #phone-control .control-status b { display: block; font-size: 11.5px; }

@@ -53,7 +53,11 @@ issues; burgundy for Emergency; neutral for Appearance) (Issue #73):
 - *Command access* (`FLAG_SECURE`): a status group (Status pill, Authenticated contact
   when enrolled or disabled, Saved Command address when not enrolled). Not enrolled:
   **Enroll this phone** group with three numbered steps (phone ID shown once, monospaced,
-  with Copy phone ID) and the private credential, **Review & authorize** → review dialog
+  with Copy phone ID) and the private credential (masked field, **Paste** action that reads
+  the clipboard only on tap, one inline line under the field: a public-facts preview such
+  as "Ready to review · for this phone" or one specific reason: empty, not a credential,
+  unreadable characters, incomplete, damaged/extra text, different phone; #89),
+  **Review & authorize** → review dialog
   → Authorize, then a Trust group (Last verified response, About trust disclosure). When
   enrolled the trust rows and **Recheck** join the status group, and an **Identity** group
   shows each ID once (monospaced, full width, Copy) plus the saved address. One

@@ -11,6 +11,36 @@ async function controlPost(action, payload) {
   return value;
 }
 function controlError(error) { $("control-status").textContent = error.message; }
+// #89: the credential stays in the canonical gnss1 wire format. The display only groups it for
+// reading (one part per line, secret in blocks of 8); Copy always copies the canonical string.
+let shownCredential = null;
+function groupCredential(credential) {
+  const [prefix, authority, device, enrollment, secret] = credential.split(":");
+  return [`${prefix}:${authority}:`, `${device}:`, `${enrollment}:`, secret.match(/.{1,8}/g).join(" ")].join("\n");
+}
+function hideCredential() {
+  shownCredential = null;
+  $("control-credential-value").textContent = "";
+  $("control-credential-for").textContent = "";
+  $("control-credential-status").textContent = "";
+  $("control-credential").hidden = true;
+}
+function showCredential(name, device, credential) {
+  shownCredential = credential;
+  $("control-credential-for").textContent = `For ${name} · Phone ID ${device}. Compare it with the phone ID in Android Settings, Command access.`;
+  $("control-credential-value").textContent = groupCredential(credential);
+  $("control-credential-status").textContent = "";
+  $("control-credential").hidden = false;
+  $("control-credential").scrollIntoView({block: "nearest"});
+  $("control-credential-copy").focus();
+}
+$("control-credential-copy").onclick = async () => {
+  if (!shownCredential) return;
+  try { await navigator.clipboard.writeText(shownCredential); $("control-credential-status").textContent = "Copied. Paste it on the phone, then hide it here."; }
+  catch (_) { $("control-credential-status").textContent = "Copy unavailable; select the credential above. Spaces and line breaks are ignored on the phone."; }
+};
+$("control-credential-hide").onclick = hideCredential;
+$("phone-control").addEventListener("close", hideCredential);
 async function refreshControl() {
   const response = await fetch("/local/control");
   if(!response.ok) throw new Error("Phone control state unavailable");
@@ -51,12 +81,12 @@ async function refreshControl() {
     enroll.onclick=async()=>{try {
       if(!confirm(`Verify phone UUID ${id} directly in Android Settings. Generate a private credential? Replacing it revokes previous authorization. Saved history is retained.`))return;
       const value=await controlPost("enroll",{device:id,confirmed:true});
-      // Deliberately shown only in the local provisioning dialog; no storage/log.
-      prompt("Privately enter this credential in Android Settings → Command access → Enter credential. Compare the phone ID and Command ID; never send through an unverified LAN service. Close after transfer.",value.credential);
+      // Deliberately shown only in this local panel until hidden/closed; no storage/log.
+      showCredential(name, id, value.credential);
       await refreshControl();
     }catch(error){controlError(error);}};
     actions.append(tag, enroll);
-    if(enrollment?.enabled){const revoke=el("button","Revoke");revoke.type="button";revoke.onclick=async()=>{try{if(confirm(`Revoke remote authorization for ${id}? In-flight effects remain uncertain.`)){await controlPost("revoke",{device:id,confirmed:true});controlTargets.delete(id);await refreshControl();}}catch(error){controlError(error);}};actions.append(revoke);}
+    if(enrollment?.enabled){const revoke=el("button","Revoke");revoke.type="button";revoke.onclick=async()=>{try{if(confirm(`Revoke remote authorization for ${id}? In-flight effects remain uncertain.`)){await controlPost("revoke",{device:id,confirmed:true});controlTargets.delete(id);if(shownCredential?.split(":")[2]===id)hideCredential();await refreshControl();}}catch(error){controlError(error);}};actions.append(revoke);}
     row.append(info, actions);
     enrollList.append(row);
   }
