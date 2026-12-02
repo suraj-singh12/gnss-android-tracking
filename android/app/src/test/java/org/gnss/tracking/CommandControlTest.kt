@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.google.gson.Gson
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.*
@@ -870,5 +871,181 @@ class CommandControlTest {
         poll()
         assertEquals(0, syncCount)
         assertEquals("unknown", repository.dao.command(id)!!.state)
+    }
+
+    // #87 SOS acknowledgement notice (operation version 1).
+    private fun sosAck(event: String, order: Long, at: String = "2026-10-06T12:01:00.000Z") =
+        ins(
+            SosAcknowledgement.OPERATION,
+            order,
+            expires = clock.now + 30L * 24 * 3600 * 1000,
+            payload = mapOf("event_id" to event, "acknowledged_at" to at),
+        )
+
+    @Test
+    fun sosAcknowledgementNoticeAppliesWithoutEffectsAndDedupes() = runBlocking {
+        val sos =
+            repository.saveSos(Protocol.newId(), clock.now, clock.now, null, Health()).row
+        // Control exchange waits while an SOS is pending; Command received this one.
+        repository.dao.updateRow(sos.copy(deliveredAt = "2026-10-06T12:00:01.000Z"))
+        val before = repository.dao.sosHistory()
+        val command = sosAck(sos.messageId, 7)
+        instructions = listOf(command)
+        poll()
+        val row = repository.dao.command(command["id"] as String)!!
+        assertEquals("applied", row.state)
+        assertTrue(row.attempted)
+        assertEquals("Operator acknowledgement recorded on this phone", row.reason)
+        assertEquals("Operator acknowledged at 2026-10-06T12:01:00.000Z", row.effective)
+        assertEquals(
+            "event_id=${sos.messageId}; acknowledged_at=2026-10-06T12:01:00.000Z",
+            row.requested,
+        )
+        assertEquals(
+            mapOf(sos.messageId to "2026-10-06T12:01:00.000Z"),
+            SosAcknowledgement.byEvent(repository.dao.commandHistory()),
+        )
+        // No effect: SOS outbox rows, delivery state and other controls are untouched.
+        assertEquals(before, repository.dao.sosHistory())
+        assertEquals(0, syncCount + adaptiveCount + trackingCalls + alertAttempts)
+        // Duplicate delivery of the same instruction never repeats or rewrites it.
+        poll()
+        poll()
+        val again = repository.dao.command(command["id"] as String)!!
+        assertEquals(row.copy(confirmed = again.confirmed, confirmedAt = again.confirmedAt, events = again.events), again)
+        assertTrue(again.confirmed)
+    }
+
+    @Test
+    fun sosAcknowledgementForUnknownEventIsStillRecorded() = runBlocking {
+        val event = Protocol.newId()
+        val command = sosAck(event, 3)
+        instructions = listOf(command)
+        poll()
+        val row = repository.dao.command(command["id"] as String)!!
+        assertEquals("applied", row.state)
+        assertEquals("Operator acknowledgement recorded; event not on this phone", row.reason)
+        assertEquals(listOf(row.id), repository.dao.observeSosAcknowledgements().first().map { it.id })
+    }
+
+    @Test
+    fun sosAcknowledgementsForDifferentEventsAreNeverSuperseded() = runBlocking {
+        val newer = sosAck(Protocol.newId(), 9)
+        val older = sosAck(Protocol.newId(), 4)
+        instructions = listOf(newer)
+        poll()
+        instructions = listOf(older)
+        poll()
+        assertEquals("applied", repository.dao.command(newer["id"] as String)!!.state)
+        assertEquals("applied", repository.dao.command(older["id"] as String)!!.state)
+        // A stale notice for the same event is superseded, but the event stays acknowledged.
+        val event = (newer["payload"] as Map<*, *>)["event_id"] as String
+        val stale = sosAck(event, 2)
+        instructions = listOf(stale)
+        poll()
+        assertEquals("superseded", repository.dao.command(stale["id"] as String)!!.state)
+        assertEquals(2, SosAcknowledgement.byEvent(repository.dao.commandHistory()).size)
+    }
+
+    @Test
+    fun invalidSosAcknowledgementPayloadsAreRejectedWithoutRecording() = runBlocking {
+        val fixture =
+            Protocol.parse(
+                javaClass.classLoader!!.getResource("control-v1/sos-acknowledged.json")!!.readText()
+            )
+        var order = 1L
+        for ((name, payload) in fixture["invalid"].asJsonObject.entrySet()) {
+            val command =
+                ins(
+                    SosAcknowledgement.OPERATION,
+                    order++,
+                    payload = gson.fromJson(payload, Map::class.java) as Map<String, Any?>,
+                )
+            instructions = listOf(command)
+            poll()
+            val row = repository.dao.command(command["id"] as String)!!
+            assertEquals(name, "rejected", row.state)
+            assertFalse(name, row.attempted)
+        }
+        assertTrue(SosAcknowledgement.byEvent(repository.dao.commandHistory()).isEmpty())
+    }
+
+    @Test
+    fun sharedSosAcknowledgementFixtures() {
+        val fixture =
+            Protocol.parse(
+                javaClass.classLoader!!.getResource("control-v1/sos-acknowledged.json")!!.readText()
+            )
+        val valid = SosAcknowledgement.parse(fixture["valid"].asJsonObject)
+        assertEquals("55555555-5555-4555-8555-555555555555", valid.eventId)
+        assertEquals("2026-10-06T12:01:00.000Z", valid.acknowledgedAt)
+        val invalid = fixture["invalid"].asJsonObject.entrySet()
+        assertTrue(invalid.size >= 5)
+        for ((name, payload) in invalid)
+            assertTrue(name, runCatching { SosAcknowledgement.parse(payload.asJsonObject) }.isFailure)
+        val result = fixture["applied_result"].asJsonObject
+        assertEquals("applied", result["state"].asString)
+        assertTrue(result["attempted"].asBoolean)
+    }
+
+    @Test
+    fun appliedSosAcknowledgementSurvivesHistoryPruning() = runBlocking {
+        val command = sosAck(Protocol.newId(), 1)
+        instructions = listOf(command)
+        poll()
+        poll()
+        assertTrue(repository.dao.command(command["id"] as String)!!.confirmed)
+        for (i in 0 until 600)
+            repository.dao.insertCommand(
+                CommandRecord(
+                    Protocol.newId(),
+                    key.authority,
+                    key.device,
+                    key.enrollment,
+                    "sync",
+                    100L + i,
+                    clock.now + 1 + i,
+                    state = "applied",
+                    attempted = true,
+                    confirmed = true,
+                )
+            )
+        repository.dao.pruneCommands()
+        assertNotNull(repository.dao.command(command["id"] as String))
+        assertEquals(1, repository.dao.observeSosAcknowledgements().first().size)
+    }
+
+    @Test
+    fun sosAcknowledgementStepWordingNeverImpliesUnprovenAcknowledgement() {
+        val at = "2026-10-06T12:01:00.000Z"
+        val acked = SosAcknowledgement.step(true, at, enrolled = true)
+        assertEquals(SosAcknowledgement.Step.ACKNOWLEDGED, acked)
+        assertEquals("6 Oct · 12:01 UTC · confirmed by Command", SosAcknowledgement.stepDetail(acked, at))
+        assertEquals("SOS acknowledged by an operator", SosAcknowledgement.dockStatus(acked))
+        val waiting = SosAcknowledgement.step(true, null, enrolled = true)
+        assertEquals(
+            "Not yet — Command has not reported an operator acknowledgement",
+            SosAcknowledgement.stepDetail(waiting, null),
+        )
+        assertEquals("SOS received by Command · awaiting operator ACK", SosAcknowledgement.dockStatus(waiting))
+        val unenrolled = SosAcknowledgement.step(true, null, enrolled = false)
+        assertEquals(
+            "Not shown on this phone — enroll this phone in Command access to receive it",
+            SosAcknowledgement.stepDetail(unenrolled, null),
+        )
+        assertEquals("SOS received by Command · enroll phone to see ACK", SosAcknowledgement.dockStatus(unenrolled))
+        assertEquals(
+            "Waiting until Command receives the SOS",
+            SosAcknowledgement.stepDetail(SosAcknowledgement.step(false, null, true), null),
+        )
+        // Untrusted or non-applied notices are never proof.
+        val row =
+            CommandRecord(
+                Protocol.newId(), "a", "d", "e", SosAcknowledgement.OPERATION, 1, 1,
+                state = "received",
+                requested = "event_id=${Protocol.newId()}; acknowledged_at=$at",
+            )
+        assertTrue(SosAcknowledgement.byEvent(listOf(row, row.copy(state = "applied", trusted = false))).isEmpty())
+        assertEquals(1, SosAcknowledgement.byEvent(listOf(row.copy(state = "applied"))).size)
     }
 }

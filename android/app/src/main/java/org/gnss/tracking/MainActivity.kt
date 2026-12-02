@@ -60,6 +60,8 @@ class MainActivity : Activity() {
     private var sosPage = 0
     private var selectedSos: String? = null
     private var renderedSosEvidence: List<Any?>? = null
+    /** #87: SOS event ID → operator acknowledgement time proven by an applied Command notice. */
+    private var sosAcknowledgements: Map<String, String> = emptyMap()
     private lateinit var emergencyDock: LinearLayout
     private lateinit var sosHold: SosHoldGesture
     private lateinit var keyOption: CheckBox
@@ -638,17 +640,32 @@ class MainActivity : Activity() {
         sosDetails = text("No saved SOS event")
         content = pages.getValue("Tracking")
         scope.launch {
-            combine(app.repository.dao.observeSos(), app.sosNotice, app.operational) {
-                    rows,
-                    notice,
-                    op ->
+            combine(
+                    app.repository.dao.observeSos(),
+                    app.repository.dao.observeSosAcknowledgements(),
+                    app.sosNotice,
+                    app.operational,
+                    app.repository.dao.observeState(),
+                ) { rows, notices, notice, op, installation ->
                     val pending = rows.count { it.deliveredAt == null }
                     val relevant = rows.firstOrNull { it.deliveredAt == null } ?: rows.firstOrNull()
+                    val acknowledgements = SosAcknowledgement.byEvent(notices)
+                    sosAcknowledgements = acknowledgements
+                    val enrolled = SosAcknowledgement.enrolled(installation)
+                    // Received by Command (transport ACK) is never shown as a human
+                    // acknowledgement; only an applied Command notice proves one (#87).
                     sosStatus.text =
                         when {
                             relevant == null -> "Hold 1.2 s · Release to cancel"
                             pending > 0 -> "SOS pending · $pending awaiting receipt"
-                            else -> "SOS received · Operator ACK at Command"
+                            else ->
+                                SosAcknowledgement.dockStatus(
+                                    SosAcknowledgement.step(
+                                        true,
+                                        acknowledgements[relevant.messageId],
+                                        enrolled,
+                                    )
+                                )
                         }
                     // A latest save failure or debounce result must not be hidden
                     // merely because an older SOS is still queued or received.
@@ -701,10 +718,24 @@ class MainActivity : Activity() {
                                         app.activityVisible || op.tracking,
                                     )
                             )
+                            val acknowledgedAt = acknowledgements[row.messageId]
+                            appendLine(
+                                "Operator acknowledgement: " +
+                                    SosAcknowledgement.stepDetail(
+                                        SosAcknowledgement.step(
+                                            row.deliveredAt != null,
+                                            acknowledgedAt,
+                                            enrolled,
+                                        ),
+                                        acknowledgedAt,
+                                    )
+                            )
                         }
                         if (rows.size > 5)
                             appendLine("${rows.size} SOS events retained; latest five shown")
-                        append("Operator acknowledgement: Command-only")
+                        append(
+                            "Command receipt is not an operator acknowledgement; only Command reports one."
+                        )
                     }
                 }
                 .catch { sosStatus.text = getString(R.string.sos_read_failed) }
@@ -1893,7 +1924,7 @@ class MainActivity : Activity() {
                             .update(
                                 if (queues.sos > 0) "Active" else "None",
                                 if (queues.sos > 0) "${queues.sos} awaiting Command receipt"
-                                else "Operator ACK · Command only",
+                                else "Nothing awaiting Command receipt",
                                 if (queues.sos > 0) R.color.warning else R.color.muted,
                             )
                         val freeSpace = freeSpaceForTests ?: filesDir.usableSpace
@@ -1965,7 +1996,7 @@ class MainActivity : Activity() {
                             appendLine()
                             appendLine("SOS · ${queues.sos} awaiting durable delivery")
                             appendLine(
-                                "Operator acknowledgement: view Command; phone delivery is separate. See SOS event details."
+                                "Operator acknowledgement is separate from Command receipt; see SOS event details."
                             )
                             appendLine()
                             val free = filesDir.usableSpace
@@ -2241,6 +2272,8 @@ class MainActivity : Activity() {
                 row,
                 app.operational.value.health.wifi_connected,
                 app.activityVisible || app.operational.value.tracking,
+                sosAcknowledgements[row.messageId],
+                SosAcknowledgement.enrolled(savedInstallation),
             )
         if (renderedSosEvidence == evidence) {
             if (navigate) presentRecord(sosDetailPage, "SOS details")
@@ -2293,7 +2326,19 @@ class MainActivity : Activity() {
             else if (row.quarantined) "Unresolved" else "Pending",
         )
         ui.fact(facts, "Message ACK", row.deliveredAt?.let(::shortUtcTime) ?: "Unconfirmed")
-        ui.fact(facts, "Operator ACK", "View Command")
+        val acknowledgedAt = sosAcknowledgements[row.messageId]
+        ui.fact(
+            facts,
+            "Operator ACK",
+            SosAcknowledgement.shortValue(
+                SosAcknowledgement.step(
+                    row.deliveredAt != null,
+                    acknowledgedAt,
+                    SosAcknowledgement.enrolled(savedInstallation),
+                ),
+                acknowledgedAt,
+            ),
+        )
         ui.add(
             facts,
             ui.label(
@@ -3634,7 +3679,7 @@ class MainActivity : Activity() {
             return mark to detail
         }
         val sosSaved = sosStep("Saved on phone")
-        val sosDelivered = sosStep("Delivered to Command")
+        val sosDelivered = sosStep("Received by Command")
         val sosOperator = sosStep("Acknowledged by an operator")
         fun markStep(step: Pair<TextView, TextView>, done: Boolean, detail: String) {
             step.first.text = if (done) "✓" else "…"
@@ -3753,7 +3798,18 @@ class MainActivity : Activity() {
                     else -> "Waiting for Command receipt · retries automatically"
                 },
             )
-            markStep(sosOperator, false, "Check Command. Delivery is not a human acknowledgement.")
+            val acknowledgedAt = sosAcknowledgements[latest.messageId]
+            val operatorStep =
+                SosAcknowledgement.step(
+                    latest.deliveredAt != null,
+                    acknowledgedAt,
+                    SosAcknowledgement.enrolled(installation),
+                )
+            markStep(
+                sosOperator,
+                operatorStep == SosAcknowledgement.Step.ACKNOWLEDGED,
+                SosAcknowledgement.stepDetail(operatorStep, acknowledgedAt),
+            )
         }
         sosCardExpiry = Runnable { renderSosCard(); v46Refresh?.invoke() }
         scope.launch {
@@ -3761,6 +3817,12 @@ class MainActivity : Activity() {
                 latestSos = rows
                 renderSosCard()
                 v46Refresh?.invoke()
+            }
+        }
+        scope.launch {
+            app.repository.dao.observeSosAcknowledgements().collect { rows ->
+                sosAcknowledgements = SosAcknowledgement.byEvent(rows)
+                renderSosCard()
             }
         }
         val settings = routes.getValue("Settings")

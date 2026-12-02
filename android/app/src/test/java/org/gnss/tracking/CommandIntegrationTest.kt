@@ -2993,4 +2993,141 @@ class CommandIntegrationTest {
         assertTrue(saved.all { it < 5000 } && sosAck.all { it < 5000 } && liveAck.all { it < 5000 })
         assertEquals(0, p.captures)
     }
+
+    /**
+     * #87: real Room + Sender + CommandControl against the real Command store/HTTP.
+     * SOS receipt stays separate from the operator acknowledgement; the notice is
+     * retained by Command while the phone is offline and applied after reconnect.
+     */
+    @Test
+    fun sosOperatorAcknowledgementReachesEnrolledPhoneAfterReconnect() = runBlocking {
+        val gson = com.google.gson.Gson()
+        var offline = false
+        val transport =
+            object : Transport {
+                override suspend fun post(endpoint: String, immutableJson: String): Response {
+                    if (offline) throw java.io.IOException("Injected Wi-Fi interruption")
+                    return request(endpoint + "/api/v1/messages", immutableJson)
+                }
+
+                override suspend fun capabilities(endpoint: String) =
+                    request(endpoint + "/api/v1/capabilities")
+
+                override suspend fun history(endpoint: String, json: String) =
+                    request(endpoint + "/api/v1/history", json)
+
+                override suspend fun control(endpoint: String, json: String): Response {
+                    if (offline) throw java.io.IOException("Injected Wi-Fi interruption")
+                    return request(endpoint + "/api/v1/control", json)
+                }
+            }
+        val p = phone(legacy = false)
+        p.deliver(p.snapshot())
+        val enrolled =
+            request(
+                bridge.local + "/local/control/enroll",
+                gson.toJson(mapOf("device" to p.id, "confirmed" to true)),
+            )
+        assertEquals(enrolled.body, 200, enrolled.code)
+        val key = ControlCrypto.parseCredential(Protocol.parse(enrolled.body)["credential"].asString)
+        val engine =
+            CommandControl(
+                p.repository,
+                transport,
+                { key },
+                { _, _ -> PersistencePolicy() },
+                { p.sender.requestDrain() },
+                { "blocked" to "test runtime" },
+                clock = clock,
+            )
+        engine.bind(key) {}
+        p.sender =
+            Sender(p.repository, transport, clock, controlStep = { engine.step() }) { p.snapshot() }
+        suspend fun poll() {
+            atMillis(clock.now + 6000)
+            p.sender.step(retainedOnly = true)
+        }
+        fun phoneStep(): SosAcknowledgement.Step = runBlocking {
+            val sos = p.repository.dao.sosHistory().single()
+            val acks = SosAcknowledgement.byEvent(p.repository.dao.commandHistory())
+            SosAcknowledgement.step(
+                sos.deliveredAt != null,
+                acks[sos.messageId],
+                SosAcknowledgement.enrolled(p.repository.state()),
+            )
+        }
+        fun commandNotice(event: String): JsonObject? =
+            Protocol.parse(request(bridge.local + "/local/control").body)["commands"]
+                .asJsonArray
+                .map { it.asJsonObject }
+                .firstOrNull {
+                    it["operation"].asString == SosAcknowledgement.OPERATION &&
+                        it["payload"].asJsonObject["event_id"].asString == event
+                }
+
+        // Saved on phone, not yet received.
+        val event = Protocol.newId()
+        val sos = p.repository.saveSos(event, clock.now, clock.now, null, Health()).row
+        assertEquals(SosAcknowledgement.Step.AWAITING_RECEIPT, phoneStep())
+        // Received by Command through the real Sender; still not an operator ACK.
+        poll()
+        p.delivered(sos)
+        assertEquals(SosAcknowledgement.Step.AWAITING_OPERATOR, phoneStep())
+        // Duplicate SOS retry: same receipt, no second alert, no acknowledgement.
+        val duplicate = request(bridge.phone + "/api/v1/messages", sos.json)
+        assertEquals(duplicate.body, 200, duplicate.code)
+        assertEquals("duplicate", Protocol.parse(duplicate.body)["result"].asString)
+        val alerts = state()["sos_alerts"].asJsonArray.map { it.asJsonObject }
+        assertEquals(1, alerts.size)
+        assertTrue(alerts[0]["operator_acknowledged_at"].isJsonNull)
+        poll()
+        assertEquals(SosAcknowledgement.Step.AWAITING_OPERATOR, phoneStep())
+        assertNull("No notice before an operator acts", commandNotice(event))
+
+        // Phone leaves Wi-Fi range; the operator acknowledges in Command meanwhile.
+        offline = true
+        control("sos/acknowledge", gson.toJson(mapOf("device_id" to p.id, "event_id" to event)))
+        val acknowledgedAt = state()["sos_alerts"].asJsonArray[0].asJsonObject["operator_acknowledged_at"].asString
+        assertEquals("queued", commandNotice(event)!!["state"].asString)
+        repeat(3) { poll() }
+        assertEquals("Offline phone has no proof yet", SosAcknowledgement.Step.AWAITING_OPERATOR, phoneStep())
+        // Repeated operator acknowledgement does not queue a second notice.
+        control("sos/acknowledge", gson.toJson(mapOf("device_id" to p.id, "event_id" to event)))
+
+        // Back in range: the same Sender poll delivers and applies the notice.
+        offline = false
+        // Control failures back off up to 30 s; at most 60 s of 6 s polls are allowed.
+        var polls = 0
+        while (phoneStep() != SosAcknowledgement.Step.ACKNOWLEDGED && polls++ < 10) poll()
+        assertEquals(SosAcknowledgement.Step.ACKNOWLEDGED, phoneStep())
+        val row =
+            p.repository.dao.commandHistory().single { it.operation == SosAcknowledgement.OPERATION }
+        assertEquals("applied", row.state)
+        assertEquals("Operator acknowledged at $acknowledgedAt", row.effective)
+        poll()
+        assertTrue("Command confirmed the phone result", p.repository.dao.command(row.id)!!.confirmed)
+        val notice = commandNotice(event)!!
+        assertEquals("applied", notice["state"].asString)
+        assertEquals("applied", notice["result"].asJsonObject["state"].asString)
+        assertEquals(
+            1,
+            Protocol.parse(request(bridge.local + "/local/control").body)["commands"]
+                .asJsonArray
+                .count { it.asJsonObject["operation"].asString == SosAcknowledgement.OPERATION },
+        )
+        val live = Protocol.parse(request(bridge.local + "/local/live").body)
+        assertEquals(
+            "applied",
+            live["sos_phone_notices"].asJsonObject["${p.id}:$event"].asJsonObject["state"].asString,
+        )
+        // SOS receipt is unchanged by the notice.
+        assertEquals(sos.json, p.repository.dao.sosHistory().single().json)
+
+        // App restart: the acknowledgement survives in Room.
+        p.reopen()
+        assertEquals(
+            mapOf(event to acknowledgedAt),
+            SosAcknowledgement.byEvent(p.db.dao().commandHistory()),
+        )
+    }
 }

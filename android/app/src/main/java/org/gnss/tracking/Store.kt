@@ -138,10 +138,21 @@ interface TrackingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun commandWatermark(row: CommandWatermark)
 
+    // #87: applied SOS acknowledgement notices are never pruned. They are bounded by
+    // the retained SOS events (never deleted) and are the phone's only proof that an
+    // operator acknowledged; superseded/rejected notices prune like other history.
     @Query(
-        "DELETE FROM command_journal WHERE id IN (SELECT id FROM command_journal WHERE (confirmed=1 AND state NOT IN ('received','output_attempted','alert_blocked') AND (localOutputStopRequestedAt=0 OR state='recipient_acknowledged')) OR trusted=0 ORDER BY received DESC LIMIT -1 OFFSET 500)"
+        "DELETE FROM command_journal WHERE id IN (SELECT id FROM command_journal WHERE ((confirmed=1 AND state NOT IN ('received','output_attempted','alert_blocked') AND (localOutputStopRequestedAt=0 OR state='recipient_acknowledged')) OR trusted=0) AND NOT (trusted=1 AND operation='sos_acknowledged' AND state='applied') ORDER BY received DESC LIMIT -1 OFFSET 500)"
     )
     suspend fun pruneCommands()
+
+    @Query(
+        "SELECT * FROM command_journal WHERE trusted=1 AND operation='sos_acknowledged' AND state='applied'"
+    )
+    fun observeSosAcknowledgements(): Flow<List<CommandRecord>>
+
+    @Query("SELECT COUNT(*) FROM outbox WHERE type='sos' AND messageId=:eventId")
+    suspend fun sosEventCount(eventId: String): Int
 
     @Query(
         "SELECT COUNT(*) FROM command_journal WHERE (confirmed=0 OR state IN ('received','output_attempted','alert_blocked') OR (localOutputStopRequestedAt>0 AND state!='recipient_acknowledged')) AND trusted=1"

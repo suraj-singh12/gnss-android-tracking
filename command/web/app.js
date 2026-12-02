@@ -255,6 +255,32 @@ $("toggle-parties").onclick = $("collapse-parties").onclick = () => {
   $("toggle-parties").setAttribute("aria-expanded", String(!closed));
   if (!closed && partiesDrawer()) detailsOpen(false);
 };
+// #87: what Command knows about telling the originating phone. Derived from the
+// sos_acknowledged control instruction; never claims that a person read it.
+function sosPhoneNotice(a) {
+  if (!a.operator_acknowledged_at) return "";
+  const n = (state.sos_phone_notices || {})[a.device_id + ":" + a.event_id];
+  if (!n) {
+    if (a.operator_ack_phone_notice === "phone_control_storage_full")
+      return "Phone not notified — phone instruction storage full";
+    if (a.operator_ack_phone_notice === "phone_not_enrolled")
+      return "Phone not enrolled — cannot be notified";
+    return "Phone notice unavailable — acknowledged by an older Command version";
+  }
+  if (n.state === "applied" || n.phone_state === "applied") {
+    const at = n.phone_received_ms
+      ? new Date(n.phone_received_ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+      : "unknown time";
+    return `Phone confirmed at ${at}`;
+  }
+  if (n.state === "unsupported" || n.phone_state === "unsupported")
+    return "Phone app too old (unsupported)";
+  if (n.state === "queued" || n.state === "sent_unknown" || n.state === "received")
+    return "Phone notice waiting for phone";
+  if (n.state === "expired") return "Phone notice expired before the phone connected";
+  if (n.state === "revoked_unknown") return "Phone access revoked before the phone confirmed";
+  return `Phone did not confirm (${n.state.replaceAll("_", " ")})`;
+}
 function renderSOS() {
   const alerts = [...(state.sos_alerts || [])].sort(
     (a, b) =>
@@ -344,11 +370,13 @@ function renderSOS() {
     card.classList.toggle("acknowledged", !!a.operator_acknowledged_at);
     const f = a.fix;
     const details = card.querySelector(".sos-details");
-    if (card.dataset.snapshot !== JSON.stringify(a)) {
-      card.dataset.snapshot = JSON.stringify(a);
+    const phoneNotice = sosPhoneNotice(a);
+    if (card.dataset.snapshot !== JSON.stringify([a, phoneNotice])) {
+      card.dataset.snapshot = JSON.stringify([a, phoneNotice]);
       details.replaceChildren(
         el("h2", `${a.party.id} · ${a.party.name}`),
         el("strong", a.operator_acknowledged_at ? "Acknowledged" : "Unacknowledged — action required"),
+        ...(phoneNotice ? [el("p", phoneNotice, "sos-phone-notice")] : []),
         el("p", `Activated ${time(a.triggered_at)}`),
         el("p", f ? `Event location: ${f.latitude}, ${f.longitude} · accuracy ${f.horizontal_accuracy_m == null ? "unknown" : "±" + f.horizontal_accuracy_m + " m"}` : "Location unavailable at activation"),
         el("p", `${a.location_freshness.replaceAll("_", " ")} · event observation, not current position`),
@@ -361,7 +389,7 @@ function renderSOS() {
         section.append(list); return section;
       };
       evidence.replaceChildren(
-        group("Event timeline", [["Activation", time(a.triggered_at)], ["Capture", time(a.captured_at)], ["Command receipt", time(a.received_at)], ["Operator acknowledgement", a.operator_acknowledged_at ? time(a.operator_acknowledged_at) : "Pending"]]),
+        group("Event timeline", [["Activation", time(a.triggered_at)], ["Capture", time(a.captured_at)], ["Command receipt", time(a.received_at)], ["Operator acknowledgement", a.operator_acknowledged_at ? time(a.operator_acknowledged_at) : "Pending"], ["Phone notice", phoneNotice || "Sent after acknowledgement"]]),
         group("GNSS evidence", [["Original observation", f ? time(f.observed_at) : "Unavailable"], ["GNSS state", a.gnss_status.replaceAll("_", " ")], ["Freshness", a.location_freshness.replaceAll("_", " ")], ["Fix age at capture", f ? (f.fix_age_ms / 1000).toFixed(1) + " s" : "Unavailable"], ["Accuracy", f?.horizontal_accuracy_m == null ? "Unknown" : "±" + f.horizontal_accuracy_m + " m"]]),
         group("Technical identification", [["Device ID", a.device_id], ["Event ID", a.event_id]]),
       );
