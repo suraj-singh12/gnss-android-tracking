@@ -185,7 +185,14 @@ class MainActivity : Activity() {
     /** Legacy call sites share the design-system secondary action. */
     private fun styleSecondary(button: Button) = NativeUi(this).style(button)
 
-    private fun AlertDialog.Builder.showRefined(): AlertDialog = show().also { NativeUi(this@MainActivity).dialog(it) }
+    // Shown dialogs, so a successful SOS can return to Tracking without leaving one open (#91).
+    private val shownDialogs = mutableListOf<AlertDialog>()
+
+    private fun AlertDialog.Builder.showRefined(): AlertDialog = show().also {
+        NativeUi(this@MainActivity).dialog(it)
+        shownDialogs.removeAll { dialog -> !dialog.isShowing }
+        shownDialogs.add(it)
+    }
 
     /** Legacy start-aligned text action, rendered with the shared quiet action style. */
     private fun styleQuiet(button: Button) {
@@ -558,7 +565,7 @@ class MainActivity : Activity() {
                 holdProgress,
                 { resumed && (v46Layout || destination == "Tracking") },
             ) {
-                app.activateSos(SosTrigger.SCREEN)
+                app.activateSos(SosTrigger.SCREEN, ::sosSavedLocally)
             }
         // Keep the deliberate emergency action reachable even with large fonts or backlog.
         content.removeView(sosStatus)
@@ -5965,6 +5972,24 @@ class MainActivity : Activity() {
         internal var freeSpaceForTests: Long? = null
     }
 
+    /**
+     * Shared success path for the on-screen hold and the volume-up shortcut (#91). Runs once,
+     * after the SOS engine durably created a new local SOS; not for coalesced repeats, failed
+     * saves or Command receipt. Returns to this app's Tracking home with the SOS status visible.
+     */
+    private fun sosSavedLocally() {
+        if (isFinishing || isDestroyed) return
+        SosSuccessFeedback.perform(window.decorView)
+        shownDialogs.forEach { dialog -> runCatching { if (dialog.isShowing) dialog.dismiss() } }
+        shownDialogs.clear()
+        currentFocus?.let { focused ->
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                .hideSoftInputFromWindow(focused.windowToken, 0)
+        }
+        // Same as the Tracking tab: unsaved Settings fields stay in their views.
+        if (route != "Tracking") showTracking?.invoke()
+    }
+
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         if (::sosHold.isInitialized) sosHold.onWindowTouch(event)
         return super.dispatchTouchEvent(event)
@@ -6020,7 +6045,7 @@ class MainActivity : Activity() {
                     event.isCanceled,
                 )
             )
-                app.activateSos(SosTrigger.VOLUME_UP)
+                app.activateSos(SosTrigger.VOLUME_UP, ::sosSavedLocally)
         }
         return super.dispatchKeyEvent(event)
     }

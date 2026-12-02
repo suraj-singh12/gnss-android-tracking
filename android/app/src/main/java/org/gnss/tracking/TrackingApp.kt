@@ -433,7 +433,9 @@ class TrackingApp : Application() {
 
     // App-owned activation survives Activity destruction. The tracking FGS keeps the process
     // available in the field; without it, sending is best effort only while this process lives.
-    fun activateSos(trigger: SosTrigger) {
+    // [created] runs on the main thread only after a new SOS is durably saved locally: never
+    // for a coalesced repeat or a failed save, and never after Command receipt (#91).
+    fun activateSos(trigger: SosTrigger, created: (() -> Unit)? = null) {
         sosNotice.value = "SOS trigger detected — saving on phone…"
         val detectedAt = SystemClock.wallMillis()
         val detectedElapsed = SystemClock.elapsedMillis()
@@ -443,6 +445,8 @@ class TrackingApp : Application() {
                 sosNotice.value =
                     if (result.created) "SOS saved on phone"
                     else "Repeated trigger ignored — existing SOS retained"
+                if (result.created && created != null)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post(created)
             } catch (e: Exception) {
                 sosNotice.value =
                     "SOS NOT SAVED — storage unavailable. Retry activation; use another emergency path."

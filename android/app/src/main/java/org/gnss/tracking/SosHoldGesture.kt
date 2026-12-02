@@ -31,6 +31,9 @@ internal class SosHoldGesture(
     private var heldKey: Int? = null
     private var started = 0L
     private var completed = false
+    // A completed touch hold may be reset (e.g. return to Tracking) before the finger lifts;
+    // that release must not become an ordinary click.
+    private var releaseAfterCompletion = false
     private var accessibilityPending = false
     private var accessibilityConsumed = false
     private var cancelTouch = false
@@ -78,7 +81,8 @@ internal class SosHoldGesture(
                     button.text =
                         if (accessibleAttempt) "SOS activation requested"
                         else "SOS activated · saving locally"
-                    button.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    // Success haptics follow the durable save (SosSuccessFeedback), not completion.
+                    releaseAfterCompletion = pointer != null
                     activate()
                 } else handler.postDelayed(this, 25)
             }
@@ -248,6 +252,7 @@ internal class SosHoldGesture(
                     return true
                 }
                 cancel()
+                releaseAfterCompletion = false
                 if (!eligible() || event.pointerCount != 1) return true
                 pointer = event.getPointerId(0)
                 started = SystemClock.uptimeMillis()
@@ -273,7 +278,8 @@ internal class SosHoldGesture(
             MotionEvent.ACTION_CANCEL,
             MotionEvent.ACTION_OUTSIDE -> cancel()
             MotionEvent.ACTION_UP -> {
-                val wasCompleted = completed
+                val wasCompleted = completed || releaseAfterCompletion
+                releaseAfterCompletion = false
                 cancel()
                 if (!wasCompleted) button.performClick()
             }
@@ -315,5 +321,22 @@ internal class SosHoldGesture(
 
     companion object {
         const val HOLD_MS = 1200L
+    }
+}
+
+/**
+ * The single SOS success feel for every trigger (#91). It is the same
+ * HapticFeedbackConstants.LONG_PRESS the completed hold has always used, so it needs no
+ * VIBRATE permission and follows the system touch-feedback setting like the hold did.
+ * Callers run it only after a new SOS is durably saved on the phone.
+ */
+internal object SosSuccessFeedback {
+    const val HAPTIC = HapticFeedbackConstants.LONG_PRESS
+    /** Test-only observer; production haptics never depend on it. */
+    internal var performedForTests: ((View) -> Unit)? = null
+
+    fun perform(view: View) {
+        performedForTests?.invoke(view)
+        view.performHapticFeedback(HAPTIC)
     }
 }

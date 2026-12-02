@@ -1,5 +1,19 @@
 # UI acceptance evidence
 
+## Issue #91 — SOS trigger success feedback and return to Tracking (2 December 2026)
+
+Parent `5116b847194cab08bf001ca76370a5eda2d8eff2` (`dev`). Operator instruction: "start #91,
+stop before merging, ask my approval". Interaction change only; no layout, token or
+baseline change.
+
+| ID | Surface | Change |
+|---|---|---|
+| S91-01 | SOS hold, Volume-Up shortcut | One success path after a new durable local SOS: the hold's existing `LONG_PRESS` haptic (moved from hold completion to after the save) plus return to Tracking home. The hold-start `VIRTUAL_KEY` tick stays as progress feedback. Coalesced, failed, cancelled, disabled-shortcut and diagnostic-test triggers give neither. Covered in `SosTriggerParityTest` |
+| S91-02 | Any destination | Open dialogs (including record sheets) and the keyboard are dismissed; no navigation when already on Tracking; releasing a completed hold after the return is not a tap |
+
+Not verified: physical vibration and timing on a phone (no device available); Robolectric
+records which haptic API ran, not tactile output.
+
 ## Issue #73 — Android UI polish: Settings groups, Tracking policy, Command access, Advanced logs (23 November 2026, P73-series)
 
 Parent `f08f8c365fe5f28dda2c0b24d1c2b8e3418179fd` (`dev` = `main`). Design authority: the
