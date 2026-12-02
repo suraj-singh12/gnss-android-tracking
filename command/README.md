@@ -471,7 +471,9 @@ then restarts Command with a dead provider proxy and blocks browser external req
 A failed offline retry must retain byte-identical terrain. JSON/screenshots are
 separate real-provider evidence, not fixture or survey/physical field acceptance.
 
-#### Historical PR #18 provider investigation (superseded by Skadi above)
+#### Historical provider investigation (superseded by Skadi above)
+
+Tracked in [PR #18](https://github.com/suraj-singh12/gnss-android-tracking/pull/18).
 
 [Copernicus GLO-30 public](https://registry.opendata.aws/copernicus-dem/) supplies
 30 m Cloud Optimized GeoTIFF tiles, no AWS account, under its
@@ -1087,7 +1089,9 @@ Recording/playback, map architecture and quality/distance controls are unchanged
 historical data objects. Native Windows/macOS execution remains separate from CI
 cross-build evidence. See the normative protocol extension for trust/race limits.
 
-### Phone alerts (#26)
+### Phone alerts
+
+Tracked in [#26](https://github.com/suraj-singh12/gnss-android-tracking/issues/26).
 
 In the existing Phone controls choose **Phone alert**, Normal attention or Urgent
 repeating, optional message, and one/selected/all eligible enrolled phones. Review
@@ -1111,7 +1115,9 @@ SQLite, transport and result custody and never acknowledge Android SOS or contro
 Command's SOS siren. Native Windows/macOS, real LAN fleet/endurance and actual
 Android audio remain NOT TESTED until the deferred combined acceptance session.
 
-### Map acquisition reliability acceptance (#28 follow-up)
+### Map acquisition reliability acceptance
+
+Tracked in [#28](https://github.com/suraj-singh12/gnss-android-tracking/issues/28) (follow-up).
 
 `confirmed: true` confirms the area/resource preview; it does **not** increase the
 5,000,000-byte default network allowance. The chunk API returns HTTP 409 with
@@ -1171,7 +1177,9 @@ and Android field acceptance remain separate in #23/#7. See the existing UI acce
 and preservation matrix for exact references, screenshots, evidence and limitations.
 
 
-## Recording foundation (#27)
+## Recording foundation
+
+Tracked in [#27](https://github.com/suraj-singh12/gnss-android-tracking/issues/27).
 
 Start offers From Now / From Beginning. Both presentation timelines begin at Start.
 Use Pause/Resume without affecting phone GNSS, LIVE, durable receipt/ACK or SOS.
@@ -1205,7 +1213,9 @@ date. A finally stopped recording's party picker uses its frozen participation l
 so later phone arrivals cannot silently alter the selection. Missing applied-map pins
 are shown in Save and retained in receipt diagnostics.
 
-### Saved recordings and historical playback (#37)
+### Saved recordings and historical playback
+
+Tracked in [#37](https://github.com/suraj-singh12/gnss-android-tracking/issues/37).
 
 Open **Saved recordings** in the Command header to search and sort durable #27
 snapshots by Actual Start, Saved At, name, descriptive date or source. Rows distinguish
@@ -1262,7 +1272,9 @@ Rendering-opportunity evidence is not proof of OS scanout or human attention; ga
 and uncertain process-death boundaries remain explicit. Sustained multi-day recordings,
 physical Android and native macOS/Windows acceptance remain separate from software CI.
 
-### Operational modes and Travel Back (#34)
+### Operational modes and Travel Back
+
+Tracked in [#34](https://github.com/suraj-singh12/gnss-android-tracking/issues/34).
 
 The header mode picker (approved V5.14, #66) separates LIVE, RECORD (`RECORDING LIVE`),
 VIEW RECORDING and TRAVEL BACK.

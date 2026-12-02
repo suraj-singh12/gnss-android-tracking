@@ -340,7 +340,9 @@ and arrival notices cannot acknowledge an event. Event History reads the existin
 `field_evidence` journal (latest 500 on screen; existing full export retained).
 Offline-map preparation uses fixed, bounded Nominatim/Overpass requests and adds
 
-## Native preparation pack (#97)
+## Native preparation pack
+
+Tracked in [#97](https://github.com/suraj-singh12/gnss-android-tracking/issues/97).
 
 Enhanced map preparation uses an optional, portable native pack (macOS ARM64,
 Windows x64, Linux x64): pinned GDAL/PROJ/Osmium runtimes plus the project-built
@@ -355,7 +357,9 @@ so a substitute archive with a coherently rewritten manifest cannot be admitted.
 Viewing and importing maps never require the pack.
 See `preparation/README.md`.
 
-## Automated offline map preparation (#98)
+## Automated offline map preparation
+
+Tracked in [#98](https://github.com/suraj-singh12/gnss-android-tracking/issues/98).
 
 Get a Map prepares a complete enhanced offline map in one consent-carrying
 action when a validated pack is active; the legacy chunked downloader remains
@@ -848,7 +852,9 @@ introduced. Missing assets, trailing/unverified evidence and rendering-opportuni
 limitations remain visible. Exact native/physical and sustained multi-day acceptance
 must not be inferred from deterministic browser/SQLite tests.
 
-### Operational historical navigation (#34)
+### Operational historical navigation
+
+Tracked in [#34](https://github.com/suraj-singh12/gnss-android-tracking/issues/34).
 
 `travelView` reads retained `raw` envelopes and the current policy in one existing
 SQLite read transaction. It calls the same `Derive`/quality/distance authority as
