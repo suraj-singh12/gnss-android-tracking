@@ -1,5 +1,29 @@
 # UI acceptance evidence
 
+## Issue #90 — Command access evidence and rejection reasons in v3 language (2 December 2026, E90-series)
+
+Parent `5116b847194cab08bf001ca76370a5eda2d8eff2` (`dev`). Operator instruction to start
+#90 with approval required before merge; the design below is presented in the PR for that
+approval. Evidence: Robolectric native renders with synthetic fixtures (not committed).
+
+| ID | Finding on dev | Change |
+|---|---|---|
+| E90-01 | Expanding *Evidence & rejection reasons* showed a bordered card nested inside the list surface (double border, hairline directly above the card) | Expanded facts are peer rows of the same `NativeUi.list`; no nested card |
+| E90-02 | The block re-split the trust text into label/value pairs, repeating Authority bound, Saved endpoint, Current state and Last verified response that already have rows on the same page, with different wording ("Unknown; current connection is unconfirmed" vs "None for this binding"); "Unenrolled · remote instructions unavailable" was split into a false label/value pair | Each of those facts stays only in its own row (Status, Authenticated contact, Identity, Saved Command address, Last verified response) |
+| E90-03 | Only the latest security rejection appeared, as one prose sentence with a raw ISO time including milliseconds; no count, no record detail, Copy or Export | One row per canonical reason (plain title, code, count, latest time as `d MMM · HH:mm UTC`), newest first; tap opens the existing Activity record sheet (reason, explanation, Copy security event ID, Export evidence, Full record). Empty: *Security rejections · None* |
+| E90-04 | The last authenticated instruction/result time was embedded in a paragraph with the trust note | *Last authenticated instruction or result* value row; the note is a footer under the group, shown while expanded |
+| E90-05 | The collapsed row gave no state | Collapsed row subtitle: *No security rejections* or *n security rejections · latest …*; TalkBack reads Expanded/Collapsed (`NativeUi.expand`) |
+
+Unchanged: rejection recording, reason codes, the 30 s contact rule, enrollment, the
+`commandTrustDescription` source used elsewhere, export text and `FLAG_SECURE`. Baselines
+re-recorded for `command-access` and `command-access-bottom` only (all six profiles).
+Rendered self-review: day-360x800-1.0, night-360x800-1.0, day-360x800-1.5 and
+night-800x360-1.0 contact sheets plus the expanded states (empty, verified, contact
+unavailable, authentication failed with seven rejections and a long address) and the record
+sheet; no audit findings, clipping or overlap. Times in rejection subtitles use non-breaking
+spaces so they wrap as one unit. Not verified: physical device, TalkBack on hardware,
+emulator capture (Command access is `FLAG_SECURE`).
+
 ## Issue #73 — Android UI polish: Settings groups, Tracking policy, Command access, Advanced logs (23 November 2026, P73-series)
 
 Parent `f08f8c365fe5f28dda2c0b24d1c2b8e3418179fd` (`dev` = `main`). Design authority: the

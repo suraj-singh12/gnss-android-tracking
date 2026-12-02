@@ -901,13 +901,13 @@
    17,
    973,
    326,
-   60
+   66
   ],
-  "Button:Evidence & rejection reasons#1": [
-   17,
-   973,
-   326,
-   60
+  "Icon#1": [
+   307,
+   995,
+   22,
+   22
   ],
   "Surface#5": [
    12,
@@ -939,7 +939,7 @@
    112,
    52
   ],
-  "_pixels": "c91c99eab0c5363cf459b20de0f9466fb6dc1e5644642ca65a91965f7df043f0"
+  "_pixels": "32969697e45ad2d071c0a017a9733851d3c8a2ddba74f3699eec173e72406c71"
  },
  "command-access-bottom": {
   "Button:Back to Settings#1": [
@@ -950,57 +950,57 @@
   ],
   "Surface#1": [
    17,
-   -380,
+   -386,
    326,
    149
   ],
   "Surface#2": [
    17,
-   -188,
+   -193,
    326,
    411
   ],
   "Button:Copy phone ID#1": [
    71,
-   -16,
+   -21,
    162,
    48
   ],
   "EditText:Paste Command credential#1": [
    31,
-   163,
+   157,
    298,
    48
   ],
   "Button:Review & authorize#1": [
    17,
-   263,
+   258,
    326,
    48
   ],
   "Surface#3": [
    17,
-   355,
+   349,
    326,
    127
   ],
   "Button:About trust#1": [
    17,
-   422,
+   416,
    326,
    60
   ],
   "Surface#4": [
    17,
-   502,
+   496,
    326,
-   60
+   66
   ],
-  "Button:Evidence & rejection reasons#1": [
-   17,
-   502,
-   326,
-   60
+  "Icon#1": [
+   307,
+   518,
+   22,
+   22
   ],
   "Surface#5": [
    12,
@@ -1032,7 +1032,7 @@
    112,
    52
   ],
-  "_pixels": "e145e98503874b6df026e3c0a3b319147247c3bdd94f21e7c33ee580048390e7"
+  "_pixels": "399aa32601e8c1561adc7ce8337baeac05e8c24778034a7c94aeb9317e1e4e82"
  },
  "field-readiness": {
   "Button:Back to Settings#1": [
