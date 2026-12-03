@@ -72,7 +72,10 @@ class V46RefinementTest {
             assertFalse("A retryable attempt is not shown as a Tracking failure", texts(a).any { it.contains("Wi-Fi unavailable") })
             assertFalse(texts(a).contains("Command offline"))
             assertTrue(texts(a).contains("Not set up") || texts(a).contains("Unreachable"))
-            assertFalse(texts(a).any { it.contains("Received") })
+            // #87: the pending step is labelled "Received by Command"; nothing may claim receipt
+            // or acknowledgement while the SOS is still waiting.
+            assertFalse(texts(a).any { it.startsWith("SOS received") || it.contains("acknowledged by an operator") })
+            assertTrue(texts(a).any { it.startsWith("Waiting for Command receipt") || it.startsWith("Waiting until Command receives") })
             // A paused receiver is a genuine problem and stays visible.
             withContext(Dispatchers.IO) { app.repository.pauseReceiver("Receiver rejected configuration", app.repository.state().endpointGeneration) }
             until { texts(a).contains("Receiver rejected configuration") }
