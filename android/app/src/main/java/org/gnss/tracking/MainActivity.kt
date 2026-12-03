@@ -187,7 +187,14 @@ class MainActivity : Activity() {
     /** Legacy call sites share the design-system secondary action. */
     private fun styleSecondary(button: Button) = NativeUi(this).style(button)
 
-    private fun AlertDialog.Builder.showRefined(): AlertDialog = show().also { NativeUi(this@MainActivity).dialog(it) }
+    // Shown dialogs, so a successful SOS can return to Tracking without leaving one open (#91).
+    private val shownDialogs = mutableListOf<AlertDialog>()
+
+    private fun AlertDialog.Builder.showRefined(): AlertDialog = show().also {
+        NativeUi(this@MainActivity).dialog(it)
+        shownDialogs.removeAll { dialog -> !dialog.isShowing }
+        shownDialogs.add(it)
+    }
 
     /** Legacy start-aligned text action, rendered with the shared quiet action style. */
     private fun styleQuiet(button: Button) {
@@ -5889,6 +5896,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        // #91: a success saved while this screen was being recreated is delivered here, once.
+        app.sosSuccessListener = sosSuccessListener
+        deliverSosSuccess()
         v46Refresh?.invoke()
         app.physicalButtonTest.activityResumed()
         if (::physicalButtonPanel.isInitialized && physicalButtonPanel.visibility == View.VISIBLE)
@@ -5916,6 +5926,7 @@ class MainActivity : Activity() {
         enrollmentInput?.text?.clear()
         app.physicalButtonTest.activityPaused()
         resumed = false
+        if (app.sosSuccessListener === sosSuccessListener) app.sosSuccessListener = null
         volumePattern.reset()
         renderPhysicalButtonStatus()
         super.onPause()
@@ -6025,6 +6036,30 @@ class MainActivity : Activity() {
         internal const val EXPORT_DIAGNOSTICS = 40
         /** Test-only fixed free space so visual baselines do not follow the host disk. */
         internal var freeSpaceForTests: Long? = null
+    }
+
+    /**
+     * Shared success path for the on-screen hold and the volume-up shortcut (#91). Runs once,
+     * after the SOS engine durably created a new local SOS; not for coalesced repeats, failed
+     * saves or Command receipt. Returns to this app's Tracking home with the SOS status visible.
+     */
+    private val sosSuccessListener: () -> Unit = { deliverSosSuccess() }
+
+    private fun deliverSosSuccess() {
+        if (resumed && !isFinishing && !isDestroyed && app.takeSosSuccess()) sosSavedLocally()
+    }
+
+    private fun sosSavedLocally() {
+        if (isFinishing || isDestroyed) return
+        SosSuccessFeedback.perform(window.decorView)
+        shownDialogs.forEach { dialog -> runCatching { if (dialog.isShowing) dialog.dismiss() } }
+        shownDialogs.clear()
+        currentFocus?.let { focused ->
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                .hideSoftInputFromWindow(focused.windowToken, 0)
+        }
+        // Same as the Tracking tab: unsaved Settings fields stay in their views.
+        if (route != "Tracking") showTracking?.invoke()
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
