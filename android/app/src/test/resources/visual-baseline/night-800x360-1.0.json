@@ -1095,11 +1095,11 @@
    766,
    60
   ],
-  "Button:Evidence & rejection reasons#1": [
-   17,
-   810,
-   766,
-   60
+  "Icon#1": [
+   747,
+   829,
+   22,
+   22
   ],
   "Surface#5": [
    12,
@@ -1188,11 +1188,11 @@
    766,
    60
   ],
-  "Button:Evidence & rejection reasons#1": [
-   17,
-   126,
-   766,
-   60
+  "Icon#1": [
+   747,
+   145,
+   22,
+   22
   ],
   "Surface#5": [
    12,
@@ -1224,7 +1224,7 @@
    259,
    49
   ],
-  "_pixels": "55738f4dbcdf7908eaf9b899a5370aa82bf09440290928e1061750ad9c2348a5"
+  "_pixels": "13786cef62f85e2eeb1fed4c8b010fde4d86e04f7522d52158548d65c54a8c1b"
  },
  "field-readiness": {
   "Button:Back to Settings#1": [

@@ -90,6 +90,7 @@ To restyle the whole app, change a token or a `NativeUi` component. Examples:
 | `feedback(view)`, `collapsingLabel(role)` | Status/error text | A collapsing label measures 0 height while empty, so an idle slot leaves no gap. |
 | `dialog(alertDialog)`, `dialogContent`, `dialogListAdapter` | App-owned dialogs | 18dp radius, 18sp title, 14sp body, quiet negative, primary or caution positive (`CAUTION_ACTIONS`), 12dp bottom inset, 64dp minimum action width. |
 | `evidence(source)` | Structured read-only evidence | Presentation adapter over an existing bound TextView. |
+| `menu(…)` + `expand(row, open)` | In-place disclosure row in a list | The menu row's chevron points down while open, right while closed; TalkBack reads Expanded/Collapsed. Expanded content is peer rows of the same list, never a nested card (Command access › Evidence & rejection reasons, #90). |
 | `icon(resource, size, tint)` | Vector artwork | Tinted with a semantic colour. Navigation chevrons point right; selectors use the down chevron. |
 
 The 1.2-second SOS hold dock and Stop Tracking are protected approved treatments.

@@ -58,22 +58,54 @@ internal fun commandInstructionDetails(row: CommandRecord): String = buildString
     append(row.events)
 }
 
+/** Latest retained authenticated instruction/result time for the current binding. */
+internal fun lastAuthenticatedEvidence(state: Installation?, rows: List<CommandRecord>): Long? =
+    rows
+        .asSequence()
+        .filter {
+            it.trusted &&
+                state != null &&
+                it.enrollment == state.controlEnrollment &&
+                it.authority == state.controlAuthority
+        }
+        .maxOfOrNull { maxOf(it.received, it.confirmedAt) }
+
+/** Retained security rejections of one canonical reason code; [records] newest first. */
+internal data class RejectionGroup(val reason: String, val records: List<CommandRecord>) {
+    val latest: CommandRecord get() = records.first()
+}
+
+/**
+ * Security rejections retained for the current enrollment, grouped by canonical reason and
+ * ordered by their latest record. Presentation only: the same rows the trust summary reads.
+ */
+internal fun securityRejections(state: Installation?, rows: List<CommandRecord>): List<RejectionGroup> =
+    rows
+        .filter { !it.trusted && it.enrollment == state?.controlEnrollment }
+        .sortedByDescending { it.received }
+        .groupBy { it.reason }
+        .map { (reason, records) -> RejectionGroup(reason, records) }
+
+/** Plain-language title for a canonical rejection reason; the code itself stays visible. */
+internal fun commandReasonTitle(reason: String): String =
+    when (reason) {
+        "invalid_signature" -> "Signature not verified"
+        "authority_or_freshness_mismatch" -> "Command identity or clock mismatch"
+        "invalid_authority_or_target" -> "Wrong Command, phone or enrollment"
+        "command_storage_pressure" -> "Too many unresolved instructions"
+        "malformed_instruction_metadata",
+        "invalid_instruction_metadata",
+        "invalid_or_untrusted_control_response" -> "Unsupported or unverifiable response"
+        else -> commandStateLabel(reason)
+    }
+
 internal fun commandTrustDescription(
     state: Installation?,
     rows: List<CommandRecord>,
     availability: String,
     contact: AuthenticatedContact? = null,
 ): String {
-    val lastEvidence =
-        rows
-            .asSequence()
-            .filter {
-                it.trusted &&
-                    state != null &&
-                    it.enrollment == state.controlEnrollment &&
-                    it.authority == state.controlAuthority
-            }
-            .maxOfOrNull { maxOf(it.received, it.confirmedAt) }
+    val lastEvidence = lastAuthenticatedEvidence(state, rows)
     val lastResponse =
         state?.let { st ->
             contact?.takeIf { it.matches(st) }?.receivedUtc
