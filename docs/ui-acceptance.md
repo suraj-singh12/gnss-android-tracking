@@ -8,11 +8,11 @@ baseline change.
 
 | ID | Surface | Change |
 |---|---|---|
-| S91-01 | SOS hold, Volume-Up shortcut | One success path after a new durable local SOS: the hold's existing `LONG_PRESS` haptic (moved from hold completion to after the save) plus return to Tracking home. The hold-start `VIRTUAL_KEY` tick stays as progress feedback. Coalesced, failed, cancelled, disabled-shortcut and diagnostic-test triggers give neither. Covered in `SosTriggerParityTest` |
+| S91-01 | SOS hold, Volume-Up shortcut | One success path after a new durable local SOS: a dedicated `Vibrator` waveform (220/120/220 ms, alarm usage, independent of the touch-feedback setting; replaces the hold's former completion `LONG_PRESS`) plus return to Tracking home. Operator decision 3 December 2026. The hold-start `VIRTUAL_KEY` tick stays as progress feedback. Coalesced, failed, cancelled, disabled-shortcut and diagnostic-test triggers give neither. Covered in `SosTriggerParityTest` |
 | S91-02 | Any destination | Open dialogs (including record sheets) and the keyboard are dismissed; no navigation when already on Tracking; releasing a completed hold after the return is not a tap |
 
-Not verified: physical vibration and timing on a phone (no device available); Robolectric
-records which haptic API ran, not tactile output.
+Not verified: physical vibration strength and timing on a phone (no device available); Robolectric
+records the waveform and attributes passed to the system Vibrator, not tactile output.
 
 ## Issue #73 — Android UI polish: Settings groups, Tracking policy, Command access, Advanced logs (23 November 2026, P73-series)
 

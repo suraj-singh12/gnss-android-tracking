@@ -325,18 +325,41 @@ internal class SosHoldGesture(
 }
 
 /**
- * The single SOS success feel for every trigger (#91). It is the same
- * HapticFeedbackConstants.LONG_PRESS the completed hold has always used, so it needs no
- * VIBRATE permission and follows the system touch-feedback setting like the hold did.
- * Callers run it only after a new SOS is durably saved on the phone.
+ * The single SOS success vibration for every trigger (#91). It is a dedicated vibration through
+ * the system Vibrator (manifest VIBRATE permission), not view touch feedback, so Android's
+ * touch-feedback setting does not switch it off. Callers run it only after a new SOS is durably
+ * saved on the phone. Ringer/DND, OEM settings and hardware can still suppress or weaken it.
  */
 internal object SosSuccessFeedback {
-    const val HAPTIC = HapticFeedbackConstants.LONG_PRESS
-    /** Test-only observer; production haptics never depend on it. */
+    /** Two firm pulses: 220 ms on, 120 ms off, 220 ms on (560 ms total). */
+    val PATTERN_MS = longArrayOf(0, 220, 120, 220)
+
+    /** Test-only observer; production vibration never depends on it. */
     internal var performedForTests: ((View) -> Unit)? = null
 
     fun perform(view: View) {
         performedForTests?.invoke(view)
-        view.performHapticFeedback(HAPTIC)
+        val context = view.context
+        val vibrator =
+            if (Build.VERSION.SDK_INT >= 31)
+                context.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+            else @Suppress("DEPRECATION") context.getSystemService(android.os.Vibrator::class.java)
+        if (vibrator == null || !vibrator.hasVibrator()) return
+        val effect = android.os.VibrationEffect.createWaveform(PATTERN_MS, -1)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33)
+                vibrator.vibrate(
+                    effect,
+                    android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_ALARM),
+                )
+            else
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(
+                    effect,
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                        .build(),
+                )
+        }
     }
 }

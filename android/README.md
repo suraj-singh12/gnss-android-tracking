@@ -283,9 +283,10 @@ touch/haptic reliability still requires physical acceptance.
 The completed hold and the triple Volume-Up shortcut share one success path
 (`MainActivity.sosSavedLocally`, `SosSuccessFeedback`). It runs once, only after the engine
 durably created a **new** local SOS, and never waits for Wi-Fi, Command receipt or
-acknowledgement. It plays the same `HapticFeedbackConstants.LONG_PRESS` the completed hold
-always used (no `VIBRATE` permission; it follows Android's touch-feedback setting, and
-Do Not Disturb/OEM settings can suppress it), dismisses open dialogs and the keyboard, and
+acknowledgement. It plays one dedicated SOS vibration through the system `Vibrator`
+(two 220 ms pulses 120 ms apart, alarm usage, existing `VIBRATE` permission), so Android's
+touch-feedback setting does not switch it off; ringer/Do Not Disturb, OEM settings and
+hardware can still suppress or weaken it. It then dismisses open dialogs and the keyboard, and
 returns to this app's Tracking home with the SOS dock visible. From Tracking it stays put.
 Unsaved Settings fields stay in their pages, as with the Tracking tab; credential entry is
 cleared as on any navigation. A coalesced repeat, failed save (**SOS NOT SAVED**), cancelled

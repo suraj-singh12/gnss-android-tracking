@@ -4,6 +4,9 @@ import android.Manifest
 import android.location.LocationManager
 import android.os.Looper
 import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibratorManager
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -27,6 +30,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowToast
+import org.robolectric.shadows.ShadowVibrator
 
 /**
  * #91: both SOS triggers share one success haptic and return to Tracking home, only after a
@@ -45,6 +49,7 @@ class SosTriggerParityTest {
 
     @Before
     fun setup() {
+        ShadowVibrator.reset()
         app = ApplicationProvider.getApplicationContext()
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         shadowOf(app.getSystemService(LocationManager::class.java))
@@ -119,6 +124,21 @@ class SosTriggerParityTest {
 
     private suspend fun sosCount() = app.repository.dao.sosHistory().size
 
+    private fun vibrator() =
+        shadowOf(app.getSystemService(VibratorManager::class.java).defaultVibrator)
+
+    /** The dedicated SOS vibration really ran on the system Vibrator, as an alarm-usage waveform. */
+    private fun assertSosVibration() {
+        val v = vibrator()
+        assertTrue("system Vibrator started", v.isVibrating)
+        assertArrayEquals(SosSuccessFeedback.PATTERN_MS, v.pattern)
+        assertEquals(-1, v.repeat)
+        assertEquals(
+            VibrationAttributes.USAGE_ALARM,
+            (v.vibrationAttributesFromLastVibration as VibrationAttributes).usage,
+        )
+    }
+
     private suspend fun assertTrackingHomeWithSos() {
         assertEquals("Tracking", route())
         assertTrue(tab("Tracking").isSelected)
@@ -140,19 +160,18 @@ class SosTriggerParityTest {
             tripleVolumeUp()
             await("one success feedback") { feedback.size == 1 }
             assertSame(activity.window.decorView, feedback.single())
-            assertEquals(
-                HapticFeedbackConstants.LONG_PRESS,
-                shadowOf(activity.window.decorView).lastHapticFeedbackPerformed(),
-            )
+            assertSosVibration()
             assertEquals(1, sosCount())
             assertTrackingHomeWithSos()
 
             // A repeat inside the 3 s window is coalesced: no second SOS, success or navigation.
             tab("Settings").performClick()
+            ShadowVibrator.reset()
             tripleVolumeUp()
             await("coalesced") { app.sosNotice.value?.startsWith("Repeated trigger ignored") == true }
             settle()
             assertEquals(1, feedback.size)
+            assertFalse("coalesced repeat does not vibrate again", vibrator().isVibrating)
             assertEquals(1, sosCount())
             assertEquals("Settings", route())
         }
@@ -173,7 +192,7 @@ class SosTriggerParityTest {
             idle(SosHoldGesture.HOLD_MS)
             await("one success feedback") { feedback.size == 1 }
             assertSame(activity.window.decorView, feedback.single())
-            assertEquals(SosSuccessFeedback.HAPTIC, HapticFeedbackConstants.LONG_PRESS)
+            assertSosVibration()
             assertEquals(1, sosCount())
             assertTrackingHomeWithSos()
             // Lifting the finger after the return home is not an ordinary tap.
@@ -192,6 +211,7 @@ class SosTriggerParityTest {
         touch(button, MotionEvent.ACTION_UP)
         settle()
         assertTrue("cancelled hold", feedback.isEmpty())
+        assertFalse("cancelled hold does not vibrate", vibrator().isVibrating)
         assertEquals(0, sosCount())
 
         touch(button, MotionEvent.ACTION_DOWN)
@@ -283,5 +303,36 @@ class SosTriggerParityTest {
         assertTrue(feedback.isEmpty())
         assertEquals("Settings", route())
         assertEquals(0, sosCount())
+        assertFalse("no SOS vibration without a new durable SOS", vibrator().isVibrating)
+    }
+
+    @Test
+    fun bothTriggersGiveTheSameDedicatedVibrationWithSystemTouchFeedbackOff() = runBlocking {
+        // Android's touch-feedback setting must not silence the SOS success vibration.
+        Settings.System.putInt(app.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 0)
+        tab("Settings").performClick()
+        val button = sosButton()
+        touch(button, MotionEvent.ACTION_DOWN)
+        idle(SosHoldGesture.HOLD_MS)
+        await("hold success") { feedback.size == 1 }
+        assertSosVibration()
+        val holdPattern = vibrator().pattern.copyOf()
+        val holdUsage = (vibrator().vibrationAttributesFromLastVibration as VibrationAttributes).usage
+        touch(button, MotionEvent.ACTION_UP)
+        idle()
+
+        ShadowVibrator.reset()
+        enableShortcut()
+        tab("Settings").performClick()
+        // Past the 3 s coalescing window, so this is a new, separately stored SOS.
+        idle(3500)
+        delay(3500)
+        tripleVolumeUp()
+        await("volume success") { feedback.size == 2 }
+        assertSosVibration()
+        assertArrayEquals(holdPattern, vibrator().pattern)
+        assertEquals(holdUsage, (vibrator().vibrationAttributesFromLastVibration as VibrationAttributes).usage)
+        assertEquals(2, sosCount())
+        assertTrackingHomeWithSos()
     }
 }
