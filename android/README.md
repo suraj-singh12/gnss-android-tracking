@@ -266,7 +266,7 @@ Tracked in [#5](https://github.com/suraj-singh12/gnss-android-tracking/issues/5)
 
 Save the Party/Command settings before field use. **Hold “SOS — hold to activate”**
 continuously for **1.2 seconds**. A visible progress bar and percentage show the
-hold; completion gives haptic feedback. A tap explains how to activate;
+hold; touching the button gives a short tick. A tap explains how to activate;
 there is no additional confirmation dialog. Accessibility users can invoke the
 button's long-click action. Immediate “trigger detected” changes to “saved on phone”
 only after durable Room save. A storage failure explicitly says **NOT SAVED**.
@@ -278,6 +278,23 @@ incomplete hold. Small motion inside the button is tolerated. A completed gestur
 invokes the existing durable SOS engine once; its three-second debounce is unchanged.
 The adapter does not create a second sender, service or event store. Device-specific
 touch/haptic reliability still requires physical acceptance.
+
+**Success feedback ([#91](https://github.com/suraj-singh12/gnss-android-tracking/issues/91)).**
+The completed hold and the triple Volume-Up shortcut share one success path
+(`MainActivity.sosSavedLocally`, `SosSuccessFeedback`). It runs once, only after the engine
+durably created a **new** local SOS, and never waits for Wi-Fi, Command receipt or
+acknowledgement. It plays one dedicated SOS vibration through the system `Vibrator`
+(two 220 ms pulses 120 ms apart, alarm usage, existing `VIBRATE` permission), so Android's
+touch-feedback setting does not switch it off; ringer/Do Not Disturb, OEM settings and
+hardware can still suppress or weaken it. It then dismisses open dialogs and the keyboard, and
+returns to this app's Tracking home with the SOS dock visible. From Tracking it stays put.
+Unsaved Settings fields stay in their pages, as with the Tracking tab; credential entry is
+cleared as on any navigation. A coalesced repeat, failed save (**SOS NOT SAVED**), cancelled
+hold, disabled shortcut or running Physical Button Test gives no success haptic and no
+navigation. The app, not the triggering screen, holds the pending success: if the screen is
+recreated (for example rotated) before the save completes, the next resumed screen delivers it
+exactly once. A success not picked up within 10 s of the save (app left in the background) is
+dropped rather than replayed later. Physical vibration is not yet device-accepted.
 
 “Received by Command” requires a valid matching transport ACK. “Retrying”, “awaiting
 Command receipt” or “no Wi-Fi” is not success. A saved SOS whose delivery attempt fails
