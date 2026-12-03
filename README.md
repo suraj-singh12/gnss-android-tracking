@@ -1,5 +1,8 @@
 # GNSS Android Tracking
 
+[![CI](https://github.com/suraj-singh12/gnss-android-tracking/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/suraj-singh12/gnss-android-tracking/actions/workflows/ci.yml?query=branch%3Amain)
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+
 Offline-first team tracking for places with no internet and no cellular network.
 
 Android phones measure GNSS positions, store them durably and send them over a local

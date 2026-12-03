@@ -552,7 +552,9 @@ See the [wire/security contract](../protocol/protocol-v1.md).
 Physical Android background, Keystore/OEM, GNSS and LAN acceptance remain **NOT TESTED**
 by JVM tests; #24 remains OPEN for its deferred physical field checks.
 
-## Command-origin phone alerts (#26)
+## Command-origin phone alerts
+
+Tracked in [#26](https://github.com/suraj-singh12/gnss-android-tracking/issues/26).
 
 Enrolled phones receive Normal/Urgent alerts over the same #25 Sender conversation.
 Normal attempts one notification; urgent requests repeated notification sound and
@@ -584,7 +586,9 @@ Room v6 columns store the validated alert request; no destructive migration/new 
 See [physical acceptance](DEVICE-ACCEPTANCE.md); real sound/vibration, DND/mute,
 locked/OEM/Doze behavior remain NOT TESTED without actual hardware.
 
-## Android redesign (#39)
+## Android redesign
+
+Tracked in [#39](https://github.com/suraj-singh12/gnss-android-tracking/issues/39).
 
 The production presentation follows the immutable operator-approved
 [Android V4.6](https://github.com/suraj-singh12/gnss-android-tracking/blob/8d95eafe6fdcd1423027194ea128ae7a8b91236d/docs/design/approved/android-v4.6-interactive.html).
@@ -660,7 +664,9 @@ owner's saved value without invoking the listener. Failed commits retain the las
 saved consent/revision, with the existing dense error fallback until a successful
 save. Historical observations and tracking-service lifecycle are unchanged.
 
-### Command access and identity (#48)
+### Command access and identity
+
+Tracked in [#48](https://github.com/suraj-singh12/gnss-android-tracking/issues/48).
 
 Settings → **Command access** shows this phone UUID and the enrolled Command authority
 UUID as read-only values. Generate the per-phone private credential on Command, paste
