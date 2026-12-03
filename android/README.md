@@ -291,8 +291,10 @@ returns to this app's Tracking home with the SOS dock visible. From Tracking it 
 Unsaved Settings fields stay in their pages, as with the Tracking tab; credential entry is
 cleared as on any navigation. A coalesced repeat, failed save (**SOS NOT SAVED**), cancelled
 hold, disabled shortcut or running Physical Button Test gives no success haptic and no
-navigation. If the Activity is destroyed before the save completes, the SOS is still saved but
-no feedback runs. Physical vibration is not yet device-accepted.
+navigation. The app, not the triggering screen, holds the pending success: if the screen is
+recreated (for example rotated) before the save completes, the next resumed screen delivers it
+exactly once. A success not picked up within 10 s of the save (app left in the background) is
+dropped rather than replayed later. Physical vibration is not yet device-accepted.
 
 “Received by Command” requires a valid matching transport ACK. “Retrying”, “awaiting
 Command receipt” or “no Wi-Fi” is not success. A saved SOS whose delivery attempt fails

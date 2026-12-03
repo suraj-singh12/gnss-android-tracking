@@ -335,4 +335,73 @@ class SosTriggerParityTest {
         assertEquals(2, sosCount())
         assertTrackingHomeWithSos()
     }
+
+    /** Blocks Room writers (so the SOS save waits) until the returned latch is released. */
+    private fun holdWriteLock(): java.util.concurrent.CountDownLatch {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val held = java.util.concurrent.CountDownLatch(1)
+        Thread {
+            val db = app.repository.db.openHelper.writableDatabase
+            db.beginTransaction()
+            held.countDown()
+            release.await()
+            db.setTransactionSuccessful()
+            db.endTransaction()
+        }.start()
+        held.await()
+        return release
+    }
+
+    @Test
+    fun successSavedWhileScreenIsRecreatedIsDeliveredOnceToTheNewScreen() = runBlocking {
+        enableShortcut()
+        tab("Settings").performClick()
+        val release = holdWriteLock()
+        tripleVolumeUp()
+        settle()
+        assertTrue("not saved yet", feedback.isEmpty())
+        // Screen recreation (e.g. rotation) while the save is still pending.
+        controller.pause().stop().destroy()
+        release.countDown()
+        await("saved") { sosCount() == 1 }
+        settle()
+        assertTrue("no resumed screen: feedback waits", feedback.isEmpty())
+        assertFalse(vibrator().isVibrating)
+
+        controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        await("delivered to the new screen") { feedback.size == 1 }
+        assertSame(activity.window.decorView, feedback.single())
+        assertSosVibration()
+        assertTrackingHomeWithSos()
+
+        // Pausing and resuming again (or another recreation) never replays it.
+        ShadowVibrator.reset()
+        controller.pause().resume()
+        settle()
+        controller.recreate()
+        settle()
+        assertEquals(1, feedback.size)
+        assertFalse(vibrator().isVibrating)
+        assertEquals(1, sosCount())
+    }
+
+    @Test
+    fun successNotPickedUpWithinTheWindowIsDroppedNotReplayedLater() = runBlocking {
+        tab("Settings").performClick()
+        val release = holdWriteLock()
+        val button = sosButton()
+        touch(button, MotionEvent.ACTION_DOWN)
+        idle(SosHoldGesture.HOLD_MS)
+        controller.pause().stop()
+        release.countDown()
+        await("saved") { sosCount() == 1 }
+        settle()
+        // The user comes back much later: old SOS feedback must not fire now.
+        idle(SOS_SUCCESS_WINDOW_MS + 1000)
+        controller.start().resume()
+        settle()
+        assertTrue(feedback.isEmpty())
+        assertFalse(vibrator().isVibrating)
+        assertEquals("Settings", route())
+    }
 }

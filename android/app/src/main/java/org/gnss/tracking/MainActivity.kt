@@ -565,7 +565,7 @@ class MainActivity : Activity() {
                 holdProgress,
                 { resumed && (v46Layout || destination == "Tracking") },
             ) {
-                app.activateSos(SosTrigger.SCREEN, ::sosSavedLocally)
+                app.activateSos(SosTrigger.SCREEN)
             }
         // Keep the deliberate emergency action reachable even with large fonts or backlog.
         content.removeView(sosStatus)
@@ -5834,6 +5834,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        // #91: a success saved while this screen was being recreated is delivered here, once.
+        app.sosSuccessListener = sosSuccessListener
+        deliverSosSuccess()
         v46Refresh?.invoke()
         app.physicalButtonTest.activityResumed()
         if (::physicalButtonPanel.isInitialized && physicalButtonPanel.visibility == View.VISIBLE)
@@ -5861,6 +5864,7 @@ class MainActivity : Activity() {
         enrollmentInput?.text?.clear()
         app.physicalButtonTest.activityPaused()
         resumed = false
+        if (app.sosSuccessListener === sosSuccessListener) app.sosSuccessListener = null
         volumePattern.reset()
         renderPhysicalButtonStatus()
         super.onPause()
@@ -5977,6 +5981,12 @@ class MainActivity : Activity() {
      * after the SOS engine durably created a new local SOS; not for coalesced repeats, failed
      * saves or Command receipt. Returns to this app's Tracking home with the SOS status visible.
      */
+    private val sosSuccessListener: () -> Unit = { deliverSosSuccess() }
+
+    private fun deliverSosSuccess() {
+        if (resumed && !isFinishing && !isDestroyed && app.takeSosSuccess()) sosSavedLocally()
+    }
+
     private fun sosSavedLocally() {
         if (isFinishing || isDestroyed) return
         SosSuccessFeedback.perform(window.decorView)
@@ -6045,7 +6055,7 @@ class MainActivity : Activity() {
                     event.isCanceled,
                 )
             )
-                app.activateSos(SosTrigger.VOLUME_UP, ::sosSavedLocally)
+                app.activateSos(SosTrigger.VOLUME_UP)
         }
         return super.dispatchKeyEvent(event)
     }

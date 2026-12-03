@@ -10,6 +10,7 @@ baseline change.
 |---|---|---|
 | S91-01 | SOS hold, Volume-Up shortcut | One success path after a new durable local SOS: a dedicated `Vibrator` waveform (220/120/220 ms, alarm usage, independent of the touch-feedback setting; replaces the hold's former completion `LONG_PRESS`) plus return to Tracking home. Operator decision 3 December 2026. The hold-start `VIRTUAL_KEY` tick stays as progress feedback. Coalesced, failed, cancelled, disabled-shortcut and diagnostic-test triggers give neither. Covered in `SosTriggerParityTest` |
 | S91-02 | Any destination | Open dialogs (including record sheets) and the keyboard are dismissed; no navigation when already on Tracking; releasing a completed hold after the return is not a tap |
+| S91-03 | Screen recreation | Success pending in `TrackingApp` and consumed once by the resumed screen: a save that completes during recreation is delivered to the new screen; resume/recreate never replays it; older than 10 s it is dropped |
 
 Not verified: physical vibration strength and timing on a phone (no device available); Robolectric
 records the waveform and attributes passed to the system Vibrator, not tactile output.

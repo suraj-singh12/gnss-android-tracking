@@ -431,11 +431,31 @@ class TrackingApp : Application() {
         return row
     }
 
+    /**
+     * #91: success feedback for a newly saved SOS, held by the app rather than the Activity that
+     * triggered it, so screen recreation between trigger and save cannot lose it. At most one
+     * pending success exists; [takeSosSuccess] consumes it once, on the main thread.
+     */
+    private var pendingSosSuccessAt: Long? = null
+
+    /** Set by the resumed Activity; null while no Activity is resumed. Main thread only. */
+    var sosSuccessListener: (() -> Unit)? = null
+
+    /**
+     * Returns true exactly once per newly saved SOS, if it was saved at most
+     * [SOS_SUCCESS_WINDOW_MS] ago (a return to the app later must not replay old feedback).
+     */
+    fun takeSosSuccess(now: Long = SystemClock.elapsedMillis()): Boolean {
+        val at = pendingSosSuccessAt ?: return false
+        pendingSosSuccessAt = null
+        return now - at in 0..SOS_SUCCESS_WINDOW_MS
+    }
+
     // App-owned activation survives Activity destruction. The tracking FGS keeps the process
     // available in the field; without it, sending is best effort only while this process lives.
-    // [created] runs on the main thread only after a new SOS is durably saved locally: never
-    // for a coalesced repeat or a failed save, and never after Command receipt (#91).
-    fun activateSos(trigger: SosTrigger, created: (() -> Unit)? = null) {
+    // Success feedback is offered only after a new SOS is durably saved locally: never for a
+    // coalesced repeat or a failed save, and never after Command receipt (#91).
+    fun activateSos(trigger: SosTrigger) {
         sosNotice.value = "SOS trigger detected — saving on phone…"
         val detectedAt = SystemClock.wallMillis()
         val detectedElapsed = SystemClock.elapsedMillis()
@@ -445,8 +465,13 @@ class TrackingApp : Application() {
                 sosNotice.value =
                     if (result.created) "SOS saved on phone"
                     else "Repeated trigger ignored — existing SOS retained"
-                if (result.created && created != null)
-                    android.os.Handler(android.os.Looper.getMainLooper()).post(created)
+                if (result.created) {
+                    val savedAt = SystemClock.elapsedMillis()
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        pendingSosSuccessAt = savedAt
+                        sosSuccessListener?.invoke()
+                    }
+                }
             } catch (e: Exception) {
                 sosNotice.value =
                     "SOS NOT SAVED — storage unavailable. Retry activation; use another emergency path."
@@ -559,3 +584,6 @@ class TrackingApp : Application() {
         recorder.finish()
     }
 }
+
+/** How long a saved SOS's success feedback may wait for a resumed screen (#91). */
+const val SOS_SUCCESS_WINDOW_MS = 10_000L
