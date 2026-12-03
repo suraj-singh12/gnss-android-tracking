@@ -917,6 +917,31 @@ class CommandControlTest {
     }
 
     @Test
+    fun forgedOrMisaddressedSosAcknowledgementIsNeverShownAsAcknowledged() = runBlocking {
+        val sos =
+            repository.saveSos(Protocol.newId(), clock.now, clock.now, null, Health()).row
+        repository.dao.updateRow(sos.copy(deliveredAt = "2026-10-06T12:00:01.000Z"))
+        // Unauthenticated response (bad MAC): rejected, untrusted, no acknowledgement.
+        instructions = listOf(sosAck(sos.messageId, 2))
+        forged = true
+        poll()
+        forged = false
+        assertTrue(repository.dao.commandHistory().none { it.trusted })
+        assertTrue(SosAcknowledgement.byEvent(repository.dao.commandHistory()).isEmpty())
+        // Authenticated but addressed to another phone: rejected before execution.
+        instructions = listOf(sosAck(sos.messageId, 3) + ("device" to Protocol.newId()))
+        poll()
+        assertTrue(SosAcknowledgement.byEvent(repository.dao.commandHistory()).isEmpty())
+        // The genuine notice for this phone and event is applied.
+        instructions = listOf(sosAck(sos.messageId, 4))
+        poll()
+        assertEquals(
+            setOf(sos.messageId),
+            SosAcknowledgement.byEvent(repository.dao.commandHistory()).keys,
+        )
+    }
+
+    @Test
     fun sosAcknowledgementForUnknownEventIsStillRecorded() = runBlocking {
         val event = Protocol.newId()
         val command = sosAck(event, 3)
