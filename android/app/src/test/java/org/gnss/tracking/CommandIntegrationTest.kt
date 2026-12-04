@@ -2995,6 +2995,73 @@ class CommandIntegrationTest {
     }
 
     /**
+     * #89: the complete Command-to-phone credential transfer through production code. Command
+     * issues the credential; it reaches the phone as a person copies it from the grouped panel
+     * (line breaks, spaces, upper case); the phone's input check accepts it, binds it, and the
+     * first authenticated exchange is accepted by Command. A credential for another phone is
+     * refused locally, and re-enrollment makes the old credential fail authentication.
+     */
+    @Test
+    fun enrollmentCredentialTransferredLikeAPersonEnrollsThePhoneEndToEnd() = runBlocking {
+        val gson = com.google.gson.Gson()
+        val transport =
+            object : Transport {
+                override suspend fun post(endpoint: String, immutableJson: String) =
+                    request(endpoint + "/api/v1/messages", immutableJson)
+                override suspend fun capabilities(endpoint: String) = request(endpoint + "/api/v1/capabilities")
+                override suspend fun history(endpoint: String, json: String) = request(endpoint + "/api/v1/history", json)
+                override suspend fun control(endpoint: String, json: String) = request(endpoint + "/api/v1/control", json)
+            }
+        val p = phone(legacy = false)
+        val other = phone(legacy = false)
+        p.deliver(p.snapshot())
+        other.deliver(other.snapshot())
+        fun issue(device: String): String {
+            val r = request(bridge.local + "/local/control/enroll", gson.toJson(mapOf("device" to device, "confirmed" to true)))
+            assertEquals(r.body, 200, r.code)
+            return Protocol.parse(r.body)["credential"].asString
+        }
+        fun phones() = Protocol.parse(request(bridge.local + "/local/control").body)["phones"].asJsonObject
+        // What a person copies from Command's grouped display: one part per line, secret in
+        // blocks of 8, possibly upper-cased by a notes app.
+        fun asTyped(c: String): String {
+            val (prefix, a, d, e, k) = c.split(":")
+            return listOf("$prefix:$a:", "$d:", "$e:", k.chunked(8).joinToString(" ")).joinToString("\n").uppercase() + "\u200B"
+        }
+        val credential = issue(p.id)
+        assertEquals(0L, phones()[p.id].asJsonObject["last_seen"].asLong)
+        // A credential for a different phone is refused before review.
+        assertEquals(
+            ControlCrypto.CredentialCheck.Invalid(ControlCrypto.CredentialProblem.OTHER_PHONE),
+            ControlCrypto.checkCredential(asTyped(credential), other.id),
+        )
+        val check = ControlCrypto.checkCredential(asTyped(credential), p.id)
+        assertTrue(check is ControlCrypto.CredentialCheck.Valid)
+        val key = (check as ControlCrypto.CredentialCheck.Valid).credential
+        assertEquals(ControlCrypto.parseCredential(credential), key)
+        val engine = CommandControl(p.repository, transport, { key }, { _, _ -> PersistencePolicy() },
+            { p.sender.requestDrain() }, { "blocked" to "test runtime" }, clock = clock)
+        engine.bind(key) {}
+        assertEquals(key.enrollment, p.repository.state().controlEnrollment)
+        p.sender = Sender(p.repository, transport, clock, controlStep = { engine.step() }) { p.snapshot() }
+        atMillis(clock.now + 6000)
+        p.sender.step(retainedOnly = true)
+        // Both directions verified: Command accepted the phone's MAC, the phone verified Command's.
+        assertTrue("Command recorded authenticated contact", phones()[p.id].asJsonObject["last_seen"].asLong > 0)
+        assertTrue("phone verified Command's response", engine.contactFresh(p.repository.state()))
+
+        // Re-enrollment replaces the credential: the old one no longer authenticates.
+        val seen = phones()[p.id].asJsonObject["last_seen"].asLong
+        val replacement = issue(p.id)
+        assertNotEquals(credential, replacement)
+        atMillis(clock.now + 31000)
+        p.sender.step(retainedOnly = true)
+        assertFalse("old credential rejected", engine.contactFresh(p.repository.state()))
+        assertEquals(0L, phones()[p.id].asJsonObject["last_seen"].asLong)
+        assertTrue(seen > 0)
+    }
+
+    /**
      * #87: real Room + Sender + CommandControl against the real Command store/HTTP.
      * SOS receipt stays separate from the operator acknowledgement; the notice is
      * retained by Command while the phone is offline and applied after reconnect.
