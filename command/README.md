@@ -676,9 +676,16 @@ retains all emergencies. There is no cancellation/delete control. Acknowledged
 history remains visible and stored under existing indefinite raw/state retention.
 
 The phone's transport ACK proves Command storage, not operator acknowledgement.
-Command alone owns human acknowledgement. No additional phone return channel or
-ACK-piggyback configuration field is added. The phone can confirm **Received by
-Command**, and does not display a human acknowledgement it has not received.
+Command alone owns human acknowledgement. When the originating phone is enrolled in
+**Phone controls**, the same acknowledgement transaction queues an authenticated
+`sos_acknowledged` notice (Protocol v1 control extension, Issue #87; 30-day expiry,
+never superseded or cancelled, not issuable manually). Each acknowledged card shows
+one line about the phone: **Phone notice waiting for phone**, **Phone confirmed at
+HH:MM** (the phone recorded it), **Phone not enrolled — cannot be notified**,
+**Phone app too old (unsupported)**, or expired/revoked. Enrolling a phone later
+queues notices for its earlier acknowledged events. Phone confirmation means the
+phone recorded Command's acknowledgement; it does not prove the person read it. The
+notice appears in Phone controls history as **SOS acknowledgement notice**.
 
 In **SOS emergencies**, turn on the **Audible SOS alarm** switch, then check speaker volume. Browser
 permissions may block playback until a user gesture, after suspension or on reload;

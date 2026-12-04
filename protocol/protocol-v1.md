@@ -129,8 +129,9 @@ is detection time, `captured_at` snapshot time, `fix.observed_at` measurement ti
 Send immediately with priority, saved first, through the same endpoint/outbox.
 Use the freshest credible available fix; null honestly represents no usable fix.
 Command transport ACK means **received**, never **human acknowledged**. Operator
-acknowledgement is Command-local event state; no separate phone control channel
-is specified. Issue #5 implements the shared engine, foreground physical-key
+acknowledgement is Command event state. Enrolled phones learn it only through the
+authenticated control extension notice `sos_acknowledged` (Issue #87, below); the
+GNSS/SOS message and ACK bodies are unchanged. Issue #5 implements the shared engine, foreground physical-key
 fallback and audible Command UI without extending this wire contract.
 An SOS fix never becomes a track point merely because it accompanies an alert.
 
@@ -546,6 +547,45 @@ retains up to 512 unresolved instructions and 500 resolved/security history entr
 per-operation watermarks survive history pruning. No GNSS/SOS deletion occurs.
 The console displays/filter-searches bounded canonical records and exports sanitized
 metadata/stages through the existing ZIP, never keys, MACs or sensitive raw payloads.
+
+### Issue #87 SOS acknowledgement notice — operation version 1
+
+`sos_acknowledged` reuses this control envelope, enrollment, queue, result custody
+and Sender path. No new endpoint, listener, GNSS/SOS field or ACK engine is added.
+Payload keys are exactly `{event_id, acknowledged_at}`: the SOS `event_id`
+(= `message_id`, lowercase UUID) and Command's durable operator acknowledgement time
+as a UTC wire timestamp. Shared cases: `fixtures/control-v1/sos-acknowledged.json`.
+
+Command issues it **automatically** inside the same SQLite transaction that records
+**Acknowledge this SOS**, for that event's originating phone only, when the phone is
+enrolled and enabled and below the 256 outstanding / 10,000 retained limits. If it
+is not enrolled or a limit is reached, the operator acknowledgement still succeeds;
+Command stores why the phone was not told on the alert
+(`operator_ack_phone_notice`: `queued`, `phone_not_enrolled`,
+`phone_control_storage_full`) and as field evidence. Repeated acknowledgement is
+idempotent and queues nothing. When a phone is (re-)enrolled, each acknowledged SOS
+of that phone without an `applied` notice gets one for the new enrollment, carrying
+the original acknowledgement time. It cannot be issued from the manual instruction
+form, is never superseded and cannot be cancelled. Priority is `normal`; TTL is
+**30 days** because the notice has no effect and a phone in distress may be out of
+range for days (manual instructions remain bounded to one day).
+
+Android validates the payload (otherwise `rejected`), records it durably and returns
+`applied` with `effective` = `Operator acknowledged at <acknowledged_at>`. It never
+triggers output, changes GNSS, the SOS outbox or delivery state. A notice for an SOS
+not held on this phone (for example after reinstall) is still applied with reason
+`event not on this phone`. The ordering watermark is per event
+(`enrollment:sos_acknowledged:event_id`), so a notice for an older SOS arriving after
+a newer one is applied, not superseded; duplicate instruction IDs dedupe as usual.
+Applied notices are excluded from resolved-history pruning; they are bounded by the
+retained SOS events. Older Android peers return `unsupported`; unenrolled/legacy
+phones cannot receive it and show acknowledgement as unavailable. Older Command
+versions never send it.
+
+Semantics: transport ACK (**Received by Command**) is not operator acknowledgement.
+An applied notice is evidence that Command recorded a human acknowledgement for that
+event; it does not prove that the person holding the phone saw it. A phone without
+an applied notice shows "not yet", never a false state.
 
 ### Issue #26 phone alerts — operation version 1
 

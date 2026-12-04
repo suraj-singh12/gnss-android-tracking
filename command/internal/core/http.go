@@ -179,7 +179,12 @@ func (s *Store) LocalHandler(assets http.Handler) http.Handler {
 				failure(w, 503, "storage_unavailable", err)
 				return
 			}
-			respond(w, 200, dashboardView(st, s.Now()))
+			view := dashboardView(st, s.Now())
+			if view["sos_phone_notices"], err = s.sosPhoneNotices(r.Context()); err != nil {
+				failure(w, 503, "storage_unavailable", err)
+				return
+			}
+			respond(w, 200, view)
 			return
 		}
 		if r.URL.Path == "/local/sos-location" && r.Method == "GET" {
@@ -238,6 +243,10 @@ func (s *Store) LocalHandler(assets http.Handler) http.Handler {
 			view["history_sampled"] = sampled
 			view["history_point_limit"] = dashboardPointLimit
 			view["history_inspection_endpoint"] = "/local/history"
+			if view["sos_phone_notices"], err = s.sosPhoneNotices(r.Context()); err != nil {
+				failure(w, 503, "storage_unavailable", err)
+				return
+			}
 			respond(w, 200, view)
 			return
 		}
