@@ -453,6 +453,12 @@ func (s *Store) controlLocal(w http.ResponseWriter, r *http.Request) bool {
 		if e == nil {
 			_, e = tx.Exec(`UPDATE control_commands SET state='revoked_unknown' WHERE device=? AND (result IS NULL OR state IN ('received','output_attempted','alert_blocked','cancel_requested_unknown'))`, v.Device)
 		}
+		if e == nil {
+			// #87: acknowledgements recorded while the phone was unenrolled (or
+			// whose notice the previous enrollment never confirmed) are queued for
+			// the new enrollment in this same transaction.
+			e = s.queuePendingSOSAcknowledgements(tx, &st, v.Device, s.Now())
+		}
 		response = map[string]string{"credential": "gnss1:" + st.Authority + ":" + v.Device + ":" + enrollment + ":" + key}
 	case "/local/control/revoke":
 		if !v.Confirmed {
@@ -466,7 +472,9 @@ func (s *Store) controlLocal(w http.ResponseWriter, r *http.Request) bool {
 	case "/local/control/cancel":
 		// A sent command might already have executed. Preserve uncertainty and return
 		// cancellation as a disposition; only Android can prove no effect occurred.
-		_, e = tx.Exec(`UPDATE control_commands SET state=CASE WHEN state='queued' THEN 'cancelled' ELSE 'cancel_requested_unknown' END WHERE id=? AND (result IS NULL OR state IN ('received','output_attempted','alert_blocked')) AND state IN ('queued','sent_unknown','received','output_attempted','alert_blocked')`, v.ID)
+		// An SOS acknowledgement notice reports a recorded human action and is never
+		// cancelled.
+		_, e = tx.Exec(`UPDATE control_commands SET state=CASE WHEN state='queued' THEN 'cancelled' ELSE 'cancel_requested_unknown' END WHERE id=? AND operation!='sos_acknowledged' AND (result IS NULL OR state IN ('received','output_attempted','alert_blocked')) AND state IN ('queued','sent_unknown','received','output_attempted','alert_blocked')`, v.ID)
 	case "/local/control/issue":
 		if !v.Confirmed || len(v.Targets) == 0 || v.TTL < 5 || v.TTL > 86400 {
 			e = errors.New("confirm frozen recipients and TTL 5..86400 seconds")
@@ -503,6 +511,8 @@ func (s *Store) controlLocal(w http.ResponseWriter, r *http.Request) bool {
 			if len(payload) != 0 {
 				e = errors.New("payload must be empty")
 			}
+		case sosAckOperation:
+			e = errors.New("sos_acknowledged is sent automatically when an operator acknowledges an SOS; it cannot be issued manually")
 		default:
 			e = errors.New("unsupported operation")
 		}
@@ -517,25 +527,7 @@ func (s *Store) controlLocal(w http.ResponseWriter, r *http.Request) bool {
 			}
 			unique[device] = true
 			var enrollment string
-			var seen int64
-			if e = tx.QueryRow(`SELECT enrollment,last_seen FROM control_enrollment WHERE device=? AND enabled=1`, device).Scan(&enrollment, &seen); e != nil {
-				e = errors.New("recipient remote control unavailable")
-				break
-			}
-			var count int
-			if e = tx.QueryRow(`SELECT COUNT(*) FROM control_commands WHERE device=? AND (result IS NULL OR state IN ('received','output_attempted','alert_blocked','cancel_requested_unknown')) AND state IN ('queued','sent_unknown','received','output_attempted','alert_blocked','cancel_requested_unknown')`, device).Scan(&count); e != nil {
-				break
-			}
-			if count >= 256 {
-				e = errors.New("phone outstanding control storage limit reached")
-				break
-			}
-			var retained int
-			if e = tx.QueryRow(`SELECT COUNT(*) FROM control_commands WHERE device=?`, device).Scan(&retained); e != nil {
-				break
-			}
-			if retained >= 10000 {
-				e = errors.New("phone command journal full; preserve and archive before issuing more")
+			if enrollment, e = controlCapacity(tx, device); e != nil {
 				break
 			}
 			now := s.Now()
@@ -562,19 +554,7 @@ func (s *Store) controlLocal(w http.ResponseWriter, r *http.Request) bool {
 					break
 				}
 			}
-			raw, _ := json.Marshal(ins)
-			var res sql.Result
-			res, e = tx.Exec(`INSERT INTO control_commands(id,device,enrollment,operation,instruction,state,issued) VALUES(?,?,?,?,?,'queued',?)`, ins.ID, device, enrollment, v.Operation, string(raw), now.UTC().Format(time.RFC3339Nano))
-			if e != nil {
-				break
-			}
-			ins.Ordering, e = res.LastInsertId()
-			if e != nil {
-				break
-			}
-			raw, _ = json.Marshal(ins)
-			_, e = tx.Exec(`UPDATE control_commands SET instruction=? WHERE id=?`, string(raw), ins.ID)
-			if e != nil {
+			if e = insertControl(tx, &ins, now); e != nil {
 				break
 			}
 			ids = append(ids, ins.ID)

@@ -263,7 +263,7 @@ channel, GNSS listener or runtime dependency is introduced.
 | WAITING_FOR_NETWORK   | Saved, no Wi-Fi; cannot transmit without a LAN path                                |
 | SENT / RETRYING       | Attempt evidence and durable retry metadata; still awaiting receipt                |
 | COMMAND_RECEIVED      | Matching validated v1 stored/duplicate ACK committed to Room                       |
-| OPERATOR_ACKNOWLEDGED | Command-only persisted acknowledgement of device + event; not transmitted to phone |
+| OPERATOR_ACKNOWLEDGED | Command-owned persisted acknowledgement of device + event; enrolled phones receive an authenticated `sos_acknowledged` control notice (#87), legacy/unenrolled phones do not |
 
 One successful activation is one event/message (`event_id=message_id`). Retries
 never allocate new IDs. Within three seconds of the last saved activation,
@@ -279,7 +279,11 @@ raw-ingestion transaction. Legacy reserved SOS envelopes are projected during
 additive database opening; no raw data is rewritten. Identical retries return the
 first receipt and cannot reset human acknowledgement. A local-only, same-origin
 JSON control acknowledges exactly `(device_id,event_id)` in a transaction, retaining
-the first acknowledgement time. Recording Start/Pause/Resume/Stop/Save/Discard never changes
+the first acknowledgement time. The same transaction queues the #87 `sos_acknowledged`
+control notice for an enrolled originating phone, or records why it could not
+(`phone_not_enrolled`, `phone_control_storage_full`); the acknowledgement never fails
+because of the phone. Android shows an operator acknowledgement only after applying
+that notice; Command receipt alone is shown as received, not acknowledged. Recording Start/Pause/Resume/Stop/Save/Discard never changes
 alerts. Neither acknowledgement nor any phone control cancels/deletes an event.
 All operational SOS and raw dedupe rows are retained indefinitely under the existing
 store policy, including ACKed Android rows; storage exhaustion must be corrected
@@ -340,7 +344,9 @@ and arrival notices cannot acknowledge an event. Event History reads the existin
 `field_evidence` journal (latest 500 on screen; existing full export retained).
 Offline-map preparation uses fixed, bounded Nominatim/Overpass requests and adds
 
-## Native preparation pack (#97)
+## Native preparation pack
+
+Tracked in [#97](https://github.com/suraj-singh12/gnss-android-tracking/issues/97).
 
 Enhanced map preparation uses an optional, portable native pack (macOS ARM64,
 Windows x64, Linux x64): pinned GDAL/PROJ/Osmium runtimes plus the project-built
@@ -355,7 +361,9 @@ so a substitute archive with a coherently rewritten manifest cannot be admitted.
 Viewing and importing maps never require the pack.
 See `preparation/README.md`.
 
-## Automated offline map preparation (#98)
+## Automated offline map preparation
+
+Tracked in [#98](https://github.com/suraj-singh12/gnss-android-tracking/issues/98).
 
 Get a Map prepares a complete enhanced offline map in one consent-carrying
 action when a validated pack is active; the legacy chunked downloader remains
@@ -848,7 +856,9 @@ introduced. Missing assets, trailing/unverified evidence and rendering-opportuni
 limitations remain visible. Exact native/physical and sustained multi-day acceptance
 must not be inferred from deterministic browser/SQLite tests.
 
-### Operational historical navigation (#34)
+### Operational historical navigation
+
+Tracked in [#34](https://github.com/suraj-singh12/gnss-android-tracking/issues/34).
 
 `travelView` reads retained `raw` envelopes and the current policy in one existing
 SQLite read transaction. It calls the same `Derive`/quality/distance authority as

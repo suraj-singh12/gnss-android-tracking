@@ -1,5 +1,37 @@
 # UI acceptance evidence
 
+## Issue #87 — truthful SOS acknowledgement and phone notice (2 December 2026, S87-series)
+
+Parent `5116b847194cab08bf001ca76370a5eda2d8eff2` (`dev`). Wording and layout await
+operator approval in the #87 PR (AGENTS.md §6); not merged.
+
+| ID | Surface | Change |
+|---|---|---|
+| S87-01 | Android SOS card | Step "Delivered to Command" → "Received by Command". "Acknowledged by an operator" completes with `<time UTC> · confirmed by Command` only from an applied `sos_acknowledged` notice; otherwise "Not yet — Command has not reported an operator acknowledgement", "Not shown on this phone — enroll this phone in Command access to receive it" or "Waiting until Command receives the SOS" |
+| S87-02 | Android SOS dock | "SOS received · Operator ACK at Command" → "SOS received · awaiting operator ACK" / "SOS received · ACK not shown on phone" (unenrolled) / "SOS acknowledged by an operator" |
+| S87-03 | Android Diagnostics/SOS details | SOS health row "Operator ACK · Command only" → "Nothing awaiting Command receipt"; SOS details fact "Operator ACK" shows the time, "Not yet" or "Not available"; Advanced logs SOS lines state the acknowledgement per event |
+| S87-04 | Command SOS emergencies | Acknowledged cards add one phone-notice line (waiting / confirmed at HH:MM / not enrolled / app too old / expired / revoked) and a "Phone notice" timeline row; Phone controls history labels "SOS acknowledgement notice" without a Cancel action |
+
+Visual baselines re-recorded in all six profiles; changes confined to
+tracking-sos-pending, tracking-urgent-alert(-bottom), sos-details and
+advanced-logs(-bottom) (see `visual-baseline/APPROVALS.md`). Captures reviewed.
+Not verified: physical device, TalkBack on hardware.
+
+## Issue #91 — SOS trigger success feedback and return to Tracking (2 December 2026)
+
+Parent `5116b847194cab08bf001ca76370a5eda2d8eff2` (`dev`). Operator instruction: "start #91,
+stop before merging, ask my approval". Interaction change only; no layout, token or
+baseline change.
+
+| ID | Surface | Change |
+|---|---|---|
+| S91-01 | SOS hold, Volume-Up shortcut | One success path after a new durable local SOS: a dedicated `Vibrator` waveform (220/120/220 ms, alarm usage, independent of the touch-feedback setting; replaces the hold's former completion `LONG_PRESS`) plus return to Tracking home. Operator decision 3 December 2026. The hold-start `VIRTUAL_KEY` tick stays as progress feedback. Coalesced, failed, cancelled, disabled-shortcut and diagnostic-test triggers give neither. Covered in `SosTriggerParityTest` |
+| S91-02 | Any destination | Open dialogs (including record sheets) and the keyboard are dismissed; no navigation when already on Tracking; releasing a completed hold after the return is not a tap |
+| S91-03 | Screen recreation | Success pending in `TrackingApp` and consumed once by the resumed screen: a save that completes during recreation is delivered to the new screen; resume/recreate never replays it; older than 10 s it is dropped |
+
+Not verified: physical vibration strength and timing on a phone (no device available); Robolectric
+records the waveform and attributes passed to the system Vibrator, not tactile output.
+
 ## Issue #73 — Android UI polish: Settings groups, Tracking policy, Command access, Advanced logs (23 November 2026, P73-series)
 
 Parent `f08f8c365fe5f28dda2c0b24d1c2b8e3418179fd` (`dev` = `main`). Design authority: the

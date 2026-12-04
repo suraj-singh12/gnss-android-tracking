@@ -81,6 +81,9 @@ type SOSAlert struct {
 	GNSS         string  `json:"gnss_status"`
 	Freshness    string  `json:"location_freshness"`
 	Acknowledged *string `json:"operator_acknowledged_at"`
+	// PhoneNotice records whether the #87 acknowledgement notice was queued for
+	// the phone (queued, phone_not_enrolled or phone_control_storage_full).
+	PhoneNotice string `json:"operator_ack_phone_notice,omitempty"`
 }
 
 func alertFrom(m Message, received string) SOSAlert {
@@ -945,11 +948,18 @@ func (s *Store) AcknowledgeSOS(device, event string) error {
 		if a.Acknowledged != nil {
 			return nil
 		}
-		at := s.Now().UTC().Format(wireTime)
+		now := s.Now()
+		at := now.UTC().Format(wireTime)
 		a.Acknowledged = &at
 		st.ReceiptVersion++
 		if err = writeEvidence(tx, Evidence{At: at, Kind: "sos_operator_acknowledged", Device: a.Device,
 			SOSRef: sosRef(a.Event), SOSAcknowledged: &at, FirstReceived: a.Received}); err != nil {
+			return err
+		}
+		// #87: the phone notice is queued in this same transaction, or the reason
+		// it cannot be sent is recorded. It never makes the acknowledgement fail.
+		// s.mu is already held: never call controlLocal from here.
+		if err = s.queueSOSAcknowledgement(tx, st.Authority, a, now); err != nil {
 			return err
 		}
 		if err = saveReceiptState(tx, st); err != nil {
