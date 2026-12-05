@@ -203,7 +203,9 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 					// consumes disk, regardless of what the mirror claims.
 					resp.Body.Close()
 					f.Close()
-					packDownloadSet(func(st *packDownloadState) { st.Stage, st.Error = "failed", "download exceeds the official package size — the source is not serving the authentic artifact" })
+					packDownloadSet(func(st *packDownloadState) {
+						st.Stage, st.Error = "failed", "download exceeds the official package size — the source is not serving the authentic artifact"
+					})
 					return
 				}
 				if _, werr := f.Write(buf[:n]); werr != nil {
@@ -243,7 +245,9 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 		// interrupted: retain the partial file for the next resume attempt
 		if attempt == 2 {
 			f.Close()
-			packDownloadSet(func(st *packDownloadState) { st.Stage, st.Error = "failed", "download interrupted repeatedly — check the connection and retry; partial download is retained" })
+			packDownloadSet(func(st *packDownloadState) {
+				st.Stage, st.Error = "failed", "download interrupted repeatedly — check the connection and retry; partial download is retained"
+			})
 			return
 		}
 		time.Sleep(2 * time.Second)
@@ -302,6 +306,9 @@ func (s *Store) prepPackDownloadHTTP(w http.ResponseWriter, r *http.Request) boo
 		respond(w, 200, out)
 		return true
 	case "/local/preparation-pack-download":
+		if s.enhancedOnly(w) {
+			return true
+		}
 		if r.Method != "POST" {
 			failure(w, 405, "method_not_allowed", errors.New("use POST"))
 			return true
@@ -364,4 +371,3 @@ func (s *Store) prepPackDownloadHTTP(w http.ResponseWriter, r *http.Request) boo
 	}
 	return false
 }
-

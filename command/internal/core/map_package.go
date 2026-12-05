@@ -270,6 +270,9 @@ func (s *Store) importMapPackage(ctx context.Context, f *os.File, size int64) (s
 		return fail(errors.New("unsupported package metadata"))
 	}
 	if probe.Version == 2 {
+		if !s.enhancedMapEnabled() {
+			return fail(errors.New("this is an enhanced (Format 2) map package; import it with Command launched with -enhanced-map — nothing was imported"))
+		}
 		var p2 mapPackageV2
 		if e = json.Unmarshal(b, &p2); e != nil {
 			return fail(e)

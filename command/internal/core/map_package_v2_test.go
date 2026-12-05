@@ -171,7 +171,7 @@ func importFile(t *testing.T, s *Store, path string, size int64) (savedMap, erro
 }
 
 func TestV2RoundtripImportExportIdempotent(t *testing.T) {
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	dir := t.TempDir()
 	zipPath, size, doc := buildV2Package(t, dir, smallV2Fixture(), nil)
 	m, e := importFile(t, s, zipPath, size)
@@ -212,7 +212,7 @@ func TestV2RoundtripImportExportIdempotent(t *testing.T) {
 		t.Fatal(e)
 	}
 	stat, _ := f.Stat()
-	other := extensionStore(t)
+	other := enhancedStore(t)
 	restored, e := other.importMapPackage(context.Background(), f, stat.Size())
 	if e != nil {
 		t.Fatal("exported package rejected", e)
@@ -247,7 +247,7 @@ func TestV2RoundtripImportExportIdempotent(t *testing.T) {
 }
 
 func TestV2TileServingAndRestart(t *testing.T) {
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	dir := t.TempDir()
 	zipPath, size, _ := buildV2Package(t, dir, smallV2Fixture(), nil)
 	m, e := importFile(t, s, zipPath, size)
@@ -296,6 +296,7 @@ func TestV2TileServingAndRestart(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	s1.SetEnhancedMapEnabled(true)
 	m3, e := importFile(t, s1, zipPath, size)
 	if e != nil {
 		t.Fatal(e)
@@ -314,9 +315,9 @@ func TestV2TileServingAndRestart(t *testing.T) {
 }
 
 func TestV2RejectsMalformedAndMalicious(t *testing.T) {
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	ctx := context.Background()
-	seed := extensionStore(t)
+	seed := enhancedStore(t)
 	dir := t.TempDir()
 	zipPath, size, _ := buildV2Package(t, dir, smallV2Fixture(), nil)
 	good, e := importFile(t, seed, zipPath, size)
@@ -456,7 +457,7 @@ func TestV2RejectsMalformedAndMalicious(t *testing.T) {
 }
 
 func TestV2PinDeletionSafetyAndConcurrency(t *testing.T) {
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	dir := t.TempDir()
 	zipPath, size, _ := buildV2Package(t, dir, smallV2Fixture(), nil)
 	m, e := importFile(t, s, zipPath, size)
@@ -527,7 +528,7 @@ func TestV2PinDeletionSafetyAndConcurrency(t *testing.T) {
 }
 
 func TestV2PinBlocksHTTPDeletion(t *testing.T) {
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	dir := t.TempDir()
 	zipPath, size, _ := buildV2Package(t, dir, smallV2Fixture(), nil)
 	m, e := importFile(t, s, zipPath, size)
@@ -564,7 +565,7 @@ func TestV2PinBlocksHTTPDeletion(t *testing.T) {
 }
 
 func TestV2GterrProductAndFormat1Unaffected(t *testing.T) {
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	// valid small GTERR001 grid
 	samples := make([]*float64, 4)
 	for i := range samples {
@@ -610,7 +611,7 @@ func TestV2GterrProductAndFormat1Unaffected(t *testing.T) {
 		t.Fatal("corrupt gterr accepted")
 	}
 	// Format 1 unaffected: legacy import path intact
-	legacy := extensionStore(t)
+	legacy := extensionStore(t) // default launch: Format 1 must work without -enhanced-map
 	lm, e := legacy.createMapJob(mapCircle{.1, .1, 373}, map[string]bool{"contours": true}, true)
 	if e != nil {
 		t.Fatal(e)
@@ -647,7 +648,7 @@ func TestV2GterrProductAndFormat1Unaffected(t *testing.T) {
 }
 
 func TestV2RejectsDuplicateProductsAndExpressionSchema(t *testing.T) {
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	// duplicate product assets rejected even with distinct paths
 	d := t.TempDir()
 	p, sz, _ := buildV2Package(t, d, smallV2Fixture(), func(p *mapPackageV2, entries map[string]string) {
@@ -701,7 +702,7 @@ func TestV2RejectsDuplicateProductsAndExpressionSchema(t *testing.T) {
 }
 
 func TestV2GterrCommitmentMismatch(t *testing.T) {
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	samples := make([]*float64, 4)
 	for i := range samples {
 		v := float64(1000 + i)
@@ -761,7 +762,7 @@ func TestV2PinDeleteAtomicity(t *testing.T) {
 	// must serialize against deletion such that no pin can ever reference a
 	// deleted map, and a successful pin must make deletion fail with
 	// map_referenced rather than silently removing the pinned assets.
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	ctx := context.Background()
 	for round := 0; round < 8; round++ {
 		zipPath, size, _ := buildV2Package(t, t.TempDir(), smallV2Fixture(), nil)
@@ -827,7 +828,7 @@ func TestV2PinDeleteAtomicity(t *testing.T) {
 }
 
 func TestV2RejectsUndecodableTiles(t *testing.T) {
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	mk := func(tiles []admittedTile) func(*mapPackageV2, map[string]string) {
 		return func(p *mapPackageV2, entries map[string]string) {
 			mp := filepath.Join(t.TempDir(), "mutated.mbtiles")
@@ -906,7 +907,7 @@ func TestV2EmptyLayerTilesAccepted(t *testing.T) {
 func TestV2ExportAggregateIncludesManifest(t *testing.T) {
 	// Boundary: export must count manifest bytes in the aggregate expansion
 	// limit so it never emits a package its own importer would reject.
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	zipPath, size, _ := buildV2Package(t, t.TempDir(), smallV2Fixture(), nil)
 	m, e := importFile(t, s, zipPath, size)
 	if e != nil {
@@ -1001,7 +1002,7 @@ func TestEnhancedMapCapabilityEndpoint(t *testing.T) {
 }
 
 func TestV2TravelPinEndpointLifecycle(t *testing.T) {
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	dir := t.TempDir()
 	zipPath, size, _ := buildV2Package(t, dir, smallV2Fixture(), nil)
 	m, e := importFile(t, s, zipPath, size)
@@ -1058,7 +1059,7 @@ func TestV2TravelPinEndpointLifecycle(t *testing.T) {
 }
 
 func TestV2StartupSweepClearsTravelPins(t *testing.T) {
-	s := extensionStore(t)
+	s := enhancedStore(t)
 	dir := t.TempDir()
 	zipPath, size, _ := buildV2Package(t, dir, smallV2Fixture(), nil)
 	m, e := importFile(t, s, zipPath, size)
@@ -1081,5 +1082,61 @@ func TestV2StartupSweepClearsTravelPins(t *testing.T) {
 	s.db.QueryRow(`SELECT count(*) FROM offline_map_pins WHERE kind='rec:test-recording'`).Scan(&rec)
 	if travel != 0 || rec != 1 {
 		t.Fatal("sweep semantics wrong", travel, rec)
+	}
+}
+
+// TestEnhancedWorkflowGatedInDefaultMode proves the default launch (no
+// -enhanced-map) cannot start the enhanced workflow: preparation controls are
+// refused, a Format 2 package is not imported, and nothing in the library
+// changes. Read-only status stays available. With the flag the same controls
+// pass the gate.
+func TestEnhancedWorkflowGatedInDefaultMode(t *testing.T) {
+	s := extensionStore(t)
+	h := s.LocalHandler(nil)
+	gated := []string{
+		"/local/map-prepare-estimate",
+		"/local/map-prepare",
+		"/local/preparation-pack-download",
+		"/local/preparation-pack-import",
+		"/local/preparation-pack-select",
+	}
+	call := func(method, path string) (int, string) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader("{}")))
+		var out map[string]any
+		json.NewDecoder(rec.Result().Body).Decode(&out)
+		code, _ := out["error"].(string)
+		return rec.Result().StatusCode, code
+	}
+	for _, p := range gated {
+		if st, code := call("POST", p); st != 403 || code != "enhanced_map_disabled" {
+			t.Fatalf("%s in default mode: %d %q, want 403 enhanced_map_disabled", p, st, code)
+		}
+	}
+	for _, p := range []string{"/local/preparation-pack", "/local/preparation-pack-release", "/local/enhanced-map-capability"} {
+		if st, _ := call("GET", p); st != 200 {
+			t.Fatalf("read-only %s must stay available in default mode: %d", p, st)
+		}
+	}
+	before, e := s.listMaps()
+	if e != nil {
+		t.Fatal(e)
+	}
+	zipPath, size, _ := buildV2Package(t, t.TempDir(), smallV2Fixture(), nil)
+	if _, e := importFile(t, s, zipPath, size); e == nil || !strings.Contains(e.Error(), "-enhanced-map") {
+		t.Fatalf("Format 2 import in default mode must be refused with the launch option named, got %v", e)
+	}
+	after, _ := s.listMaps()
+	if len(after) != len(before) {
+		t.Fatal("refused Format 2 import changed the library")
+	}
+	s.SetEnhancedMapEnabled(true)
+	for _, p := range gated {
+		if _, code := call("GET", p); code == "enhanced_map_disabled" {
+			t.Fatalf("%s still gated with -enhanced-map", p)
+		}
+	}
+	if _, e := importFile(t, s, zipPath, size); e != nil {
+		t.Fatal("Format 2 import with -enhanced-map:", e)
 	}
 }
