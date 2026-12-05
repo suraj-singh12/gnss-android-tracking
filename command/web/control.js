@@ -11,6 +11,36 @@ async function controlPost(action, payload) {
   return value;
 }
 function controlError(error) { $("control-status").textContent = error.message; }
+// #89: the credential stays in the canonical gnss1 wire format. The display only groups it for
+// reading (one part per line, secret in blocks of 8); Copy always copies the canonical string.
+let shownCredential = null;
+function groupCredential(credential) {
+  const [prefix, authority, device, enrollment, secret] = credential.split(":");
+  return [`${prefix}:${authority}:`, `${device}:`, `${enrollment}:`, secret.match(/.{1,8}/g).join(" ")].join("\n");
+}
+function hideCredential() {
+  shownCredential = null;
+  $("control-credential-value").textContent = "";
+  $("control-credential-for").textContent = "";
+  $("control-credential-status").textContent = "";
+  $("control-credential").hidden = true;
+}
+function showCredential(name, device, credential) {
+  shownCredential = credential;
+  $("control-credential-for").textContent = `For ${name} · Phone ID ${device}. Compare it with the phone ID in Android Settings, Command access.`;
+  $("control-credential-value").textContent = groupCredential(credential);
+  $("control-credential-status").textContent = "";
+  $("control-credential").hidden = false;
+  $("control-credential").scrollIntoView({block: "nearest"});
+  $("control-credential-copy").focus();
+}
+$("control-credential-copy").onclick = async () => {
+  if (!shownCredential) return;
+  try { await navigator.clipboard.writeText(shownCredential); $("control-credential-status").textContent = "Copied. Paste it on the phone, then hide it here."; }
+  catch (_) { $("control-credential-status").textContent = "Copy unavailable; select the credential above. Spaces and line breaks are ignored on the phone."; }
+};
+$("control-credential-hide").onclick = hideCredential;
+$("phone-control").addEventListener("close", hideCredential);
 async function refreshControl() {
   const response = await fetch("/local/control");
   if(!response.ok) throw new Error("Phone control state unavailable");
@@ -51,12 +81,12 @@ async function refreshControl() {
     enroll.onclick=async()=>{try {
       if(!confirm(`Verify phone UUID ${id} directly in Android Settings. Generate a private credential? Replacing it revokes previous authorization. Saved history is retained.`))return;
       const value=await controlPost("enroll",{device:id,confirmed:true});
-      // Deliberately shown only in the local provisioning dialog; no storage/log.
-      prompt("Privately enter this credential in Android Settings → Command access → Enter credential. Compare the phone ID and Command ID; never send through an unverified LAN service. Close after transfer.",value.credential);
+      // Deliberately shown only in this local panel until hidden/closed; no storage/log.
+      showCredential(name, id, value.credential);
       await refreshControl();
     }catch(error){controlError(error);}};
     actions.append(tag, enroll);
-    if(enrollment?.enabled){const revoke=el("button","Revoke");revoke.type="button";revoke.onclick=async()=>{try{if(confirm(`Revoke remote authorization for ${id}? In-flight effects remain uncertain.`)){await controlPost("revoke",{device:id,confirmed:true});controlTargets.delete(id);await refreshControl();}}catch(error){controlError(error);}};actions.append(revoke);}
+    if(enrollment?.enabled){const revoke=el("button","Revoke");revoke.type="button";revoke.onclick=async()=>{try{if(confirm(`Revoke remote authorization for ${id}? In-flight effects remain uncertain.`)){await controlPost("revoke",{device:id,confirmed:true});controlTargets.delete(id);if(shownCredential?.split(":")[2]===id)hideCredential();await refreshControl();}}catch(error){controlError(error);}};actions.append(revoke);}
     row.append(info, actions);
     enrollList.append(row);
   }
@@ -79,7 +109,7 @@ async function refreshControl() {
     const meanings={queued:"Queued / phone may be offline",sent_unknown:"Sent; phone receipt unknown",received:"Delivered and durably received",output_attempted:"Notification/output attempted; heard/felt unknown",alert_blocked:"OS blocked output; local acknowledgement pending",recipient_acknowledged:"Human recipient locally acknowledged (authenticated result stored by Command)",cancel_requested_unknown:"Cancel requested by operator; phone Stop pending/unknown",cancelled:result?"Cancellation confirmed by Android":"Cancelled before delivery; no phone receipt claimed",expired:"Expired / duration ended",unknown:"Unknown / unresolved"};
     title.append(el("small",meanings[entry.state]||entry.state));
     detail.append(title,el("p",`Instruction ID ${entry.id} · Command ID ${entry.authority} · created ${new Date(entry.created).toISOString()} · expires ${new Date(entry.expires).toISOString()}`),el("p",`Requested ${JSON.stringify(entry.payload)} · effective ${result?.effective || "unknown"}`),el("p",result ? `${new Date(result.received).toISOString()} phone durable receipt · ${result.attempted ? "Execution attempted" : "No execution attempt"} · ${result.reason} · authenticated result revision ${result.revision} stored` : "No authenticated Android execution result. Queued, expired or cancelled is not proof of receipt or effect."));
-    if(["queued","sent_unknown","received","output_attempted","alert_blocked"].includes(entry.state)){const cancel=el("button","Cancel safely");cancel.onclick=async()=>{try{if(confirm("Request cancellation? An offline phone may keep alerting until its duration/expiry. Only authenticated phone evidence confirms Stop. Earlier recipient acknowledgement remains valid.")){await controlPost("cancel",{id:entry.id});await refreshControl();}}catch(error){controlError(error);}};detail.append(cancel);}
+    if(entry.operation!=="sos_acknowledged"&&["queued","sent_unknown","received","output_attempted","alert_blocked"].includes(entry.state)){const cancel=el("button","Cancel safely");cancel.onclick=async()=>{try{if(confirm("Request cancellation? An offline phone may keep alerting until its duration/expiry. Only authenticated phone evidence confirms Stop. Earlier recipient acknowledgement remains valid.")){await controlPost("cancel",{id:entry.id});await refreshControl();}}catch(error){controlError(error);}};detail.append(cancel);}
     const retry=el("button","Review new request");retry.onclick=()=>{controlTargets.clear();controlTargets.add(entry.device);recipientsCustom=true;syncRecipientChoice();$("control-operation").value=entry.operation;showAlertOptions();$("phone-tab-send")?.click();$("control-status").textContent="New request selected. Review values and expiry, then issue deliberately. Automatic delivery retries preserve the original command ID.";};detail.append(retry);history.append(detail);
   }
   filterControlResults();
@@ -135,9 +165,9 @@ $("control-issue").onclick=async()=>{try{
 }catch(error){controlError(error);}};
 setInterval(()=>{if($("phone-control").open&&!$("phone-control").contains(document.activeElement?.closest("input,select")))refreshControl().catch(controlError);},5000);
 
-const controlOperationLabels={sync:"Sync All Now",reporting:"Reporting interval",adaptive:"Adaptive storage",tracking_start:"Start tracking",tracking_stop:"Stop tracking",alert:"Phone alert"};
+const controlOperationLabels={sync:"Sync All Now",reporting:"Reporting interval",adaptive:"Adaptive storage",tracking_start:"Start tracking",tracking_stop:"Stop tracking",alert:"Phone alert",sos_acknowledged:"SOS acknowledgement notice"};
 const controlStateLabels={queued:"Queued",sent_unknown:"Sent · unknown",received:"Received",output_attempted:"Output attempted",alert_blocked:"Blocked",recipient_acknowledged:"Acknowledged",cancel_requested_unknown:"Cancel requested",cancelled:"Cancelled",expired:"Expired",unknown:"Unknown"};
-const controlOperationNotes={sync:"Uses the phone's existing durable outbox, including when tracking is OFF.",tracking_start:"May be blocked unless the Android user interface is visible and preflight succeeds.",tracking_stop:"Stops GNSS collection; the sender and SOS remain separate."};
+const controlOperationNotes={sync:"Uses the phone's existing durable outbox, including when tracking is OFF.",tracking_start:"May be blocked unless the Android user interface is visible and preflight succeeds.",tracking_stop:"Stops GNSS collection; the sender and SOS remain separate.",sos_acknowledged:"Sent automatically when an operator acknowledges an SOS. Applied means the phone recorded it; not proof the user read it."};
 function showAlertOptions(){
   const op=$("control-operation").value;
   $("control-alert-options").hidden=op!=="alert";

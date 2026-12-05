@@ -79,7 +79,14 @@
         <div class="control-identity-actions"><button id="control-copy-authority" type="button" disabled>Copy Command ID</button><span id="control-copy-status" role="status"></span></div>
       </section>
       <div id="control-enrollment" aria-label="Phone enrollment"></div>
-      <p class="footer-helper control-enrollment-help">Enroll, replace or revoke a phone credential here. Credentials are shown once in a private local prompt and are never stored by the browser. Android response verification is separate.</p>
+      <section id="control-credential" class="control-credential" aria-labelledby="control-credential-title" hidden>
+        <h2 id="control-credential-title">Private credential</h2>
+        <p id="control-credential-for" class="control-credential-for"></p>
+        <code id="control-credential-value" class="control-credential-value" aria-describedby="control-credential-guide"></code>
+        <div class="control-identity-actions"><button id="control-credential-copy" type="button" class="primary">Copy credential</button><button id="control-credential-hide" type="button">Done · hide credential</button><span id="control-credential-status" role="status"></span></div>
+        <p id="control-credential-guide" class="note">Transfer privately: on the phone open Settings, then Command access, and tap Paste or type it. Spaces and line breaks are ignored; letter case does not matter. Do not send it by chat, email, cloud clipboard sync or any LAN service. It is not shown again after you hide it or close Phone controls.</p>
+      </section>
+      <p class="footer-helper control-enrollment-help">Enroll, replace or revoke a phone credential here. Credentials are shown once in this panel and are never stored by the browser. Android response verification is separate.</p>
       <div class="phone-form">
         <div class="formrow"><label for="control-recipients">Recipients</label><select id="control-recipients">
           <option value="selected">Selected party</option>

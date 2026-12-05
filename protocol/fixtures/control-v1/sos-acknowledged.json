@@ -1,0 +1,48 @@
+{
+  "valid": {
+    "event_id": "55555555-5555-4555-8555-555555555555",
+    "acknowledged_at": "2026-10-06T12:01:00.000Z"
+  },
+  "invalid": {
+    "missing_acknowledged_at": {
+      "event_id": "55555555-5555-4555-8555-555555555555"
+    },
+    "missing_event_id": {
+      "acknowledged_at": "2026-10-06T12:01:00.000Z"
+    },
+    "extra_key": {
+      "event_id": "55555555-5555-4555-8555-555555555555",
+      "acknowledged_at": "2026-10-06T12:01:00.000Z",
+      "operator": "Desk 1"
+    },
+    "uppercase_uuid": {
+      "event_id": "55555555-5555-4555-8555-55555555555A",
+      "acknowledged_at": "2026-10-06T12:01:00.000Z"
+    },
+    "offset_timestamp": {
+      "event_id": "55555555-5555-4555-8555-555555555555",
+      "acknowledged_at": "2026-10-06T14:01:00.000+02:00"
+    },
+    "no_milliseconds": {
+      "event_id": "55555555-5555-4555-8555-555555555555",
+      "acknowledged_at": "2026-10-06T12:01:00Z"
+    },
+    "numeric_timestamp": {
+      "event_id": "55555555-5555-4555-8555-555555555555",
+      "acknowledged_at": 1791288060000
+    },
+    "impossible_date": {
+      "event_id": "55555555-5555-4555-8555-555555555555",
+      "acknowledged_at": "2026-02-30T12:01:00.000Z"
+    }
+  },
+  "applied_result": {
+    "id": "66666666-6666-4666-8666-666666666666",
+    "revision": 2,
+    "state": "applied",
+    "reason": "Operator acknowledgement recorded on this phone",
+    "effective": "Operator acknowledged at 2026-10-06T12:01:00.000Z",
+    "received": 1791288065000,
+    "attempted": true
+  }
+}

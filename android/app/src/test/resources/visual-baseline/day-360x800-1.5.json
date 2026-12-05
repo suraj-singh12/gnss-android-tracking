@@ -456,7 +456,7 @@
    112,
    52
   ],
-  "_pixels": "2b79595be4843768b7988273b65b341761ed1186097aa7118f6b5c3b68ea897f"
+  "_pixels": "a5977b2a98fe7adef1b54517ce95626c4f7bce5ca1569266bc49601dfe08ec51"
  },
  "tracking-urgent-alert": {
   "Surface#1": [
@@ -555,7 +555,7 @@
    112,
    52
   ],
-  "_pixels": "3417425d30f93710f7877ef26c4b7e806ed300d006013a7e7a786fe4c88ebb1b"
+  "_pixels": "67f8baddede7dada0b3b6714441ca2c69377794e66a6e2efc31e91ddb32a05de"
  },
  "tracking-urgent-alert-bottom": {
   "Surface#1": [
@@ -865,7 +865,7 @@
    17,
    284,
    326,
-   411
+   467
   ],
   "Button:Copy phone ID#1": [
    71,
@@ -879,33 +879,39 @@
    298,
    48
   ],
+  "Button:Paste#1": [
+   31,
+   690,
+   84,
+   48
+  ],
   "Button:Review & authorize#1": [
    17,
-   735,
+   791,
    326,
    48
   ],
   "Surface#3": [
    17,
-   826,
+   882,
    326,
    127
   ],
   "Button:About trust#1": [
    17,
-   893,
+   949,
    326,
    60
   ],
   "Surface#4": [
    17,
-   973,
+   1029,
    326,
    66
   ],
   "Icon#1": [
    307,
-   995,
+   1051,
    22,
    22
   ],
@@ -939,7 +945,7 @@
    112,
    52
   ],
-  "_pixels": "32969697e45ad2d071c0a017a9733851d3c8a2ddba74f3699eec173e72406c71"
+  "_pixels": "07dc223396fb8b80a7adca4642d649e5d7a87ea9e3dcdf0f06fc0036e2768b3d"
  },
  "command-access-bottom": {
   "Button:Back to Settings#1": [
@@ -950,26 +956,32 @@
   ],
   "Surface#1": [
    17,
-   -386,
+   -442,
    326,
    149
   ],
   "Surface#2": [
    17,
-   -193,
+   -249,
    326,
-   411
+   467
   ],
   "Button:Copy phone ID#1": [
    71,
-   -21,
+   -77,
    162,
    48
   ],
   "EditText:Paste Command credential#1": [
    31,
-   157,
+   101,
    298,
+   48
+  ],
+  "Button:Paste#1": [
+   31,
+   157,
+   84,
    48
   ],
   "Button:Review & authorize#1": [
@@ -1032,7 +1044,7 @@
    112,
    52
   ],
-  "_pixels": "399aa32601e8c1561adc7ce8337baeac05e8c24778034a7c94aeb9317e1e4e82"
+  "_pixels": "b8c51c32e38ab0b0dfc5627d8c948a282403a3808718001ae89b287f6e0cc291"
  },
  "field-readiness": {
   "Button:Back to Settings#1": [
@@ -2797,21 +2809,21 @@
    28,
    210,
    272,
-   254
+   232
   ],
   "Button:Export evidence#1": [
    28,
-   476,
+   454,
    272,
    48
   ],
   "Button:Close#1": [
    226,
-   536,
+   514,
    75,
    48
   ],
-  "_pixels": "d9ccf5ec36dfe4bdcadc99f694c205475fb7021682d19de11a638bc6924e199a"
+  "_pixels": "0af66b7e711abf1339e7b275ea1d6548a47af458faaa74e1359d656d3736c9cb"
  },
  "diagnostic-tools": {
   "Surface#1": [
@@ -2989,41 +3001,41 @@
    17,
    1932,
    326,
-   211
+   296
   ],
   "Button:Copy#7": [
    274,
-   2161,
+   2246,
    70,
    48
   ],
   "Surface#7": [
    17,
-   2209,
+   2294,
    326,
    259
   ],
   "Button:Copy#8": [
    274,
-   2485,
+   2571,
    70,
    48
   ],
   "Surface#8": [
    17,
-   2533,
+   2619,
    326,
    48
   ],
   "Button:Copy#9": [
    274,
-   2599,
+   2685,
    70,
    48
   ],
   "Surface#9": [
    17,
-   2647,
+   2733,
    326,
    644
   ],
@@ -3067,75 +3079,75 @@
   ],
   "Button:Copy#1": [
    274,
-   -2669,
+   -2754,
    70,
    48
   ],
   "Surface#1": [
    17,
-   -2621,
+   -2706,
    326,
    48
   ],
   "Button:Copy#2": [
    274,
-   -2565,
+   -2650,
    70,
    48
   ],
   "Surface#2": [
    17,
-   -2517,
+   -2602,
    326,
    191
   ],
   "Button:Copy#3": [
    274,
-   -2318,
+   -2403,
    70,
    48
   ],
   "Surface#3": [
    17,
-   -2270,
+   -2355,
    326,
    312
   ],
   "Button:Copy#4": [
    274,
-   -1950,
+   -2035,
    70,
    48
   ],
   "Surface#4": [
    17,
-   -1902,
+   -1987,
    326,
    292
   ],
   "Button:Copy#5": [
    274,
-   -1602,
+   -1687,
    70,
    48
   ],
   "Surface#5": [
    17,
-   -1554,
+   -1639,
    326,
    660
   ],
   "Button:Copy#6": [
    274,
-   -876,
+   -961,
    70,
    48
   ],
   "Surface#6": [
    17,
-   -828,
+   -913,
    326,
-   211
+   296
   ],
   "Button:Copy#7": [
    274,

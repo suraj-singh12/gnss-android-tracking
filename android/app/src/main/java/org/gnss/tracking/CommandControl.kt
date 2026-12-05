@@ -103,8 +103,48 @@ object ControlCrypto {
         )
     }
 
+    // Invisible characters that copy/paste and chat/notes apps commonly insert (#89).
+    private val invisible = setOf('\u200B', '\u200C', '\u200D', '\u2060', '\uFEFF', '\u00AD')
+
+    /**
+     * Canonical form of a pasted or typed credential: whitespace, line breaks and invisible
+     * characters removed; hex and UUIDs lower-cased. The wire format and the 256-bit secret are
+     * unchanged; only transfer noise is removed.
+     */
+    fun normalizeCredential(value: String): String =
+        value.filterNot { Character.isWhitespace(it) || Character.isSpaceChar(it) || it in invisible }
+            .lowercase(java.util.Locale.ROOT)
+
+    /** Why a credential cannot be reviewed. Messages never include the secret. */
+    enum class CredentialProblem { EMPTY, NOT_CREDENTIAL, UNREADABLE, INCOMPLETE, MALFORMED, OTHER_PHONE }
+
+    sealed interface CredentialCheck {
+        data class Valid(val credential: ControlCredential) : CredentialCheck
+        data class Invalid(val problem: CredentialProblem) : CredentialCheck
+    }
+
+    /** Local syntax and phone-binding check only; authentication happens on first contact. */
+    fun checkCredential(value: String, deviceId: String?): CredentialCheck {
+        val s = normalizeCredential(value)
+        fun bad(p: CredentialProblem) = CredentialCheck.Invalid(p)
+        if (s.isEmpty()) return bad(CredentialProblem.EMPTY)
+        if (!s.startsWith("gnss1:")) return bad(CredentialProblem.NOT_CREDENTIAL)
+        if (s.removePrefix("gnss1:").any { it !in hex && it != ':' && it != '-' })
+            return bad(CredentialProblem.UNREADABLE)
+        val parts = s.split(':')
+        val uuidLength = 36
+        if (parts.size < 5 || parts.subList(1, parts.size - 1).any { it.length < uuidLength } ||
+            parts.size == 5 && parts[4].length < 64)
+            return bad(CredentialProblem.INCOMPLETE)
+        if (parts.size != 5 || parts.subList(1, 4).any { !uuid(it) } ||
+            !parts[4].matches(Regex("[0-9a-f]{64}")))
+            return bad(CredentialProblem.MALFORMED)
+        if (deviceId != null && parts[2] != deviceId) return bad(CredentialProblem.OTHER_PHONE)
+        return CredentialCheck.Valid(ControlCredential(parts[1], parts[2], parts[3], parts[4]))
+    }
+
     fun parseCredential(value: String): ControlCredential {
-        val parts = value.trim().split(':')
+        val parts = normalizeCredential(value).split(':')
         require(parts.size == 5 && parts[0] == "gnss1") {
             "Use the credential shown by the local Command console"
         }
@@ -707,7 +747,15 @@ class CommandControl(
         }
         if (
             operation !in
-                listOf("reporting", "adaptive", "sync", "tracking_start", "tracking_stop", "alert")
+                listOf(
+                    "reporting",
+                    "adaptive",
+                    "sync",
+                    "tracking_start",
+                    "tracking_stop",
+                    "alert",
+                    SosAcknowledgement.OPERATION,
+                )
         ) {
             finish(row, "unsupported", "Unsupported instruction")
             return
@@ -737,6 +785,7 @@ class CommandControl(
                                 payload.keySet() == setOf("enabled") &&
                                     payload["enabled"].asJsonPrimitive.isBoolean
                             )
+                        SosAcknowledgement.OPERATION -> SosAcknowledgement.parse(payload)
                         else -> require(payload.keySet().isEmpty())
                     }
                 }
@@ -753,8 +802,20 @@ class CommandControl(
             finish(row, "rejected", "Local authorization changed before execution")
             return
         }
+        // #87: acknowledgement notices are facts about distinct SOS events, so their
+        // ordering watermark is per event. A notice for an older SOS that arrives after
+        // a newer one is never superseded; duplicate instruction IDs still dedupe above.
         val token =
-            key.enrollment + ":" + if (operation.startsWith("tracking_")) "tracking" else operation
+            key.enrollment +
+                ":" +
+                when {
+                    operation.startsWith("tracking_") -> "tracking"
+                    operation == SosAcknowledgement.OPERATION ->
+                        operation +
+                            ":" +
+                            SosAcknowledgement.parse(ins["payload"].asJsonObject).eventId
+                    else -> operation
+                }
         if (ordering <= (dao.commandWatermark(token) ?: 0)) {
             finish(row, "superseded", "Stale ordering; newer instruction already received")
             return
@@ -874,6 +935,18 @@ class CommandControl(
                     val result = tracking(operation == "tracking_start")
                     finish(row, result.first, result.second)
                 }
+                // Display-only evidence: no effect, no SOS outbox or delivery change.
+                SosAcknowledgement.OPERATION -> {
+                    val notice = SosAcknowledgement.parse(ins["payload"].asJsonObject)
+                    finish(
+                        row,
+                        "applied",
+                        if (dao.sosEventCount(notice.eventId) > 0)
+                            "Operator acknowledgement recorded on this phone"
+                        else "Operator acknowledgement recorded; event not on this phone",
+                        "Operator acknowledged at ${notice.acknowledgedAt}",
+                    )
+                }
                 else -> finish(row, "unsupported", "Unsupported instruction")
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -904,6 +977,8 @@ class CommandControl(
                     "sync",
                     "tracking_start",
                     "tracking_stop" -> "operation request"
+                    SosAcknowledgement.OPERATION ->
+                        SosAcknowledgement.requested(SosAcknowledgement.parse(payload))
                     else -> "unsupported; raw payload omitted"
                 }
             }

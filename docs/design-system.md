@@ -37,8 +37,10 @@ Command status (`Not set up` / `Not checked yet` / `Reachable` / `Unreachable` f
 `Sender.commandReachable` only), then On phone → Delivered (real Room counts; Delivered means
 Command ACK), one short line (Last ACK time, No ACK yet, or Sends automatically when reachable),
 and Sync now only while data waits. Saved data & sync keeps the full list. While SOS is active, a card shows three separate checkpoints:
-Saved on phone, Delivered to Command, Acknowledged by an operator. Delivery is never shown
-as human acknowledgement. Fresh/Stale uses `max(30 s, 2 × interval)`.
+Saved on phone, Received by Command, Acknowledged by an operator (#87). Receipt is never shown
+as human acknowledgement; the operator step completes only after an applied Command
+`sos_acknowledged` notice and otherwise says "Not yet", "Not shown on this phone — enroll…"
+or "Waiting until Command receives the SOS". Fresh/Stale uses `max(30 s, 2 × interval)`.
 
 **Settings** is a short grouped list with current values: Party & Command (address,
 party name) · Command access (Not enrolled / Enrolled / Disabled) · Tracking policy
@@ -53,7 +55,11 @@ issues; burgundy for Emergency; neutral for Appearance) (Issue #73):
 - *Command access* (`FLAG_SECURE`): a status group (Status pill, Authenticated contact
   when enrolled or disabled, Saved Command address when not enrolled). Not enrolled:
   **Enroll this phone** group with three numbered steps (phone ID shown once, monospaced,
-  with Copy phone ID) and the private credential, **Review & authorize** → review dialog
+  with Copy phone ID) and the private credential (masked field, **Paste** action that reads
+  the clipboard only on tap, one inline line under the field: a public-facts preview such
+  as "Ready to review · for this phone" or one specific reason: empty, not a credential,
+  unreadable characters, incomplete, damaged/extra text, different phone; #89),
+  **Review & authorize** → review dialog
   → Authorize, then a Trust group (Last verified response, About trust disclosure). When
   enrolled the trust rows and **Recheck** join the status group, and an **Identity** group
   shows each ID once (monospaced, full width, Copy) plus the saved address. One
@@ -336,7 +342,8 @@ SOS requires a continuous 1.2-second hold with progress/haptic feedback, or its
 TalkBack long-click action. Ordinary
 taps explain activation without saving an event. The opt-in triple Volume Up trigger
 remains foreground-only; screen lock/other apps are unsupported. Phone receipt does
-not imply human ACK; human acknowledgement remains Command-only.
+not imply human ACK; human acknowledgement remains Command-owned and reaches enrolled
+phones only as an authenticated notice (#87).
 
 ## Command workspace
 

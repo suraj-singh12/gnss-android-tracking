@@ -60,6 +60,8 @@ class MainActivity : Activity() {
     private var sosPage = 0
     private var selectedSos: String? = null
     private var renderedSosEvidence: List<Any?>? = null
+    /** #87: SOS event ID → operator acknowledgement time proven by an applied Command notice. */
+    private var sosAcknowledgements: Map<String, String> = emptyMap()
     private lateinit var emergencyDock: LinearLayout
     private lateinit var sosHold: SosHoldGesture
     private lateinit var keyOption: CheckBox
@@ -186,7 +188,14 @@ class MainActivity : Activity() {
     /** Legacy call sites share the design-system secondary action. */
     private fun styleSecondary(button: Button) = NativeUi(this).style(button)
 
-    private fun AlertDialog.Builder.showRefined(): AlertDialog = show().also { NativeUi(this@MainActivity).dialog(it) }
+    // Shown dialogs, so a successful SOS can return to Tracking without leaving one open (#91).
+    private val shownDialogs = mutableListOf<AlertDialog>()
+
+    private fun AlertDialog.Builder.showRefined(): AlertDialog = show().also {
+        NativeUi(this@MainActivity).dialog(it)
+        shownDialogs.removeAll { dialog -> !dialog.isShowing }
+        shownDialogs.add(it)
+    }
 
     /** Legacy start-aligned text action, rendered with the shared quiet action style. */
     private fun styleQuiet(button: Button) {
@@ -639,17 +648,32 @@ class MainActivity : Activity() {
         sosDetails = text("No saved SOS event")
         content = pages.getValue("Tracking")
         scope.launch {
-            combine(app.repository.dao.observeSos(), app.sosNotice, app.operational) {
-                    rows,
-                    notice,
-                    op ->
+            combine(
+                    app.repository.dao.observeSos(),
+                    app.repository.dao.observeSosAcknowledgements(),
+                    app.sosNotice,
+                    app.operational,
+                    app.repository.dao.observeState(),
+                ) { rows, notices, notice, op, installation ->
                     val pending = rows.count { it.deliveredAt == null }
                     val relevant = rows.firstOrNull { it.deliveredAt == null } ?: rows.firstOrNull()
+                    val acknowledgements = SosAcknowledgement.byEvent(notices)
+                    sosAcknowledgements = acknowledgements
+                    val enrolled = SosAcknowledgement.enrolled(installation)
+                    // Received by Command (transport ACK) is never shown as a human
+                    // acknowledgement; only an applied Command notice proves one (#87).
                     sosStatus.text =
                         when {
                             relevant == null -> "Hold 1.2 s · Release to cancel"
                             pending > 0 -> "SOS pending · $pending awaiting receipt"
-                            else -> "SOS received · Operator ACK at Command"
+                            else ->
+                                SosAcknowledgement.dockStatus(
+                                    SosAcknowledgement.step(
+                                        true,
+                                        acknowledgements[relevant.messageId],
+                                        enrolled,
+                                    )
+                                )
                         }
                     // A latest save failure or debounce result must not be hidden
                     // merely because an older SOS is still queued or received.
@@ -702,10 +726,24 @@ class MainActivity : Activity() {
                                         app.activityVisible || op.tracking,
                                     )
                             )
+                            val acknowledgedAt = acknowledgements[row.messageId]
+                            appendLine(
+                                "Operator acknowledgement: " +
+                                    SosAcknowledgement.stepDetail(
+                                        SosAcknowledgement.step(
+                                            row.deliveredAt != null,
+                                            acknowledgedAt,
+                                            enrolled,
+                                        ),
+                                        acknowledgedAt,
+                                    )
+                            )
                         }
                         if (rows.size > 5)
                             appendLine("${rows.size} SOS events retained; latest five shown")
-                        append("Operator acknowledgement: Command-only")
+                        append(
+                            "Command receipt is not an operator acknowledgement; only Command reports one."
+                        )
                     }
                 }
                 .catch { sosStatus.text = getString(R.string.sos_read_failed) }
@@ -1895,7 +1933,7 @@ class MainActivity : Activity() {
                             .update(
                                 if (queues.sos > 0) "Active" else "None",
                                 if (queues.sos > 0) "${queues.sos} awaiting Command receipt"
-                                else "Operator ACK · Command only",
+                                else "Nothing awaiting Command receipt",
                                 if (queues.sos > 0) R.color.warning else R.color.muted,
                             )
                         val freeSpace = freeSpaceForTests ?: filesDir.usableSpace
@@ -1967,7 +2005,7 @@ class MainActivity : Activity() {
                             appendLine()
                             appendLine("SOS · ${queues.sos} awaiting durable delivery")
                             appendLine(
-                                "Operator acknowledgement: view Command; phone delivery is separate. See SOS event details."
+                                "Operator acknowledgement is separate from Command receipt; see SOS event details."
                             )
                             appendLine()
                             val free = filesDir.usableSpace
@@ -2244,6 +2282,8 @@ class MainActivity : Activity() {
                 row,
                 app.operational.value.health.wifi_connected,
                 app.activityVisible || app.operational.value.tracking,
+                sosAcknowledgements[row.messageId],
+                SosAcknowledgement.enrolled(savedInstallation),
             )
         if (renderedSosEvidence == evidence) {
             if (navigate) presentRecord(sosDetailPage, "SOS details")
@@ -2296,7 +2336,19 @@ class MainActivity : Activity() {
             else if (row.quarantined) "Unresolved" else "Pending",
         )
         ui.fact(facts, "Message ACK", row.deliveredAt?.let(::shortUtcTime) ?: "Unconfirmed")
-        ui.fact(facts, "Operator ACK", "View Command")
+        val acknowledgedAt = sosAcknowledgements[row.messageId]
+        ui.fact(
+            facts,
+            "Operator ACK",
+            SosAcknowledgement.shortValue(
+                SosAcknowledgement.step(
+                    row.deliveredAt != null,
+                    acknowledgedAt,
+                    SosAcknowledgement.enrolled(savedInstallation),
+                ),
+                acknowledgedAt,
+            ),
+        )
         ui.add(
             facts,
             ui.label(
@@ -3637,7 +3689,7 @@ class MainActivity : Activity() {
             return mark to detail
         }
         val sosSaved = sosStep("Saved on phone")
-        val sosDelivered = sosStep("Delivered to Command")
+        val sosDelivered = sosStep("Received by Command")
         val sosOperator = sosStep("Acknowledged by an operator")
         fun markStep(step: Pair<TextView, TextView>, done: Boolean, detail: String) {
             step.first.text = if (done) "✓" else "…"
@@ -3756,7 +3808,18 @@ class MainActivity : Activity() {
                     else -> "Waiting for Command receipt · retries automatically"
                 },
             )
-            markStep(sosOperator, false, "Check Command. Delivery is not a human acknowledgement.")
+            val acknowledgedAt = sosAcknowledgements[latest.messageId]
+            val operatorStep =
+                SosAcknowledgement.step(
+                    latest.deliveredAt != null,
+                    acknowledgedAt,
+                    SosAcknowledgement.enrolled(installation),
+                )
+            markStep(
+                sosOperator,
+                operatorStep == SosAcknowledgement.Step.ACKNOWLEDGED,
+                SosAcknowledgement.stepDetail(operatorStep, acknowledgedAt),
+            )
         }
         sosCardExpiry = Runnable { renderSosCard(); v46Refresh?.invoke() }
         scope.launch {
@@ -3764,6 +3827,12 @@ class MainActivity : Activity() {
                 latestSos = rows
                 renderSosCard()
                 v46Refresh?.invoke()
+            }
+        }
+        scope.launch {
+            app.repository.dao.observeSosAcknowledgements().collect { rows ->
+                sosAcknowledgements = SosAcknowledgement.byEvent(rows)
+                renderSosCard()
             }
         }
         val settings = routes.getValue("Settings")
@@ -4312,6 +4381,67 @@ class MainActivity : Activity() {
         stepsCard.addView(credential, LinearLayout.LayoutParams(-1, -2))
         add(credential, secretLabel)
         ui.addPx(credential, secret, ui.px(R.dimen.field_label_gap))
+        // #89: feedback sits directly under the field. The preview shows public facts only
+        // (never the secret) so the operator can confirm a paste before reviewing.
+        val credentialPreview = ui.collapsingLabel(TextRole.Caption, R.color.muted)
+        val credentialError = ui.collapsingLabel(TextRole.Caption, R.color.danger)
+        credential.addView(credentialPreview, LinearLayout.LayoutParams(-1, -2))
+        credential.addView(credentialError, LinearLayout.LayoutParams(-1, -2))
+        fun showCredentialError(message: String) {
+            val repeated = credentialError.text.toString() == message
+            credentialPreview.text = ""
+            credentialError.text = message
+            secret.requestFocus()
+            // Keep the field and its message on screen; repeated identical taps are re-announced.
+            credential.post {
+                credential.requestRectangleOnScreen(android.graphics.Rect(0, 0, credential.width, credential.height))
+            }
+            @Suppress("DEPRECATION")
+            if (repeated) credentialError.announceForAccessibility(message)
+        }
+        fun credentialProblem(problem: ControlCrypto.CredentialProblem): String =
+            when (problem) {
+                ControlCrypto.CredentialProblem.EMPTY ->
+                    "Paste the private credential from Phone controls first."
+                ControlCrypto.CredentialProblem.NOT_CREDENTIAL ->
+                    "This is not a Command credential. Command credentials start with gnss1:"
+                ControlCrypto.CredentialProblem.UNREADABLE ->
+                    "The credential contains characters Command never issues. Copy it again from Phone controls."
+                ControlCrypto.CredentialProblem.INCOMPLETE ->
+                    "The credential is incomplete. Copy the whole credential again from Phone controls."
+                ControlCrypto.CredentialProblem.MALFORMED ->
+                    "The credential is damaged or has extra text. Copy it again from Phone controls."
+                ControlCrypto.CredentialProblem.OTHER_PHONE ->
+                    "This credential is for a different phone. In Phone controls, enroll the phone whose ID starts with ${savedInstallation?.deviceId?.take(8) ?: "this phone's ID"}."
+            }
+        secret.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                credentialError.text = ""
+                val raw = s?.toString().orEmpty()
+                val check = ControlCrypto.checkCredential(raw, savedInstallation?.deviceId)
+                credentialPreview.text =
+                    if (check is ControlCrypto.CredentialCheck.Valid)
+                        "Ready to review · for this phone · Command ID ${check.credential.authority.take(8)}…${check.credential.authority.takeLast(4)} · secret hidden" +
+                            if (ControlCrypto.normalizeCredential(raw) != raw) " · spaces and line breaks ignored" else ""
+                    else ""
+            }
+        })
+        val paste = ui.button("Paste") {
+            // Reads the clipboard only on this explicit tap; the clipboard is left unchanged.
+            val text = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                .primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+            if (text.isNullOrBlank()) {
+                showCredentialError("The clipboard is empty. Copy the credential in Phone controls first.")
+                return@button
+            }
+            secret.setText(ControlCrypto.normalizeCredential(text))
+            secret.setSelection(secret.length())
+            val check = ControlCrypto.checkCredential(text, savedInstallation?.deviceId)
+            if (check is ControlCrypto.CredentialCheck.Invalid) showCredentialError(credentialProblem(check.problem))
+        }.apply { contentDescription = "Paste credential from clipboard" }
+        credential.addView(paste, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
         val secretHint = footer(access, "Issued by Command; never exported.")
         val accessError = ui.collapsingLabel(TextRole.Caption, R.color.danger)
         add(access, accessError)
@@ -4338,25 +4468,37 @@ class MainActivity : Activity() {
                     }
                     return@button
                 }
+                when (val check = ControlCrypto.checkCredential(secret.text.toString(), state.deviceId)) {
+                    is ControlCrypto.CredentialCheck.Invalid -> {
+                        showCredentialError(credentialProblem(check.problem))
+                        return@button
+                    }
+                    is ControlCrypto.CredentialCheck.Valid -> Unit
+                }
                 try {
                     val key = ControlCrypto.parseCredential(secret.text.toString())
                     require(key.device == state.deviceId)
                     secret.text.clear()
                     accessError.text = ""
+                    credentialError.text = ""
                     enrollmentSecret = key
                     val reviewedGeneration = state.endpointGeneration
+                    // Unauthenticated hint only: a mismatch is worth a warning, a match proves nothing.
+                    val otherCommand = state.authority?.takeIf { it != key.authority }?.let {
+                        "\n\nThe Command at the saved address reported a different Command ID. Check that this credential came from that Command."
+                    } ?: ""
                     AlertDialog.Builder(this)
                         .setTitle("Authorize Command?")
                         .setMessage(
-                            "This phone UUID\n${state.deviceId}\n\nCommand UUID from credential\n${key.authority}\n\nCompare Command identities before authorizing."
+                            "This phone UUID\n${state.deviceId}\n\nCommand UUID from credential\n${key.authority}\n\nCompare Command identities before authorizing.$otherCommand"
                         )
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Authorize") { _, _ ->
                             val approved = enrollmentSecret
                             enrollmentSecret = null
                             if (approved == null) {
-                                accessError.text =
-                                    "Authorization review expired; paste the private credential and compare identities again."
+                                showCredentialError(
+                                    "Authorization review expired; paste the private credential and compare identities again.")
                             } else
                                 app.workScope.launch {
                                     try {
@@ -4368,8 +4510,8 @@ class MainActivity : Activity() {
                                         }
                                     } catch (_: Exception) {
                                         withContext(Dispatchers.Main) {
-                                            accessError.text =
-                                                "Authorization failed; verify identity and secure storage"
+                                            showCredentialError(
+                                                "Authorization failed; verify identity and secure storage")
                                         }
                                     }
                                 }
@@ -4377,8 +4519,7 @@ class MainActivity : Activity() {
                         .setOnDismissListener { enrollmentSecret = null }
                         .showRefined()
                 } catch (_: Exception) {
-                    accessError.text = "Enter a valid gnss1 credential for this phone UUID."
-                    secret.requestFocus()
+                    showCredentialError(credentialProblem(ControlCrypto.CredentialProblem.MALFORMED))
                 }
             }
         ui.style(authorize, primary = true)
@@ -5168,7 +5309,10 @@ class MainActivity : Activity() {
             val accessDisabled = state?.controlDisabled == true
             val enrolling = state != null && !enrolled && !accessDisabled
             // A completed enrollment retires any earlier enrollment-attempt message.
-            if (enrolled && accessWasEnrolled == false) accessError.text = ""
+            if (enrolled && accessWasEnrolled == false) {
+                accessError.text = ""
+                credentialError.text = ""
+            }
             if (state != null) accessWasEnrolled = enrolled
             for (v in listOf(enrollHeader, stepsCard, secretHint, authorize)) v.visibility = if (enrolling) View.VISIBLE else View.GONE
             contactRow.visibility = if (enrolled || accessDisabled) View.VISIBLE else View.GONE
@@ -5872,6 +6016,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        // #91: a success saved while this screen was being recreated is delivered here, once.
+        app.sosSuccessListener = sosSuccessListener
+        deliverSosSuccess()
         v46Refresh?.invoke()
         app.physicalButtonTest.activityResumed()
         if (::physicalButtonPanel.isInitialized && physicalButtonPanel.visibility == View.VISIBLE)
@@ -5899,6 +6046,7 @@ class MainActivity : Activity() {
         enrollmentInput?.text?.clear()
         app.physicalButtonTest.activityPaused()
         resumed = false
+        if (app.sosSuccessListener === sosSuccessListener) app.sosSuccessListener = null
         volumePattern.reset()
         renderPhysicalButtonStatus()
         super.onPause()
@@ -6008,6 +6156,30 @@ class MainActivity : Activity() {
         internal const val EXPORT_DIAGNOSTICS = 40
         /** Test-only fixed free space so visual baselines do not follow the host disk. */
         internal var freeSpaceForTests: Long? = null
+    }
+
+    /**
+     * Shared success path for the on-screen hold and the volume-up shortcut (#91). Runs once,
+     * after the SOS engine durably created a new local SOS; not for coalesced repeats, failed
+     * saves or Command receipt. Returns to this app's Tracking home with the SOS status visible.
+     */
+    private val sosSuccessListener: () -> Unit = { deliverSosSuccess() }
+
+    private fun deliverSosSuccess() {
+        if (resumed && !isFinishing && !isDestroyed && app.takeSosSuccess()) sosSavedLocally()
+    }
+
+    private fun sosSavedLocally() {
+        if (isFinishing || isDestroyed) return
+        SosSuccessFeedback.perform(window.decorView)
+        shownDialogs.forEach { dialog -> runCatching { if (dialog.isShowing) dialog.dismiss() } }
+        shownDialogs.clear()
+        currentFocus?.let { focused ->
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                .hideSoftInputFromWindow(focused.windowToken, 0)
+        }
+        // Same as the Tracking tab: unsaved Settings fields stay in their views.
+        if (route != "Tracking") showTracking?.invoke()
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
