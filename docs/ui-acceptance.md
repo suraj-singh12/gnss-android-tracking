@@ -24,6 +24,8 @@ sheet; no audit findings, clipping or overlap. Times in rejection subtitles use 
 spaces so they wrap as one unit. Not verified: physical device, TalkBack on hardware,
 emulator capture (Command access is `FLAG_SECURE`).
 
+**Night-mode regression (CI run 46964738977, `night-360x800-1.0` command-access pixels).** Root cause: the screen was captured 174 ms into the 250 ms scroll-indicator fade that the Settings navigation started, so the thumb was ~30% opaque; the CI host blended it as (40,52,58), the recording host as (41,54,59). Only that 8 px column differed; text and geometry matched. Fix: `VisualCapture` draws without scroll indicators. Re-record verified: geometry identical in all six profiles; every changed capture differs only in a <=10 px scroll-indicator column (host-dependent physical-button-event excluded); #90's own geometry changes remain confined to command-access(-bottom).
+
 ## Issue #87 — truthful SOS acknowledgement and phone notice (2 December 2026, S87-series)
 
 Parent `5116b847194cab08bf001ca76370a5eda2d8eff2` (`dev`). Wording and layout await

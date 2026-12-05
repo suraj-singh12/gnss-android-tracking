@@ -208,7 +208,7 @@ For every capture it does three things:
    Movement or resizing beyond 2dp fails the test with a per-component diff. Each screen
    entry also stores `_pixels`, the SHA-256 of the exact rendered ARGB pixels; any pixel
    change fails ("rendered pixels changed"). Host- or clock-dependent captures
-   (`VisualBaseline.hostDependent`: Advanced logs, the physical-key event time) keep
+   (`VisualBaseline.hostDependent`: Advanced logs, the physical-key event time) keep Captures are drawn without scroll indicators: their fade is a transient animation, and a mid-fade, partly transparent thumb blended differently on different CI hosts (#90).
    geometry and audit only.
 3. **Capture output**: `app/build/visual-qa/<profile>/*.png`, `index.html` (contact
    sheet with findings) and `report.json`. With `GNSS_SCREENSHOT_DIR` set they go to

@@ -90,7 +90,7 @@
    112,
    49
   ],
-  "_pixels": "a2bfa4c188cd3bf911a5e9359d39751d64bd71b790fbcd23bbb1360f28793379"
+  "_pixels": "34eeee0a1f58b17213a0f3fea4d04a6a21737c90b7f7986b5cfddf2872302fb0"
  },
  "tracking-active": {
   "Surface#1": [
@@ -183,7 +183,7 @@
    112,
    49
   ],
-  "_pixels": "1e2f75ed2e7ac286e6fe687f99bcf3b3dee7335329c9094b38741e1e675c62f9"
+  "_pixels": "d386e37192f66899a661d6f1eee9b8438478ae6f6710199cfbbfb77a74d1292a"
  },
  "tracking-offline": {
   "Surface#1": [
@@ -276,7 +276,7 @@
    112,
    49
   ],
-  "_pixels": "b28a6790efabce76574d2693bbb4fae7a6179ee8f1256a9d94a96856d1116733"
+  "_pixels": "f9cbf5385b81b71b7f8069f4dcf9226a1b5f112ac70f79d8dcf5289531c04244"
  },
  "tracking-error": {
   "Surface#1": [
@@ -369,7 +369,7 @@
    112,
    49
   ],
-  "_pixels": "fa00a5a4a008fddf0c1016d5ac19fa7c897314fd96cf6d90b8a2ce5e37f89b73"
+  "_pixels": "ae06272bd037b266b8fb1296bd27b56af454feec405d77050c9f7ac488e7eaa3"
  },
  "tracking-sos-pending": {
   "Surface#1": [
@@ -456,7 +456,7 @@
    112,
    49
   ],
-  "_pixels": "9ed50d81bf3a53ae16554bbb5a3433e8e972d2fde12202c61ae7cac1e7e58ff7"
+  "_pixels": "0bf6ce7ae9a18d94e55706f82da8022b0818f70e3e11fcdd45c1328258499f79"
  },
  "tracking-urgent-alert": {
   "Surface#1": [
@@ -555,7 +555,7 @@
    112,
    49
   ],
-  "_pixels": "aee83a43d46563a97a6f76b5145abb7346f854651c0f5ef584bcef5341e0565f"
+  "_pixels": "0bf6ce7ae9a18d94e55706f82da8022b0818f70e3e11fcdd45c1328258499f79"
  },
  "tracking-urgent-alert-bottom": {
   "Surface#1": [
@@ -654,7 +654,7 @@
    112,
    49
   ],
-  "_pixels": "5b225679742533b8f0713e211b93713a8b5b8f1391de708b8df1c7785d61dcd7"
+  "_pixels": "a90a8da19fac31f311edcde181f114861d4d573bf3a8df03ebe2b1864e765db7"
  },
  "settings": {
   "Surface#1": [
@@ -945,7 +945,7 @@
    112,
    49
   ],
-  "_pixels": "26d50f190b82a0121185b95bad7f5965604fada9824f06b7a9e7343236b2ac6e"
+  "_pixels": "b05a96b893973411109cf8ec1ac1a641ee76148f0621639f4a738a277f579fef"
  },
  "command-access-bottom": {
   "Button:Back to Settings#1": [
@@ -1044,7 +1044,7 @@
    112,
    49
   ],
-  "_pixels": "5175659cc217fdfb42cea50dc56f7816aaa94fdf2079d34cd2d4424bf01a80ff"
+  "_pixels": "7ea3eb8241e48c93a5c63d68860c7defd6f7f959c40ab927e0760ceaf9a33267"
  },
  "field-readiness": {
   "Button:Back to Settings#1": [
@@ -1206,7 +1206,7 @@
    112,
    49
   ],
-  "_pixels": "385b50ae4d4afc9ad44750af9a46a4dd8d9f0e67bb7f60e47ce80fe292b22665"
+  "_pixels": "a9afea3b06e79a33b81607292c6b69f99299f951f54c5f51968b8bc51153ba61"
  },
  "tracking-policy-bottom": {
   "Button:Back to Settings#1": [
@@ -1305,7 +1305,7 @@
    112,
    49
   ],
-  "_pixels": "1ee836d45e7b5d46942d627b0a44b0b4793e09aa3832c2901ec0fd767f954332"
+  "_pixels": "58efa5a21a6566db58026ea8d301823405864dd18a3bcbbe74eedff134854e15"
  },
  "emergency": {
   "Button:Back to Settings#1": [
@@ -1530,7 +1530,7 @@
    112,
    49
   ],
-  "_pixels": "7c51717ab12bf0a4ba99e99cf961981436e568960975e90f3e441845161ceaa1"
+  "_pixels": "3a064aa7254174bf633ef4dadbce77685f129ee2bf8eda81e4175c92b5b6fb8b"
  },
  "diagnostics-bottom": {
   "Surface#1": [
@@ -1659,7 +1659,7 @@
    112,
    49
   ],
-  "_pixels": "93a22323c78326210eb1674ae16048be5e31c47464ea9358d7a8e394fa90c71b"
+  "_pixels": "0249df1446a622e3e0358a14d14d61da0f4b329946ff9385a350b0fb6a767418"
  },
  "command-instructions": {
   "Surface#1": [
@@ -1794,7 +1794,7 @@
    112,
    49
   ],
-  "_pixels": "b25c6f507e7ffea5454564bcbee76abb1f716c6e61f43aa8ab4b2edd27e25dea"
+  "_pixels": "1cdc0de8c7493ec48a4594e5953243e4a7ecf70cf19e68d75ae13c43b7b1300b"
  },
  "command-instructions-bottom": {
   "Surface#1": [
@@ -1929,7 +1929,7 @@
    112,
    49
   ],
-  "_pixels": "598ba6133502a457c5714eaa333adc453d75bae59123318866a8bc7a649122ed"
+  "_pixels": "75a329915e90d77cc80c8b5dec17a4055ed6acbfea6c4415f40288dc266cb22e"
  },
  "instruction-details": {
   "Surface#1": [
@@ -2061,7 +2061,7 @@
    112,
    49
   ],
-  "_pixels": "82c57049327da5dfe8ae688bc5cd036efdc855586b9b22b16915e8b458562090"
+  "_pixels": "73d87ac8dc6c8dd02beaad5b96ef5ede3e0c50523ce12696ef25cb58de394b31"
  },
  "history-search-filters-bottom": {
   "Button:Back to Diagnostics#1": [
@@ -2154,7 +2154,7 @@
    112,
    49
   ],
-  "_pixels": "b212d1ccda3413e0bb1725b99e8e85fe9cdc715aac8963c359da7eb6f2d432a5"
+  "_pixels": "8ec6e6fdc436919b012904d46ec2743f51bcc8c58923253bc96ac9111ee00bad"
  },
  "instruction-filters": {
   "Button:Back to History search & filters#1": [
@@ -2451,7 +2451,7 @@
    112,
    49
   ],
-  "_pixels": "fe411cee07cfb591a7c561e47005231af83c81181920338fbad96a3ab12a91b1"
+  "_pixels": "3a064aa7254174bf633ef4dadbce77685f129ee2bf8eda81e4175c92b5b6fb8b"
  },
  "saved-data-sync-bottom": {
   "Surface#1": [
@@ -2580,7 +2580,7 @@
    112,
    49
   ],
-  "_pixels": "93a22323c78326210eb1674ae16048be5e31c47464ea9358d7a8e394fa90c71b"
+  "_pixels": "0249df1446a622e3e0358a14d14d61da0f4b329946ff9385a350b0fb6a767418"
  },
  "sos-event-history": {
   "Surface#1": [
