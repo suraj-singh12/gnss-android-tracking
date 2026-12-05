@@ -18,6 +18,9 @@
 const R = 6378137;
 const WORLD = 2 * Math.PI * R;
 
+const ENHANCED_DISABLED_NOTICE =
+  "This recording used an enhanced offline map; its map background is shown only when Command is launched with -enhanced-map. Positions, tracks and operational evidence are unaffected.";
+
 const state = {
   // gen invalidates every in-flight asynchronous continuation: any seek,
   // frame change or playback exit increments it, and stale continuations
@@ -137,6 +140,16 @@ async function update(args) {
   if (!enhanced || !viewport || !Number.isFinite(viewport.scale) || viewport.scale <= 0) {
     detach(true);
     PlaybackEnhanced.status = enhanced && !viewport ? "Recorded enhanced camera evidence incomplete; background unavailable." : "";
+    return;
+  }
+  // Default launch (#111): the recorded enhanced evidence is preserved and
+  // untouched, but its cartography is only reconstructed when the operator
+  // launched Command with -enhanced-map. Nothing is substituted meanwhile.
+  if (globalThis.EnhancedMapReady) await globalThis.EnhancedMapReady;
+  if (gen !== state.gen) return;
+  if (!globalThis.EnhancedMap?.capabilityEnabled) {
+    detach(true);
+    PlaybackEnhanced.status = ENHANCED_DISABLED_NOTICE;
     return;
   }
   if (enhanced.renderer && enhanced.renderer !== "maplibre-gl") {
