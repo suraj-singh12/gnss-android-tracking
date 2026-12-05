@@ -456,7 +456,7 @@
    152,
    49
   ],
-  "_pixels": "b13eb46d615e2c8b79a24fc5b44d78bc5f3c4067062bf441a1ff69db22721eaa"
+  "_pixels": "fe59ccac0e64b8a19a885c35c548faef4736cd5c5665c5f6bd8340b1ed0d929e"
  },
  "tracking-urgent-alert": {
   "Surface#1": [
@@ -555,7 +555,7 @@
    152,
    49
   ],
-  "_pixels": "c1bd099466f5495a22bae2462ed4009201b71ea0d8166d9f59c4a34fd910c95d"
+  "_pixels": "fe59ccac0e64b8a19a885c35c548faef4736cd5c5665c5f6bd8340b1ed0d929e"
  },
  "tracking-urgent-alert-bottom": {
   "Surface#1": [
@@ -654,7 +654,7 @@
    152,
    49
   ],
-  "_pixels": "c8fc6df98f68c6b4f49e40c18eb61abfab27c0a140bdf842bb5311ca3392114f"
+  "_pixels": "b6d8597ade97e618692fa8669f7f19828464735964c75c6debe56891de69530c"
  },
  "settings": {
   "Surface#1": [
@@ -909,11 +909,11 @@
    446,
    60
   ],
-  "Button:Evidence & rejection reasons#1": [
-   17,
-   866,
-   446,
-   60
+  "Icon#1": [
+   427,
+   885,
+   22,
+   22
   ],
   "Surface#5": [
    12,
@@ -945,7 +945,7 @@
    152,
    49
   ],
-  "_pixels": "c6639bf3d3f9a84a20b01c8816408b0f5d0fe57aad9d8b160b6d01f0fabf9c60"
+  "_pixels": "a37340ea2bee534a08a9a6cc9fbd7b7f56351d749c8ec68cf642b5beab410437"
  },
  "command-access-bottom": {
   "Button:Back to Settings#1": [
@@ -1008,11 +1008,11 @@
    446,
    60
   ],
-  "Button:Evidence & rejection reasons#1": [
-   17,
-   688,
-   446,
-   60
+  "Icon#1": [
+   427,
+   707,
+   22,
+   22
   ],
   "Surface#5": [
    12,
@@ -1044,7 +1044,7 @@
    152,
    49
   ],
-  "_pixels": "3484d85cb47fce200ac2fb7113ea053c7289a18fe716783c67ae26ea4b4f1b37"
+  "_pixels": "7bbe29525d8e883331c5241a4cdde2b893581a0ba470ef18fbc467ea22a02c10"
  },
  "field-readiness": {
   "Button:Back to Settings#1": [
@@ -1560,7 +1560,7 @@
    152,
    49
   ],
-  "_pixels": "70aff934d4e2adc4a05c1f80198daaf7b399c01039d40d0dcefba8cb6c8c2cd5"
+  "_pixels": "6a48fb388417e35b3f799f9fb0267f87f67d10d48061c899c58e2616bdcf1525"
  },
  "command-instructions": {
   "Surface#1": [
@@ -2253,7 +2253,7 @@
    152,
    49
   ],
-  "_pixels": "70aff934d4e2adc4a05c1f80198daaf7b399c01039d40d0dcefba8cb6c8c2cd5"
+  "_pixels": "6a48fb388417e35b3f799f9fb0267f87f67d10d48061c899c58e2616bdcf1525"
  },
  "sos-event-history": {
   "Surface#1": [

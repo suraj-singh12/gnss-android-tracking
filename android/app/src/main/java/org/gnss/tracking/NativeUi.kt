@@ -408,6 +408,16 @@ internal class NativeUi(private val context: Context) {
             add(parent, this, if (grouped) 0 else 1)
         }
 
+    /**
+     * Turns a [menu] row into an in-place disclosure: the trailing chevron points down while
+     * open and right while closed, and TalkBack reads Expanded/Collapsed.
+     */
+    fun expand(row: LinearLayout, open: Boolean) {
+        (row.getChildAt(row.childCount - 1) as? ImageView)?.setImageDrawable(
+            icon(if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right, 20))
+        if (android.os.Build.VERSION.SDK_INT >= 30) row.stateDescription = if (open) "Expanded" else "Collapsed"
+    }
+
     /** Draws a field outline inset vertically so a 48dp target looks like a 44dp field. */
     fun fieldOutline(d: Drawable): Drawable =
         android.graphics.drawable.InsetDrawable(d, 0, px(R.dimen.field_outline_inset), 0, px(R.dimen.field_outline_inset))

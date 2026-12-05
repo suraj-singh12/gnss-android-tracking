@@ -90,7 +90,7 @@
    112,
    49
   ],
-  "_pixels": "c916f40055e306300df3dde1d5fc8514077881069198185b4bca69d4a43c7ca7"
+  "_pixels": "56e852f5ba80e7367e8c0b49c66c0219eacd28c925e8d3e313fb1a305ac35246"
  },
  "tracking-active": {
   "Surface#1": [
@@ -183,7 +183,7 @@
    112,
    49
   ],
-  "_pixels": "c4aca5a054419a977fd878ec0867e63c2f6f011cfb5bbe2f33763357fbb02b70"
+  "_pixels": "fcf94b68a2c43a4845fff16720e4ba9a81696c03c812b86ff1081c97ee1f3ae4"
  },
  "tracking-offline": {
   "Surface#1": [
@@ -276,7 +276,7 @@
    112,
    49
   ],
-  "_pixels": "0b4fbde7a9f0050ce0170718f0e4354a070d75f1a0958acad597a03be9846494"
+  "_pixels": "df10bfed72f04e96b8c6858624a316e15fa883f394e65abbec7f683e2263daf6"
  },
  "tracking-error": {
   "Surface#1": [
@@ -369,7 +369,7 @@
    112,
    49
   ],
-  "_pixels": "0328865c272b42c456db75c5326e807772c9ba9e86b3401face198e229939d7e"
+  "_pixels": "5c5eb4c3f34fefec5dcc8080f78643d24f2538cd65cdacd1d67898ab436f5923"
  },
  "tracking-sos-pending": {
   "Surface#1": [
@@ -456,7 +456,7 @@
    112,
    49
   ],
-  "_pixels": "dba87d8da9c5c670a98b26674f82fe06709b8e5532873feb2e386f350285a991"
+  "_pixels": "f3f8a2610a42ed3f66b80e667364a1e747862f187e67cd22493544a74a050401"
  },
  "tracking-urgent-alert": {
   "Surface#1": [
@@ -555,7 +555,7 @@
    112,
    49
   ],
-  "_pixels": "93a7afe1cbba8dac12c6217290888e9ce641c69d1f4583f91edad4c13cf70276"
+  "_pixels": "f3f8a2610a42ed3f66b80e667364a1e747862f187e67cd22493544a74a050401"
  },
  "tracking-urgent-alert-bottom": {
   "Surface#1": [
@@ -654,7 +654,7 @@
    112,
    49
   ],
-  "_pixels": "e8bf77883e5812f719fe211179085593e786cece0c4d92ca1decfab2b74a0b87"
+  "_pixels": "8e9041d89ce387e9466556ae08b65661e17a9a79714f2973bb4c6507aafe176a"
  },
  "settings": {
   "Surface#1": [
@@ -777,7 +777,7 @@
    112,
    49
   ],
-  "_pixels": "6ff4b90800e333b7096b016152c990e63dd2f603ca717ab500ac1ceb724061ec"
+  "_pixels": "d11084a690f90d0a179a8b5a2950f11bfcff4e2ede4686505f096e1f401483db"
  },
  "settings-bottom": {
   "Surface#1": [
@@ -900,7 +900,7 @@
    112,
    49
   ],
-  "_pixels": "e1e48c998b90ce806b7484c7d4a6180324d2ddd670945d929f6c22b7752994a6"
+  "_pixels": "82f5c055cc2cd843044c2715d198bb2c04184bc3db8527e1cfd9dac18e5b9c90"
  },
  "party-command": {
   "Button:Back to Settings#1": [
@@ -969,7 +969,7 @@
    112,
    49
   ],
-  "_pixels": "577d822f1c10682e3f4ab2003b4df437b85c8e5c0c47ce6bed315b4b65395d3e"
+  "_pixels": "435afb35b3e0a9947b1fe6c7b8292afcaacd714851c0f20354c28d71c1c97051"
  },
  "party-command-bottom": {
   "Button:Back to Settings#1": [
@@ -1038,7 +1038,7 @@
    112,
    49
   ],
-  "_pixels": "0681fa22ffaff4b271b248a50ca40c0afb53e9aaf8899ff76c8d1808fd9cdcd1"
+  "_pixels": "19c0071bfd56dc7e617ff88f9351cfe936b03aff977bdda4119ae0fee82adcd8"
  },
  "command-access": {
   "Button:Back to Settings#1": [
@@ -1101,11 +1101,11 @@
    326,
    60
   ],
-  "Button:Evidence & rejection reasons#1": [
-   17,
-   964,
-   326,
-   60
+  "Icon#1": [
+   307,
+   983,
+   22,
+   22
   ],
   "Surface#5": [
    12,
@@ -1137,7 +1137,7 @@
    112,
    49
   ],
-  "_pixels": "16bd5b9586482985d8202dc89e52b74bf1d69ff7f8e5f1319aa7d0f375f0c54c"
+  "_pixels": "a82c1e39cf977049b5088d4aa3bb8a116fcf652c6ed0c4ade1fd537494325586"
  },
  "command-access-bottom": {
   "Button:Back to Settings#1": [
@@ -1200,11 +1200,11 @@
    326,
    60
   ],
-  "Button:Evidence & rejection reasons#1": [
-   17,
-   349,
-   326,
-   60
+  "Icon#1": [
+   307,
+   368,
+   22,
+   22
   ],
   "Surface#5": [
    12,
@@ -1236,7 +1236,7 @@
    112,
    49
   ],
-  "_pixels": "d7c87ebdaaa5aca6139886d64ea6c2f0ad9a189d02f019a77cf6744a11d789a2"
+  "_pixels": "bf08682cd6a09b5a0808ad1300ef53649f269ac82f2cb45e6d9c0647a5ec82b8"
  },
  "field-readiness": {
   "Button:Back to Settings#1": [
@@ -1299,7 +1299,7 @@
    112,
    49
   ],
-  "_pixels": "d8c44bd96b59ff9b3d6197dc0f841c2afb073ac2d4bc453e6a46356720e0d15b"
+  "_pixels": "0bb63fc4bd7647e0cf06eac54d8adeead47d6a42f4e5d195abfc580c6d391cd7"
  },
  "field-readiness-bottom": {
   "Button:Back to Settings#1": [
@@ -1362,7 +1362,7 @@
    112,
    49
   ],
-  "_pixels": "7e930bcf57e6db32fabbf8e3d93949fbb9f9088f9fc85e97f9fdfe851a3088f8"
+  "_pixels": "13164aeaa0654fb6c866329527d9b4d2b0beea5d1bc82e26f82ea28b9d9e3273"
  },
  "tracking-policy": {
   "Button:Back to Settings#1": [
@@ -1461,7 +1461,7 @@
    112,
    49
   ],
-  "_pixels": "4f2781d8a84f683615ae10c59fd8f1773e31369c3b4be377877956b830d33170"
+  "_pixels": "1ba8aafcd8ea699cf9a520c3b4eea281e6c16f2659e1ee826780442dffb890f9"
  },
  "tracking-policy-bottom": {
   "Button:Back to Settings#1": [
@@ -1560,7 +1560,7 @@
    112,
    49
   ],
-  "_pixels": "c3c0e7686b070442952822db8570edf88fa649d2d7f7a642371ceb97f35573f1"
+  "_pixels": "fd70abe53bfc20fd133caf41e54e1e30a462742c8b4df7d0b01384eae3a32010"
  },
  "emergency": {
   "Button:Back to Settings#1": [
@@ -1785,7 +1785,7 @@
    112,
    49
   ],
-  "_pixels": "e327a5129b3f23e9b7b2546820e388ce95ada0ab90eaf6de8609bf040c754582"
+  "_pixels": "fe762a22e55b4b3eabef6ca636526e7413968ceccf8114014427baa9b6524ad3"
  },
  "diagnostics-bottom": {
   "Surface#1": [
@@ -1914,7 +1914,7 @@
    112,
    49
   ],
-  "_pixels": "e4cc1cfa96385a6029c982184aee636bfee2573b3863e9d04346ced7863e3e66"
+  "_pixels": "6a47b8ed1d78f5ac16784a88aba73e519f840b94937622cc042d9a73dc48aeb8"
  },
  "command-instructions": {
   "Surface#1": [
@@ -2049,7 +2049,7 @@
    112,
    49
   ],
-  "_pixels": "338d581d4db8d7de75e0838cf9b4e54c2cd1d8b1d1eb3f5e98293bc6a70bb03e"
+  "_pixels": "8cc84ac535068ab5983c135d241c768090fe73062b617bc919316d125be39950"
  },
  "command-instructions-bottom": {
   "Surface#1": [
@@ -2184,7 +2184,7 @@
    112,
    49
   ],
-  "_pixels": "13acae50b408980476e682961eee358970150578fb27e6f0a0e4c453c43e9a4d"
+  "_pixels": "623e2b990e1fdb612401daa5afdd7f0045a1248134b969d9cd8c39e0e0d9751f"
  },
  "instruction-details": {
   "Surface#1": [
@@ -2223,7 +2223,7 @@
    67,
    48
   ],
-  "_pixels": "730818224dbbf8d780eee69482a6941758da2d8a86bff237492246ef91ad7456"
+  "_pixels": "6802d6816aab1f26930ba4b3ef8ff8319abe5593390b8858c8e2ea01129a2e09"
  },
  "history-search-filters": {
   "Button:Back to Diagnostics#1": [
@@ -2316,7 +2316,7 @@
    112,
    49
   ],
-  "_pixels": "ce599da052fe4cf6689c346dca74ff078292ed2e3393f0eaa4173f2463cb2630"
+  "_pixels": "59f9039bad84ac473494257a32dbe9b8ab4d0e9440b440da4972d94d21718ce0"
  },
  "history-search-filters-bottom": {
   "Button:Back to Diagnostics#1": [
@@ -2409,7 +2409,7 @@
    112,
    49
   ],
-  "_pixels": "5102c1327df99eaa741891daecf006e91128379248b3c85421e943d11cf3b3b1"
+  "_pixels": "5e590d6a2e18a66493715552ec4483f7427519a6884ad9b08128bd227c2d08d0"
  },
  "instruction-filters": {
   "Button:Back to History search & filters#1": [
@@ -2577,7 +2577,7 @@
    112,
    49
   ],
-  "_pixels": "53645afbab0dd4bb8f86db793dcfabe7ca688d3276ff490f3674ba149c818a7a"
+  "_pixels": "7ed3268ae8bb71507a25a8cc9e6fcba3cfeb636b41d2855c7127c0c8cdeb144c"
  },
  "phone-alerts-bottom": {
   "Surface#1": [
@@ -2688,7 +2688,7 @@
    112,
    49
   ],
-  "_pixels": "5328d0fde531e89b12852b93c926a646883fe32393718abf70a15128769c2e95"
+  "_pixels": "2b0327c079bfb542dc7adf4f3af028098031bb0e0f001e4dcabe4b893fb95ca2"
  },
  "saved-data-sync": {
   "Surface#1": [
@@ -2817,7 +2817,7 @@
    112,
    49
   ],
-  "_pixels": "857b699987144ef710ae99b96fbd84a377b07fc807cdaf3280d32b9d71cee750"
+  "_pixels": "fe762a22e55b4b3eabef6ca636526e7413968ceccf8114014427baa9b6524ad3"
  },
  "saved-data-sync-bottom": {
   "Surface#1": [
@@ -2946,7 +2946,7 @@
    112,
    49
   ],
-  "_pixels": "e4cc1cfa96385a6029c982184aee636bfee2573b3863e9d04346ced7863e3e66"
+  "_pixels": "6a47b8ed1d78f5ac16784a88aba73e519f840b94937622cc042d9a73dc48aeb8"
  },
  "sos-event-history": {
   "Surface#1": [
@@ -3177,7 +3177,7 @@
    112,
    49
   ],
-  "_pixels": "c591f7004ea01b3c3c4a37e17c508d80abfdeaa6cec6008545e5e73f2bddab24"
+  "_pixels": "76f8992398f17df5f2a7a27d26f93eac19add443b3c9efbed7055599916fb97b"
  },
  "diagnostic-tools-bottom": {
   "Surface#1": [
@@ -3276,7 +3276,7 @@
    112,
    49
   ],
-  "_pixels": "efab3330c0babb36579eb69ce0144ad06e8586f915279ebd055e942a673eeed6"
+  "_pixels": "c0468cc608c1b3b4233c6defa2bdd15352ccd0e20e527e6593010baa003da528"
  },
  "advanced-logs": {
   "Button:Back to Diagnostic tools#1": [
@@ -3667,7 +3667,7 @@
    112,
    49
   ],
-  "_pixels": "4d2d7649bff0926e391c5749196442426f4735f1114593879402e936bc731e26"
+  "_pixels": "624c1c9f794d2b76adeec53262b070b2b497e18c341b23e73d1c524078a03bca"
  },
  "physical-button-event": {
   "Surface#1": [
@@ -3846,6 +3846,6 @@
    112,
    49
   ],
-  "_pixels": "f5347868a83c7e2dc957f16374e7bbc5af9dccb7e7fa4d8cffc1301d4c911015"
+  "_pixels": "9393df847241327df68fcea55d69ee1c024dcf96de099168049fd7e17d5f1a93"
  }
 }

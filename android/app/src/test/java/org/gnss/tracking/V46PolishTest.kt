@@ -60,13 +60,14 @@ class V46PolishTest {
             assertTrue(nativeViews(host).filterIsInstance<TextView>().any { it.text.toString() == "Unavailable" })
             openNativeScreen(a, "Manage Command access")
             settle()
-            val disclosure = nativeViews(root).filterIsInstance<Button>().single { it.isShown && it.text == "Evidence & rejection reasons" }
+            // #90: the disclosure is a list row; its evidence rows are peers in the same list.
+            val disclosure = nativeViews(root).single { it.isShown && it.isClickable && it.contentDescription?.startsWith("Evidence & rejection reasons. ") == true }
             val page = disclosure.parent as LinearLayout
             val evidence = page.getChildAt(page.indexOfChild(disclosure) + 1)
             assertEquals("Detailed trust evidence has one contextual home", View.GONE, evidence.visibility)
             disclosure.performClick()
             assertEquals(View.VISIBLE, evidence.visibility)
-            assertTrue("Retained authoritative trust evidence is still available", nativeViews(evidence).filterIsInstance<TextView>().any { it.isShown && it.text.toString().contains("Unenrolled") })
+            assertTrue("Retained authoritative trust evidence is still available", nativeViews(evidence).filterIsInstance<TextView>().any { it.isShown && it.text.toString() == "Last authenticated instruction or result" })
             disclosure.performClick()
             assertEquals(View.GONE, evidence.visibility)
         } finally { controller.pause().stop().destroy(); app.finishForTests() }

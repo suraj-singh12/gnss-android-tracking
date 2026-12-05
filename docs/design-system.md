@@ -63,7 +63,12 @@ issues; burgundy for Emergency; neutral for Appearance) (Issue #73):
   → Authorize, then a Trust group (Last verified response, About trust disclosure). When
   enrolled the trust rows and **Recheck** join the status group, and an **Identity** group
   shows each ID once (monospaced, full width, Copy) plus the saved address. One
-  **Evidence & rejection reasons** disclosure. **Change access** rows (Re-enroll, Disable,
+  **Evidence & rejection reasons** disclosure (#90): a list row whose subtitle summarises
+  security rejections; expanded, its peer rows are *Last authenticated instruction or
+  result* and one row per canonical rejection reason (plain title, code, count, latest
+  `d MMM · HH:mm UTC`) that opens the existing Activity record sheet, or *Security
+  rejections · None*; the trust note is a footer. Facts with their own rows on the page
+  (IDs, address, contact state, last verified response) are not repeated there. **Change access** rows (Re-enroll, Disable,
   each confirmed) appear only when an enrollment exists or access is disabled.
 - *Tracking policy*: segmented reporting interval 5 / 10 / 30 / 60 s / Custom (5–86 400 s
   in multiples of 5, inline error under the Seconds field) with its own Save bar; Storage

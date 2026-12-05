@@ -136,6 +136,7 @@ class MainActivity : Activity() {
     private var enrollmentSecret: ControlCredential? = null
     private var enrollmentInput: EditText? = null
     private var refreshCommandAccess: (() -> Unit)? = null
+    private var renderAccessEvidence: ((List<CommandRecord>) -> Unit)? = null
     private var contactExpiry: kotlinx.coroutines.Job? = null
     private lateinit var reportingPolicy: TextView
     private lateinit var reportingDetails: TextView
@@ -1483,6 +1484,7 @@ class MainActivity : Activity() {
                     app.commandControl.contact,
                 )
             refreshCommandAccess?.invoke()
+            renderAccessEvidence?.invoke(commandHistory)
             commandTrust.text = "Command access · $trustState"
             diagnosticTrust.text = commandTrustEvidence.text
             healthRows
@@ -2237,7 +2239,8 @@ class MainActivity : Activity() {
 
     /** v3: Activity records open in a sheet over Diagnostics; the route remains for deep links. */
     private fun presentRecord(page: LinearLayout, name: String) {
-        if (!v46Layout || route != "Diagnostics") {
+        // #90: a rejection opened from Command access uses the same sheet as Activity.
+        if (!v46Layout || route !in setOf("Diagnostics", "Command access")) {
             navigateTo?.invoke(name)
             return
         }
@@ -5146,29 +5149,71 @@ class MainActivity : Activity() {
         // Command access shows identity and contact as rows of its own; from the retired
         // identity page only the single authoritative evidence disclosure is kept.
         val evidenceList = ui.list(accessTrust, 20)
-        run {
-            val children = (0 until identityPage.childCount).map { identityPage.getChildAt(it) }
-            identityPage.removeAllViews()
-            val disclosure = children.filterIsInstance<Button>().single { it.text == "More evidence & rejection reasons" }
-            val evidence = children[children.indexOf(disclosure) + 1] as LinearLayout
-            disclosure.text = "Evidence & rejection reasons"
-            ui.quiet(disclosure)
-            ui.text(disclosure, TextRole.RowTitle)
-            disclosure.gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
-            disclosure.minHeight = ui.px(R.dimen.list_row_min_height)
-            disclosure.setPadding(ui.px(R.dimen.list_row_padding_h), 0, ui.px(R.dimen.list_row_padding_h), 0)
-            disclosure.background = ui.rowRipple()
-            fun chevron() = disclosure.setCompoundDrawablesRelative(null, null,
-                ui.icon(if (evidence.visibility == View.VISIBLE) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right, 20), null)
-            disclosure.setOnClickListener {
-                evidence.visibility = if (evidence.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                chevron()
+        // #90: one Evidence & rejection reasons disclosure whose rows are peers of the same
+        // list. Identity, address, contact state and last verified response already have
+        // their own rows above; this group shows only the facts that live nowhere else.
+        identityPage.removeAllViews()
+        var evidenceOpen = false
+        val evidenceRows = mutableListOf<View>()
+        // Footer under the group, like Change access: a note never sits below a divider.
+        val evidenceNote = footer(
+            accessTrust,
+            "Empty authenticated polls update response evidence, not the instruction journal. Wi-Fi and message ACK do not establish remote-control trust.",
+        )
+        val evidenceTitle = "Evidence & rejection reasons"
+        lateinit var evidenceEntry: LinearLayout
+        fun evidenceEntryState() {
+            ui.expand(evidenceEntry, evidenceOpen)
+            (evidenceRows + evidenceNote).forEach { it.visibility = if (evidenceOpen) View.VISIBLE else View.GONE }
+        }
+        evidenceEntry = ui.menu(evidenceList, evidenceTitle, "Loading…") {
+            evidenceOpen = !evidenceOpen
+            evidenceEntryState()
+        }
+        evidenceEntryState()
+        var renderedEvidence: Any? = null
+        renderAccessEvidence = { history ->
+            val state = savedInstallation
+            val groups = securityRejections(state, history)
+            val lastAuthenticated = lastAuthenticatedEvidence(state, history)
+            val signature = listOf(state?.controlEnrollment, groups, lastAuthenticated)
+            if (signature != renderedEvidence) {
+                renderedEvidence = signature
+                evidenceRows.forEach(evidenceList::removeView)
+                evidenceRows.clear()
+                // A time wraps as one unit rather than splitting "2 Dec · 19:17 UTC".
+                fun unbroken(time: String) = time.replace(' ', '\u00A0')
+                val total = groups.sumOf { it.records.size }
+                val summary =
+                    if (total == 0) "No security rejections"
+                    else "$total security ${if (total == 1) "rejection" else "rejections"} · latest ${unbroken(shortCommandTime(groups.first().latest.received))}"
+                ((evidenceEntry.getChildAt(0) as LinearLayout).getChildAt(1) as TextView).text = summary
+                evidenceEntry.contentDescription = "$evidenceTitle. $summary"
+                fun added() = evidenceList.getChildAt(evidenceList.childCount - 1).also { evidenceRows += it }
+                valueRow(
+                    evidenceList,
+                    "Last authenticated instruction or result",
+                    ui.label(lastAuthenticated?.let(::shortCommandTime) ?: "None", TextRole.Value, R.color.muted)
+                        .apply { setTextIsSelectable(true) },
+                )
+                added()
+                if (groups.isEmpty()) {
+                    valueRow(evidenceList, "Security rejections", ui.label("None", TextRole.Value, R.color.muted))
+                    added()
+                }
+                // One row per canonical reason, newest first; the record opens the existing
+                // Activity detail sheet (reason, explanation, Copy security event ID, Export).
+                for (group in groups) {
+                    val count = group.records.size
+                    ui.menu(
+                        evidenceList,
+                        commandReasonTitle(group.reason),
+                        "${group.reason} · $count ${if (count == 1) "rejection" else "rejections"} · latest ${unbroken(shortCommandTime(group.latest.received))}",
+                    ) { showInstruction(group.latest) }
+                    added()
+                }
             }
-            chevron()
-            evidence.setPadding(ui.px(R.dimen.list_row_padding_h), 0, ui.px(R.dimen.list_row_padding_h), ui.px(R.dimen.space_md))
-            nativeViewsForV46(evidence).filterIsInstance<TextView>().forEach { ui.text(it, TextRole.Meta); it.setTextIsSelectable(true) }
-            evidenceList.addView(disclosure, LinearLayout.LayoutParams(-1, -2))
-            evidenceList.addView(evidence, LinearLayout.LayoutParams(-1, -2))
+            evidenceEntryState()
         }
         // Re-enroll and Disable are rows of one Change access group, shown only when they apply.
         detach(managementError)

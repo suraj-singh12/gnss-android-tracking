@@ -90,7 +90,7 @@
    112,
    49
   ],
-  "_pixels": "cd580bd1e0c1efd42fdd80b69ac931760992f09c3d11e00482f6285a32dc0602"
+  "_pixels": "0b2253acb9590df1fcc477975046797d75880579fd5dd5a7cd049e66e21e9017"
  },
  "tracking-active": {
   "Surface#1": [
@@ -183,7 +183,7 @@
    112,
    49
   ],
-  "_pixels": "32092f31ed0e3ae00423b87ecaed3c6efab14c8e7c9bd66b941d3dca6c2bd25c"
+  "_pixels": "01974a41b0d4783f0159d5ce9d790de28d95eca3f916fef560e086db7ec00b43"
  },
  "tracking-offline": {
   "Surface#1": [
@@ -276,7 +276,7 @@
    112,
    49
   ],
-  "_pixels": "aed26a5bb7313476f69c2feeff74901007090430e0f8f9ee362b02f7341a2bf9"
+  "_pixels": "d037f96a003597eab9fb3bb73a13214c1349d9d6530a4c8b10744401dd51c2f1"
  },
  "tracking-error": {
   "Surface#1": [
@@ -369,7 +369,7 @@
    112,
    49
   ],
-  "_pixels": "d53938e39d3ac58d657b99bd6aa63027c2060378f8ab766107675960b24c4df8"
+  "_pixels": "aaf9e763ec0222d2f2022698474a55f29685a82bb1f0c42a8161e1d9cbbcef76"
  },
  "tracking-sos-pending": {
   "Surface#1": [
@@ -456,7 +456,7 @@
    112,
    49
   ],
-  "_pixels": "cccfb0092f506870c3e43c4f013935131b9ad865f303293de73882ec635279d1"
+  "_pixels": "3e2c2fcd12de8405a798b878ba9ca296da5ed508a37ae54d025fa3af6c5371f7"
  },
  "tracking-urgent-alert": {
   "Surface#1": [
@@ -555,7 +555,7 @@
    112,
    49
   ],
-  "_pixels": "d02ec56dc8e902bd4b57bdc9af87a72b8cefa992e9b7c26fc930900d92bc6dca"
+  "_pixels": "3e2c2fcd12de8405a798b878ba9ca296da5ed508a37ae54d025fa3af6c5371f7"
  },
  "tracking-urgent-alert-bottom": {
   "Surface#1": [
@@ -654,7 +654,7 @@
    112,
    49
   ],
-  "_pixels": "0574f39ea2a64dfecca05d3f3d515bb45fce05e67229aa67d2d7d6ffe8edcf11"
+  "_pixels": "0a2f9b7e7d6dda81fb3f73d75206b0c12a0bdeab5999e1be6fa9bee8800f3d50"
  },
  "settings": {
   "Surface#1": [
@@ -909,11 +909,11 @@
    326,
    60
   ],
-  "Button:Evidence & rejection reasons#1": [
-   17,
-   866,
-   326,
-   60
+  "Icon#1": [
+   307,
+   885,
+   22,
+   22
   ],
   "Surface#5": [
    12,
@@ -945,7 +945,7 @@
    112,
    49
   ],
-  "_pixels": "d9256b338c30037644e8d4a27c0ce7efaaba045f0f00e9ae67f445ca36eacdfb"
+  "_pixels": "0631161194e4d4a89913bad46afb518466119ca0cdd0d2286e050b63edba689c"
  },
  "command-access-bottom": {
   "Button:Back to Settings#1": [
@@ -1008,11 +1008,11 @@
    326,
    60
   ],
-  "Button:Evidence & rejection reasons#1": [
-   17,
-   528,
-   326,
-   60
+  "Icon#1": [
+   307,
+   547,
+   22,
+   22
   ],
   "Surface#5": [
    12,
@@ -1044,7 +1044,7 @@
    112,
    49
   ],
-  "_pixels": "2c33881b4d5fd3d39d50331080f787bd16c1a5d44b3afe8848ac95a36edaa375"
+  "_pixels": "e6f866bde92c6a947d2fb5cc9e45847bb8373f77c3dea210003cc1bb8c7254c0"
  },
  "field-readiness": {
   "Button:Back to Settings#1": [
@@ -1206,7 +1206,7 @@
    112,
    49
   ],
-  "_pixels": "aba2e85cb97393edf90398604a7f979bd5e869f331509a9c89d389c1fe2f1b55"
+  "_pixels": "1c8583c7e8a996e18ac5a2c063b6a4f570525eb342a971069db3bb6505acf67f"
  },
  "tracking-policy-bottom": {
   "Button:Back to Settings#1": [
@@ -1305,7 +1305,7 @@
    112,
    49
   ],
-  "_pixels": "11fb77bbdad26dc74f9742a20098918d250a95ef8c7e69eccbba4bd5166f6ee0"
+  "_pixels": "044cfed93a1d7d7a18af7dde2b03db5187b6c2d4dc056493660b1726738f1e04"
  },
  "emergency": {
   "Button:Back to Settings#1": [
@@ -1530,7 +1530,7 @@
    112,
    49
   ],
-  "_pixels": "4bd0f067c4b20d80bff48acedc1208ff10d57b8d944b7f464f995c7d1f4cff49"
+  "_pixels": "4766e8800c4bf1c44c4c016c540ec5230b0938649ce095897e64150e653a9634"
  },
  "diagnostics-bottom": {
   "Surface#1": [
@@ -1659,7 +1659,7 @@
    112,
    49
   ],
-  "_pixels": "15611ec219d665e5bdfbd67242de1cea3de4e4b9467ea54abf7d88958c04f770"
+  "_pixels": "da2a58c84fa2f07f95938459f0f8ae4fa08a114149d07061205566617abeea47"
  },
  "command-instructions": {
   "Surface#1": [
@@ -1794,7 +1794,7 @@
    112,
    49
   ],
-  "_pixels": "9bc7ff82bc918f9f5bf242eb6331e324fac21d2ec74ff12961077d0038ed0b3f"
+  "_pixels": "ff79a682f050bc0d81670f0f638bad715e968c3e2bde9c1a0bd0d36b064ce789"
  },
  "command-instructions-bottom": {
   "Surface#1": [
@@ -1929,7 +1929,7 @@
    112,
    49
   ],
-  "_pixels": "57669c9c8b11e6e8190941676834f28c24ccb95ad72348f85a8b23c5ade59d58"
+  "_pixels": "1c77c441deb236edfd0608d34c907dbbefc595ad55616835b96372ae0c4c4621"
  },
  "instruction-details": {
   "Surface#1": [
@@ -2061,7 +2061,7 @@
    112,
    49
   ],
-  "_pixels": "ed8666bf726485c217d1d0f2d2f2d2eeee2e9a03b45b1d5c89667e90e6e783b8"
+  "_pixels": "8f8db4da5cb4289c3fbf5fa62db7d8f199fe01927756756d9d3a552dba03c91e"
  },
  "history-search-filters-bottom": {
   "Button:Back to Diagnostics#1": [
@@ -2154,7 +2154,7 @@
    112,
    49
   ],
-  "_pixels": "12da86297da6a8a87fa3ede118b7d4b293c10d49e1edf78b3445a366389c46c0"
+  "_pixels": "84f62eb7c0d51d3ddd188ef3d1e02144ae1e36ccf2805ceccbdf54bab0e80da1"
  },
  "instruction-filters": {
   "Button:Back to History search & filters#1": [
@@ -2451,7 +2451,7 @@
    112,
    49
   ],
-  "_pixels": "cbf43b1811446d8fd783b1471cee3e1dad5a3bb52d7b1f11d51316fb3d1c8ede"
+  "_pixels": "4766e8800c4bf1c44c4c016c540ec5230b0938649ce095897e64150e653a9634"
  },
  "saved-data-sync-bottom": {
   "Surface#1": [
@@ -2580,7 +2580,7 @@
    112,
    49
   ],
-  "_pixels": "15611ec219d665e5bdfbd67242de1cea3de4e4b9467ea54abf7d88958c04f770"
+  "_pixels": "da2a58c84fa2f07f95938459f0f8ae4fa08a114149d07061205566617abeea47"
  },
  "sos-event-history": {
   "Surface#1": [
@@ -3381,7 +3381,7 @@
    112,
    49
   ],
-  "_pixels": "14e6b6323383561d5899e13531622ad176372d89e24c67fba7fefab91990c008"
+  "_pixels": "1a3acad9947dfe9cc27cad78028aaf49289fc3762479cff04eb1f57b5873ffee"
  },
  "dialog-stop-tracking": {
   "Button:Keep tracking#1": [
