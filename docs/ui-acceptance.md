@@ -2007,3 +2007,28 @@ browser counter. Startup waits for the recording state, active intention remains
 locked during unverified presentation, and Go Back is also locked if a recording
 is started/paused while temporarily away in LIVE. Selected-range metadata may be
 listed before a phone's first fix; no future position is rendered.
+
+## Issue #89 · Command access enrollment feedback and transfer
+
+Parent `origin/dev` 5116b847194cab08bf001ca76370a5eda2d8eff2. Robolectric (SDK 35) and
+local Command + Chromium only; no physical device, emulator, IME or TalkBack run.
+
+- **Reproduced cause.** Review & authorize did run validation, but its inline message
+  (`CollapsingTextView`) stayed 0 px tall: `TextView.setText` skips `requestLayout` when a
+  one-line text keeps its internal layout height, and the collapsed override reported 0.
+  Every invalid case also showed the same generic sentence, so repeated taps changed
+  nothing visible. Uppercase hex and pasted spaces/line breaks were rejected.
+- **Fix.** `CollapsingTextView` re-measures when it gains text (shared component; no other
+  capture changed). Command access shows one specific reason under the credential field,
+  focuses the field, scrolls it on screen and re-announces repeats; a public-facts preview
+  appears for a valid credential; **Paste** reads the clipboard only on tap.
+  `ControlCrypto.normalizeCredential` strips whitespace/zero-width characters and
+  lower-cases before the unchanged strict parse. Command replaces the native `prompt()`
+  with an in-dialog Private credential panel (grouped display, Copy credential copies the
+  canonical string, Done hides and clears it; closing Phone controls or revoking clears it).
+- **Baselines.** `command-access` and `command-access-bottom` only, in all six profiles
+  (Paste button + feedback line, 56 dp shift below). Evidence & rejection reasons unchanged.
+- **Rendered self-review.** Reviewed day 360×800 empty / each error / pasted / review
+  dialog, all six profile captures, and Command 1440×900 panel shown / copied / hidden.
+  Found and fixed: the `→` glyph is missing from the Command web font (rendered as a gap);
+  guidance now uses words. Remaining: preview text wraps to two lines at 360 dp (accepted).
