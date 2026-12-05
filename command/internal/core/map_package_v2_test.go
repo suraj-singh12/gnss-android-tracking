@@ -1140,3 +1140,28 @@ func TestEnhancedWorkflowGatedInDefaultMode(t *testing.T) {
 		t.Fatal("Format 2 import with -enhanced-map:", e)
 	}
 }
+
+// TestWriteMapIsolationFixtures writes the browser isolation suite's fixtures
+// (test-tools/integration/map-mode-isolation.cjs) when GNSS_MAP_FIXTURE_DIR is
+// set: a real Format 2 package and a structurally valid preparation pack under
+// <dir>/packs, so the suite proves an installed pack and a stored enhanced map
+// do not switch the default launch. Skipped otherwise.
+func TestWriteMapIsolationFixtures(t *testing.T) {
+	out := os.Getenv("GNSS_MAP_FIXTURE_DIR")
+	if out == "" {
+		t.Skip("GNSS_MAP_FIXTURE_DIR not set")
+	}
+	zipPath, _, _ := buildV2Package(t, t.TempDir(), smallV2Fixture(), nil)
+	raw, e := os.ReadFile(zipPath)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(filepath.Join(out, "enhanced.gmap.zip"), raw, 0600); e != nil {
+		t.Fatal(e)
+	}
+	pack := filepath.Join(out, "packs", "gnss-prep-pack-1.1.0")
+	if e := os.MkdirAll(pack, 0700); e != nil {
+		t.Fatal(e)
+	}
+	writeFakePack(t, pack, prepPackTarget(), "1.1.0")
+}

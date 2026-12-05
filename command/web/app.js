@@ -3819,10 +3819,10 @@ function updatePrepMode() {
     // default launch: the legacy Get a Map exactly, no enhanced controls
     for (const id of ["prep-pack-setup", "prep-legacy-fold", "prep-enhanced-progress", "prep-enhanced-done"])
       $(id).hidden = true;
+    // the 5 MB consent label stays as v1.1.1 left it: hidden, with Download
+    // as the explicit approval for the first transfer
     const fs = $("legacy-terrain-fieldset");
     if (fs) fs.hidden = false;
-    const confirm = $("confirm-map-cost")?.closest("label");
-    if (confirm) confirm.hidden = false;
     return;
   }
   const enhanced = !!enhancedPrep.pack;
