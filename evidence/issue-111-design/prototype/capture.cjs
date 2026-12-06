@@ -1,10 +1,15 @@
 // Renders the #111 proposal states inside the real Command (enhanced launch).
 // Usage: node capture.cjs <command-binary> <pack-fixture-dir> <out-dir>
+// The binary must be built from devX/issue-111-map-isolation. The pack fixture comes from
+// GNSS_MAP_FIXTURE_DIR=<dir> go test ./internal/core -run TestWriteMapIsolationFixtures
+// (use <dir>/packs). Run from a checkout that has that branch's command/web and test-tools.
 "use strict";
 const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
 const { spawn } = require("node:child_process");
 const { chromium } = require(process.env.GNSS_PLAYWRIGHT_MODULE || "/projects/sandbox/work/node_modules/playwright");
-const { menuAction } = require("../../../wt/111/test-tools/integration/menu-actions.cjs");
+// repo-relative: this folder lives at evidence/issue-111-design/prototype
+const repo = process.env.GNSS_REPO || path.join(__dirname, "../../..");
+const { menuAction } = require(path.join(repo, "test-tools/integration/menu-actions.cjs"));
 const [, , binary, packs, out] = process.argv;
 fs.mkdirSync(out, { recursive: true });
 const here = __dirname, work = path.join(here, "../work");
@@ -42,7 +47,7 @@ const here = __dirname, work = path.join(here, "../work");
         d.querySelectorAll("script, link[rel=stylesheet], link[rel=modulepreload]").forEach((e) => e.remove());
         return "<!doctype html>\n" + d.outerHTML;
       });
-      const web = path.join(here, "../../../wt/111/command/web");
+      const web = path.join(repo, "command/web");
       const css = fs.readFileSync(path.join(web, "style.css"), "utf8").replace(/url\(\/fonts\//g, "url(fonts/");
       fs.mkdirSync(path.join(out, "../prototype-standalone/fonts"), { recursive: true });
       for (const f of fs.readdirSync(path.join(web, "fonts"))) fs.copyFileSync(path.join(web, "fonts", f), path.join(out, "../prototype-standalone/fonts", f));
