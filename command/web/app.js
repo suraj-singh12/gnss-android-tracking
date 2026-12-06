@@ -3202,7 +3202,7 @@ async function previewRadius() {
       );
     }
     $("download-map").disabled = !!plan.unsupported;
-    $("download-map").textContent = "Download Map";
+    $("download-map").textContent = "Download map";
   } catch (e) {
     $("map-preparation-status").textContent = e.message;
   }
