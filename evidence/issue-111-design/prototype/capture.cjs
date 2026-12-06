@@ -6,7 +6,7 @@
 "use strict";
 const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
 const { spawn } = require("node:child_process");
-const { chromium } = require(process.env.GNSS_PLAYWRIGHT_MODULE || "/projects/sandbox/work/node_modules/playwright");
+const { chromium } = require(process.env.GNSS_PLAYWRIGHT_MODULE || "playwright");
 // repo-relative: this folder lives at evidence/issue-111-design/prototype
 const repo = process.env.GNSS_REPO || path.join(__dirname, "../../..");
 const { menuAction } = require(path.join(repo, "test-tools/integration/menu-actions.cjs"));

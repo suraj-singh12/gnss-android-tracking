@@ -1,5 +1,5 @@
 // Clicks through the standalone prototype from file:// with no Command running.
-const { chromium } = require(process.env.GNSS_PLAYWRIGHT_MODULE || "/projects/sandbox/work/node_modules/playwright");
+const { chromium } = require(process.env.GNSS_PLAYWRIGHT_MODULE || "playwright");
 const path = require("path");
 (async()=>{const b=await chromium.launch({args:["--no-sandbox"]});const p=await (await b.newContext({viewport:{width:1280,height:860}})).newPage();
 const errs=[];p.on("pageerror",e=>errs.push(e.message));const net=[];p.on("request",r=>{if(!/^(file|data):/.test(r.url()))net.push(r.url())});
