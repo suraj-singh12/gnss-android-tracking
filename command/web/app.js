@@ -1775,27 +1775,94 @@ $("saved-maps").onchange = () => {
   if ($("saved-maps").value)
     loadSavedMap($("saved-maps").value).catch(showError);
 };
+// parseCoordinates reads a typed centre: "28.61, 77.21", "28.61 77.21",
+// "28.61; 77.21", "28.61° N, 77.21° E", "N28.61 E77.21" or "77.21E 28.61N".
+// Hemisphere letters fix the axis and sign; without them the order is
+// latitude then longitude. Returns {lat, lon}, {error} or null (not coordinates).
+function parseCoordinates(text) {
+  const t = String(text || "").trim().toUpperCase().replace(/[º˚]/g, "°");
+  const part = "([NSEW])?\\s*([-+]?\\d+(?:\\.\\d+)?)\\s*°?\\s*([NSEW])?";
+  const m = new RegExp("^" + part + "\\s*(?:[,;]\\s*|\\s+)" + part + "$").exec(t);
+  if (!m) return null;
+  const read = (pre, num, post) => {
+    if (pre && post) return undefined;
+    const h = pre || post || "";
+    let v = Number(num);
+    if (h && /^[-+]/.test(num)) return undefined;
+    if (h === "S" || h === "W") v = -v;
+    return { v, axis: h === "N" || h === "S" ? "lat" : h === "E" || h === "W" ? "lon" : "" };
+  };
+  // "N 28.6 E 77.2": the regex may attach E to the first number; a letter
+  // cannot both follow one number and precede the next, so move it across.
+  if (m[1] && m[3] && !m[4] && !m[6]) [m[3], m[4]] = [undefined, m[3]];
+  const a = read(m[1], m[2], m[3]),
+    b = read(m[4], m[5], m[6]);
+  if (!a || !b || (a.axis && a.axis === b.axis) || (!a.axis) !== (!b.axis))
+    return { error: "Coordinates need one latitude (N/S) and one longitude (E/W), for example 28.6139, 77.2090 or 28.6139° N, 77.2090° E." };
+  const [lat, lon] = a.axis === "lon" ? [b.v, a.v] : [a.v, b.v];
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180)
+    return { error: "Latitude must be between −90 and 90; longitude between −180 and 180." };
+  return { lat, lon };
+}
+globalThis.parseCoordinates = parseCoordinates;
+const SEARCH_SPACING_MS = 1100; // the provider allows one place search per second
+let lastSearchAt = 0;
+const searchPause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function placeSearch(text) {
+  for (let attempt = 0; ; attempt++) {
+    const wait = lastSearchAt + SEARCH_SPACING_MS - Date.now();
+    if (wait > 0) await searchPause(wait);
+    lastSearchAt = Date.now();
+    try {
+      return await mapPost("map-search", { text });
+    } catch (e) {
+      // one automatic retry when only the local one-per-second spacing refused it
+      if (attempt === 0 && /cooldown active/i.test(e.message)) continue;
+      throw e;
+    }
+  }
+}
+const COORDINATE_HINT = "You can enter coordinates instead, for example 28.6139, 77.2090.";
 $("search-map").onclick = async () => {
+  const text = $("map-search").value.trim();
+  if (text.length < 2) {
+    $("map-preparation-status").textContent = "Type a place name (at least 2 characters) or coordinates. " + COORDINATE_HINT;
+    return;
+  }
   $("search-map").disabled = true;
   $("map-preparation-status").textContent = "Searching OpenStreetMap…";
   try {
-    const results = await mapPost("map-search", {
-      text: $("map-search").value,
-    });
+    const results = await placeSearch(text);
     $("map-search-results").replaceChildren(new Option("Choose a place", ""));
     $("map-search-results").hidden = results.length === 0;
     for (const place of results)
       $("map-search-results").add(
         new Option(place.display_name, JSON.stringify([place.lat, place.lon])),
       );
-    $("map-preparation-status").textContent =
-      `${results.length} places · choose a center, then Preview.`;
+    if (results.length === 1) {
+      $("map-search-results").selectedIndex = 1;
+      $("map-search-results").onchange();
+    }
+    $("map-preparation-status").textContent = !results.length
+      ? `No places found for "${text}". Check the spelling or try a nearby town. ` + COORDINATE_HINT
+      : results.length === 1
+        ? `Found ${results[0].display_name} · centre set, then Preview.`
+        : `${results.length} places · choose a center, then Preview.`;
   } catch (e) {
-    $("map-preparation-status").textContent = e.message;
+    $("map-preparation-status").textContent =
+      (/cooldown active/i.test(e.message)
+        ? "Place search is busy; wait a moment and search again. "
+        : "Place search is unavailable: the OpenStreetMap search service could not be reached from this Command (search needs internet). ") +
+      COORDINATE_HINT;
   } finally {
     $("search-map").disabled = false;
   }
 };
+$("map-search").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault();
+  if (!$("search-map").disabled) $("search-map").click();
+});
 $("map-search-results").onchange = () => {
   if ($("map-search-results").value) {
     const [lat, lon] = JSON.parse($("map-search-results").value);
@@ -3135,7 +3202,7 @@ async function previewRadius() {
       );
     }
     $("download-map").disabled = !!plan.unsupported;
-    $("download-map").textContent = "Download Map";
+    $("download-map").textContent = "Download map";
   } catch (e) {
     $("map-preparation-status").textContent = e.message;
   }
@@ -3712,6 +3779,7 @@ $("source-map-file").onchange = () => {
 // plain-language progress, honest interruption and coverage disclosure. The
 // legacy chunked downloader remains available behind the Advanced fold.
 const enhancedPrep = {
+  capable: undefined,   // launch-time -enhanced-map capability; only true enables
   pack: undefined,      // undefined = unknown, null = absent, object = active
   estimate: null,
   job: null,            // active/completed job state
@@ -3722,6 +3790,18 @@ function fmtMB(n) {
   return n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.ceil(n / 1e6) + " MB";
 }
 async function enhancedPackStatus() {
+  // Launch capability decides the workflow. Installed tools alone never switch
+  // a default launch into enhanced preparation.
+  try {
+    const c = await fetch("/local/enhanced-map-capability");
+    enhancedPrep.capable = c.ok && !!(await c.json()).enabled;
+  } catch {
+    enhancedPrep.capable = false;
+  }
+  if (!enhancedPrep.capable) {
+    enhancedPrep.pack = null;
+    return null;
+  }
   try {
     const r = await fetch("/local/preparation-pack");
     const d = await r.json();
@@ -3732,9 +3812,19 @@ async function enhancedPackStatus() {
   return enhancedPrep.pack;
 }
 function enhancedMode() {
-  return !!enhancedPrep.pack && !$("prep-use-legacy")?.checked;
+  return enhancedPrep.capable === true && !!enhancedPrep.pack && !$("prep-use-legacy")?.checked;
 }
 function updatePrepMode() {
+  if (enhancedPrep.capable !== true) {
+    // default launch: the legacy Get a Map exactly, no enhanced controls
+    for (const id of ["prep-pack-setup", "prep-legacy-fold", "prep-enhanced-progress", "prep-enhanced-done"])
+      $(id).hidden = true;
+    // the 5 MB consent label stays as v1.1.1 left it: hidden, with Download
+    // as the explicit approval for the first transfer
+    const fs = $("legacy-terrain-fieldset");
+    if (fs) fs.hidden = false;
+    return;
+  }
   const enhanced = !!enhancedPrep.pack;
   $("prep-pack-setup").hidden = enhanced || enhancedPrep.pack === undefined;
   $("prep-legacy-fold").hidden = !enhanced;
@@ -4093,17 +4183,17 @@ function initializeMapModal() {
   search.before(locationTitle);
   // "latitude, longitude" in the search box sets the centre directly.
   $("search-map").addEventListener("click", (event) => {
-    const m = $("map-search").value.trim().match(/^([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)$/);
-    if (!m) return;
+    const c = parseCoordinates($("map-search").value);
+    if (!c) return;
     event.stopImmediatePropagation();
-    const lat = Number(m[1]), lon = Number(m[2]);
-    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
-      $("map-preparation-status").textContent = "Latitude must be between −90 and 90; longitude between −180 and 180.";
+    if (c.error) {
+      $("map-preparation-status").textContent = c.error;
       return;
     }
-    $("map-lat").value = lat;
-    $("map-lon").value = lon;
+    $("map-lat").value = c.lat;
+    $("map-lon").value = c.lon;
     $("map-search-results").hidden = true;
+    $("map-preparation-status").textContent = `Centre set to ${c.lat}, ${c.lon} · Preview to check coverage.`;
     invalidatePreparation();
   }, true);
   const precise = el("details");
@@ -4170,7 +4260,7 @@ function initializeMapModal() {
       radius = Number($("map-radius").value) * Number($("radius-unit").value);
     const place = $("map-search").value.trim();
     previewLabel.replaceChildren(
-      el("strong", place && !/^[-+\d.,\s]+$/.test(place) ? place : `${lat.toFixed(4)}, ${lon.toFixed(4)}`),
+      el("strong", place && !parseCoordinates(place) ? place : `${lat.toFixed(4)}, ${lon.toFixed(4)}`),
       el("small", $("map-shape").value === "circle" ? `${radius >= 1000 ? +(radius / 1000).toFixed(1) + " km" : radius + " m"} radius` : "Rectangle"),
     );
   };

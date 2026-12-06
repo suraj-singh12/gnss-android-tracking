@@ -1636,11 +1636,30 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	return out, nil
 }
 
+// errEnhancedMapDisabled is returned by every enhanced-only acquisition or
+// admission control when Command runs in its default (legacy) map mode (#111).
+// Stored enhanced maps and recordings are never modified; read-only status,
+// export and deletion remain available.
+var errEnhancedMapDisabled = errors.New("the enhanced offline map workflow is available only when Command is launched with -enhanced-map; nothing was changed")
+
+// enhancedOnly rejects an enhanced-only control in default mode. It reports
+// whether the request was answered.
+func (s *Store) enhancedOnly(w http.ResponseWriter) bool {
+	if s.enhancedMapEnabled() {
+		return false
+	}
+	failure(w, 403, "enhanced_map_disabled", errEnhancedMapDisabled)
+	return true
+}
+
 // mapPrepareHTTP wires the preparation endpoints. One job at a time process-wide,
 // serialized with legacy terrain preparation through the existing mutex.
 func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapProvider) bool {
 	switch r.URL.Path {
 	case "/local/map-prepare-estimate":
+		if s.enhancedOnly(w) {
+			return true
+		}
 		if r.Method != "POST" {
 			failure(w, 405, "method_not_allowed", errors.New("use POST"))
 			return true
@@ -1660,6 +1679,9 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 		respond(w, 200, est)
 		return true
 	case "/local/map-prepare":
+		if s.enhancedOnly(w) {
+			return true
+		}
 		if r.Method != "POST" {
 			failure(w, 405, "method_not_allowed", errors.New("use POST"))
 			return true

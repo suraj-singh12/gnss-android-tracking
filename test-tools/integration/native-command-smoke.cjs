@@ -15,7 +15,7 @@ process.on("exit",()=>{if(!reportWritten){try{fs.mkdirSync(work,{recursive:true}
 function writeReport(){fs.writeFileSync(path.join(work,"native-command-smoke.json"),JSON.stringify(report,null,2));reportWritten=true}
 async function port(){const s=net.createServer();s.listen(0,"127.0.0.1");await once(s,"listening");const p=s.address().port;await new Promise(r=>s.close(r));return p}
 async function wait(check,timeout=60000,interval=250){const end=Date.now()+timeout;while(Date.now()<end){if(await check())return;await new Promise(r=>setTimeout(r,interval))}throw Error("timed out")}
-async function start(phone,local){command=spawn(binary,["-db",database,"-ingest-listen",phone.slice(7),"-dashboard-listen",local.slice(7)],{stdio:["ignore","ignore",fs.openSync(path.join(work,"command.log"),"a")]});command.exitPromise=once(command,"exit");await wait(async()=>{try{return(await fetch(local+"/local/state")).ok}catch{return false}})}
+async function start(phone,local,flags=[]){command=spawn(binary,["-db",database,"-ingest-listen",phone.slice(7),"-dashboard-listen",local.slice(7),...flags],{stdio:["ignore","ignore",fs.openSync(path.join(work,"command.log"),"a")]});command.exitPromise=once(command,"exit");await wait(async()=>{try{return(await fetch(local+"/local/state")).ok}catch{return false}})}
 async function stop(){if(command&&command.exitCode===null){if(process.platform==="win32")spawnSync("taskkill",["/pid",String(command.pid),"/t","/f"],{stdio:"ignore"});else command.kill("SIGINT");const result=await Promise.race([command.exitPromise.then(()=>"exit"),new Promise(r=>setTimeout(()=>r("timeout"),10000))]);if(result!=="exit")throw Error("Command did not stop within the native smoke timeout")}command=null}
 (async()=>{
  assert(!fs.existsSync(database),"use a fresh native acceptance directory");
@@ -27,6 +27,10 @@ async function stop(){if(command&&command.exitCode===null){if(process.platform==
  progress("stopping for restart");await stop();progress("restarting");await start(phone,local);
  await wait(async()=>{const state=await(await fetch(local+"/local/state")).json();return Object.values(state.devices||{}).some(d=>d.device_id===m.device_id||d.snapshot?.party?.id==="NativeSmoke")},15000,250);
  report.offline_restart_party_preserved=true;progress("restart durability verified");
+ // #111: the default launch refuses enhanced preparation; pack acquisition runs under -enhanced-map
+ const gated=await fetch(local+"/local/preparation-pack-download",{method:"POST"});report.default_launch_pack_download={status:gated.status,body:await gated.text()};assert.equal(gated.status,403,report.default_launch_pack_download.body);assert.match(report.default_launch_pack_download.body,/enhanced_map_disabled/);progress("default launch refuses enhanced preparation");
+ await stop();progress("restarting with -enhanced-map");await start(phone,local,["-enhanced-map"]);
+ assert.equal((await(await fetch(local+"/local/enhanced-map-capability")).json()).enabled,true,"enhanced capability missing under -enhanced-map");
  const rel=await(await fetch(local+"/local/preparation-pack-release")).json();report.pack_release={target:rel.target,version:rel.version,managed:rel.managed,bytes:rel.bytes};assert.equal(rel.managed,true,"managed release unavailable for this native target");
  const startPack=await fetch(local+"/local/preparation-pack-download",{method:"POST"});report.pack_start={status:startPack.status,body:await startPack.text()};assert.equal(startPack.status,200,report.pack_start.body);progress("official pack acquisition started");
  const packBegan=performance.now();
