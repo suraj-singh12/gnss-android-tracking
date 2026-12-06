@@ -47,7 +47,10 @@ On Windows, extract the matching binary and run from PowerShell:
 ```
 
 Keep the same SQLite file across Command restarts. Allow phone ingestion through
-local OS firewall rules for the private field LAN; dashboard controls remain
+local OS firewall rules for the private field LAN (on macOS allow the Command
+binary's incoming connections and confirm reachability from the phone browser as in
+[command/README.md](../command/README.md#macos-letting-phones-reach-command); do not
+disable the firewall); dashboard controls remain
 loopback-only. Developers may instead build both apps from the same clean commit
 with the build commands in the Android and Command READMEs.
 

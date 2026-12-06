@@ -230,6 +230,40 @@ in the laptop firewall on the trusted field LAN. Use flags to change either bind
 ./party-tracker -ingest-listen :8080 -dashboard-listen 127.0.0.1:8081 -db /path/to/command.sqlite
 ```
 
+### macOS: letting phones reach Command
+
+Phones connect to the laptop on TCP port 8080. The dashboard on 8081 stays on
+loopback and is never exposed. Keep the macOS firewall on; allow only Command.
+
+1. **Allow incoming connections.** When the macOS firewall is on, the first
+   launch shows "Do you want the application … to accept incoming network
+   connections?". Choose **Allow**. If you chose Deny earlier, open System
+   Settings → Network → Firewall → Options, find the Command binary and set it
+   to **Allow incoming connections** (add it with **+** if it is not listed).
+   **Block all incoming connections** must be off, because it overrides
+   per-app permission. A replaced or rebuilt binary is a new application to
+   macOS and can be asked about again; remove the old entry and allow the new
+   one.
+2. **Find the LAN address.** System Settings → Wi-Fi → Details shows the IP
+   address, or run `ipconfig getifaddr en0` (Wi-Fi is usually `en0`). The
+   phone's Command base URL is `http://<that address>:8080`, for example
+   `http://192.168.1.10:8080`. The address can change when the laptop rejoins
+   the network; check it again after a router or hotspot change.
+3. **Check Command, then the network.**
+   - On the laptop: `curl -i http://127.0.0.1:8080/api/v1/messages`. A
+     `405` reply with `"error":"method_not_allowed"` means Command is
+     listening.
+   - On the phone, in its browser, open
+     `http://<laptop address>:8080/api/v1/messages`. The same JSON reply
+     (`"message":"use POST"`) means the Wi-Fi path and the firewall are fine.
+
+| Symptom | Where the fault is |
+| --- | --- |
+| Laptop `curl` fails, or Command exits with "address already in use" | Command is not listening. Another program may hold the port: `lsof -nP -iTCP:8080 -sTCP:LISTEN`. Stop it or start Command with `-ingest-listen :<other port>` and use that port on the phones. |
+| Laptop `curl` works, phone browser times out or cannot connect | Network or firewall. Confirm both are on the same Wi-Fi (not a guest network, which often blocks device-to-device traffic), no VPN is active on either device, the firewall entry for Command says Allow, and the address is current. |
+| Phone browser shows the JSON reply, but the app reports send failures | The app configuration, not the network. Check the base URL in the app: `http://`, the LAN address, port 8080, and no path, localhost or dashboard port. |
+| The app sends, but its reports are rejected | Command received them. The rejection reason is shown in Command's access evidence. |
+
 `-db` defaults to `os.UserConfigDir()/party-tracker/command.sqlite`, so paths follow
 OS conventions. The dashboard/control listener defaults to loopback. The LAN
 listener exposes only phone ingestion. V1 assumes a trusted isolated LAN, with no
