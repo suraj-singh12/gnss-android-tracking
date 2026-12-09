@@ -586,10 +586,13 @@ than relabelling heights as the EGM96 supported by the current HGT path.
 
 #### Enhanced preparation source and elevation limits (#113)
 
-Enhanced preparation keeps Mapzen Skadi's composite EGM96 data. GLO-30
-qualification remains incomplete. Its EGM2008 surface heights would require
-separate qualification and accurate provenance before adoption. The enhanced
-planner compares verified reusable Geofabrik sources and tests the footprint
+Enhanced preparation keeps Mapzen Skadi's composite EGM96 data. The bounded
+GLO-30 qualification verified native access to EGM2008 surface heights and matched
+96 source samples with an independent decoder. The sampled coverage, processing
+and quality metadata did not establish a benefit that justifies changing the datum
+and elevation path. [Provider qualification](../evidence/issue-113/REPORT.md#a-b--impact-and-provider-qualification)
+
+The enhanced planner compares verified reusable Geofabrik sources and tests the footprint
 against the map rectangle with a 0.02° halo. Two bounded extracts can be used
 when their actual footprints and bounds cover the whole area, the headers
 identify the same replication stream/sequence/time and object and reference
