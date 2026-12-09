@@ -57,6 +57,18 @@ jobs:
           (cd command && go test -json ./internal/core -count=1 \
             -run 'TestPreparation(Regional|RegionUnion|Cover|Numeric|Approval)') \
             | tee native-smoke-work/map-preparation.jsonl
+      - name: Qualify live map providers for issue 113
+        if: github.head_ref == 'devX/issue-113-map-acquisition'
+        continue-on-error: true
+        shell: bash
+        env:
+          GNSS_ISSUE113_LIVE: "1"
+        run: |
+          set -euo pipefail
+          active="$(node -p "require('./native-smoke-work/native-command-smoke.json').active_pack.dir")"
+          export GNSS_ISSUE113_PACK="$GITHUB_WORKSPACE/native-smoke-work/packs/$active"
+          (cd command && go test -json ./internal/core -count=1 -timeout=15m \
+            -run '^TestPreparationLive') | tee native-smoke-work/provider-qualification.jsonl
       - name: Upload native acceptance report
         if: always()
         uses: actions/upload-artifact@v4
@@ -65,4 +77,5 @@ jobs:
           path: |
             native-smoke-work/native-command-smoke.json
             native-smoke-work/map-preparation.jsonl
+            native-smoke-work/provider-qualification.jsonl
           if-no-files-found: warn

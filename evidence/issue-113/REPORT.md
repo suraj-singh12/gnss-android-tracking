@@ -16,8 +16,8 @@ The Linux x64 Command executable SHA-256 is `20680b4587ab87d6d7e1d3eeb15958930ef
 | D4 · Numeric elevation | **PASS** | EGM96 native int16 fixture at 1, 5, 10 and 20 km. Exact source nodes, a seam and nodata, interpolation across the former limit, Format 2 export/import and the pinned binary HTTP response. |
 | D5 · Download contract | **PASS** | Existing both-mode browser flows and deterministic Retry suite, plus a persisted per-area enhanced ledger test that rejects resetting the approval after restart. |
 | D6 · Isolation and stored evidence | **PASS** | Real Command mode-isolation run, Format 1 and Format 2 package checks, enhanced playback and pinned terrain checks. |
-| D7 · Platform behavior | **NOT RUN** | Linux executes the released pack and real Command. The macOS ARM64 and Windows x64 runner results belong to the existing native workflow and are pending at this checkpoint. |
-| D8 · Operational preservation | **NOT RUN** | Final operational suite status is recorded with the regression evidence below. No physical acceptance is claimed. |
+| D7 · Platform behavior | **PASS at the reviewed head** | Linux x64, Windows x64 and macOS ARM64 executed the authenticated preparation packs and passed the focused fixtures. |
+| D8 · Operational preservation | **PASS for software at the reviewed head** | Go race and vet, both-mode browser flows, recording playback, Travel Back, controls, SOS, and 38 local Room-to-Command cases passed. Hosted integrated CI passed. |
 
 ## A–B · Impact and provider qualification
 
@@ -53,6 +53,8 @@ The fixture uses WorldCover's 3° tile shape, 1/12,000° grid, byte class band a
 Cold acquisition reduced measured body bytes by **85.9%** against the full local-source reference. Interrupted plus resumed bytes equalled cold bytes. The capture includes an HTTP error after one block and records the body bytes actually consumed, separate from unmeasured wire traffic. Native crop bytes matched exactly, and the two land-cover tile sets had the same digest `c9984c4f795762877d24eb45bb063ff3548a295eeef0fb42d4c2e0e2661f3206`. Linux fixture peak RSS was 106,856 KiB for one process and peak allocated fixture disk was 14,790,656 bytes. These measurements include the local validation reference and test overhead. [Raw cases and timings](measurements.json) · [Categorical fixture output](worldcover-fixture-window.png)
 
 The fault tests exercise correct and malformed 206, ignored Range with HTTP 200, 416, missing and changed validators, redirect refusal, truncated or interrupted reads, corrupt cached blocks, cancellation and a local cache write failure. The last case uses a path that cannot hold a cache directory. Physical disk exhaustion and live WorldCover fallback transfer have not been exercised. The estimate includes plausible range-plus-full fallback transfer and identifies unknown sizes through the existing experience. It does not forecast per-window range reuse before the publisher metadata arrives.
+
+Complete offline windows are decoded from blocks bound to a retained object identity. The current estimate verifies the actual crop through the bundled tools so missing or corrupt blocks do not count as complete. Previously cached full TIFFs use their known filename and inspected grid, full-band decode and a recorded local SHA-256. Their original publisher validator remains unknown. Range blocks produced by earlier draft builds lack a reversible identity record. One successful online crop can reuse and associate those blocks if the current publisher validator and size match, after which the complete coverage is available offline. The focused tests verify byte-identical output and zero external requests across restart, legacy cache reuse, corrupt and missing blocks, and rejected damaged legacy TIFFs.
 
 ## E · Native numeric envelope
 
