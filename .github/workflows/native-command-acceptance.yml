@@ -17,18 +17,12 @@ jobs:
           - os: ubuntu-22.04
             label: Linux x64 native runner
             binary: gnss-command-native
-            pack: linux-x64.tar.gz
-            digest: prepPackDigestLinuxX64
           - os: windows-2022
             label: Windows x64 native runner
             binary: gnss-command-native.exe
-            pack: windows-x64.zip
-            digest: prepPackDigestWindowsX64
           - os: macos-latest
             label: macOS ARM64 native runner
             binary: gnss-command-native
-            pack: macos-arm64.tar.gz
-            digest: prepPackDigestMacosARM64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -50,33 +44,16 @@ jobs:
           GNSS_NATIVE_WORK: ${{ github.workspace }}/native-smoke-work
           SOURCE_REVISION: ${{ github.sha }}
         run: node test-tools/integration/native-command-smoke.cjs
-      - name: Verify bounded preparation against the released native pack
+      - name: Verify bounded preparation with the authenticated pack from native smoke
         shell: bash
         env:
-          PACK_SUFFIX: ${{ matrix.pack }}
-          PACK_DIGEST: ${{ matrix.digest }}
           SOURCE_REVISION: ${{ github.sha }}
         run: |
           set -euo pipefail
-          mkdir -p native-smoke-work
           test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
-          pack="gnss-prep-pack-$PACK_SUFFIX"
-          digest="$(awk -F '"' -v key="$PACK_DIGEST" '$1 ~ (key "[[:space:]]*=") { print $2 }' command/internal/core/preppack_digests.go)"
-          test "${#digest}" = 64
-          curl -fsSL --max-time 120 --max-filesize 75000000 -o "$pack" \
-            "https://github.com/suraj-singh12/gnss-android-tracking/releases/download/preparation-pack-v1.1.0/$pack"
-          if command -v sha256sum >/dev/null; then
-            echo "$digest  $pack" | sha256sum -c -
-          else
-            echo "$digest  $pack" | shasum -a 256 -c -
-          fi
-          if [[ "$pack" == *.zip ]]; then
-            unzip -q "$pack"
-          else
-            tar -xzf "$pack"
-          fi
-          export GNSS_ISSUE113_PACK="$GITHUB_WORKSPACE/${pack%.*}"
-          export GNSS_ISSUE113_PACK="${GNSS_ISSUE113_PACK%.tar}"
+          active="$(node -p "require('./native-smoke-work/native-command-smoke.json').active_pack.dir")"
+          export GNSS_ISSUE113_PACK="$GITHUB_WORKSPACE/native-smoke-work/packs/$active"
+          test -d "$GNSS_ISSUE113_PACK/bin"
           (cd command && go test -json ./internal/core -count=1 \
             -run 'TestPreparation(Regional|RegionUnion|Cover|Numeric|Approval)') \
             | tee native-smoke-work/map-preparation.jsonl

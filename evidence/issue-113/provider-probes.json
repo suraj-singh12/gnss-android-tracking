@@ -1,0 +1,50 @@
+{
+  "Gangtok": {
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N27_00_E088_00_DEM/Copernicus_DSM_COG_10_N27_00_E088_00_DEM.tif",
+    "response": "000 0",
+    "stderr": "curl: (56) CONNECT tunnel failed, response 403",
+    "exit": 56
+  },
+  "Delhi": {
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N28_00_E077_00_DEM/Copernicus_DSM_COG_10_N28_00_E077_00_DEM.tif",
+    "response": "000 0",
+    "stderr": "curl: (56) CONNECT tunnel failed, response 403",
+    "exit": 56
+  },
+  "Andorra": {
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N42_00_E001_00_DEM/Copernicus_DSM_COG_10_N42_00_E001_00_DEM.tif",
+    "response": "000 0",
+    "stderr": "curl: (56) CONNECT tunnel failed, response 403",
+    "exit": 56
+  },
+  "distribution": {
+    "url": "https://copernicus-dem-30m.s3.amazonaws.com/readme.html",
+    "response": "000 0",
+    "stderr": "curl: (56) CONNECT tunnel failed, response 403",
+    "exit": 56
+  },
+  "registry": {
+    "url": "https://registry.opendata.aws/copernicus-dem/",
+    "response": "000 0",
+    "stderr": "curl: (56) CONNECT tunnel failed, response 403",
+    "exit": 56
+  },
+  "license": {
+    "url": "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM",
+    "response": "000 0",
+    "stderr": "curl: (56) CONNECT tunnel failed, response 403",
+    "exit": 56
+  },
+  "geofabrik": {
+    "url": "https://download.geofabrik.de/index-v1.json",
+    "response": "000 0",
+    "stderr": "curl: (56) CONNECT tunnel failed, response 403",
+    "exit": 56
+  },
+  "worldcover": {
+    "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N27E087_Map.tif",
+    "response": "000 0",
+    "stderr": "curl: (56) CONNECT tunnel failed, response 403",
+    "exit": 56
+  }
+}

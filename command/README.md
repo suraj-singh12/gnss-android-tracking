@@ -584,6 +584,38 @@ requires source notices for distribution and adapted products; it is not public
 domain. A future GLO-30 adapter must retain that notice and EGM2008 metadata rather
 than relabelling heights as the EGM96 supported by the current HGT path.
 
+#### Enhanced preparation source and elevation limits (#113)
+
+Enhanced preparation keeps Mapzen Skadi's composite EGM96 data. GLO-30
+qualification remains incomplete. Its EGM2008 surface heights would require
+separate qualification and accurate provenance before adoption. The enhanced
+planner compares verified reusable Geofabrik sources and tests the footprint
+against the map rectangle with a 0.02° halo. Two bounded extracts can be used
+when their actual footprints and bounds cover the whole area, the headers
+identify the same replication stream/sequence/time and object and reference
+validation succeeds. Large or incompatible regional inputs can still prevent
+preparation. The regional path remains independent of Overpass. The legacy
+ways-only Overpass output does not meet the enhanced feature requirements.
+
+WorldCover uses a 0.01° processing halo plus two native pixels and acquires
+version-validated ranges when available. The bounded full-object fallback uses
+the original map allowance. Classes are processed as categorical values and the
+local crop retains native source pixels, georeferencing and nodata. The download
+estimate includes potential fallback bytes. Provider sizes that cannot be
+estimated use the existing unknown-estimate experience.
+
+GTERR001 still stores a signed 16-bit integer metre per native one-arcsecond
+sample, with `−32768` marking a void. The maximum remains 4,194,304 samples and
+the same file-byte limit, including the one-sample numeric halo. A rectangular
+grid can now exceed 2,048 columns or rows within that total. Unsupported sizes
+fail explicitly when the elevation source is available. The shipped enhanced
+reader and Format 2 validator accept existing grids. Earlier Command versions
+with a fixed 2,048-per-axis guard will reject new grids beyond that axis limit.
+The current reader and package round trip were tested at 2,547 × 1,297 samples
+for a synthetic 20 km-radius request at 59.5°N. Refer to the qualification
+report for coverage, precision, acquisition measurements and remaining gates.
+[Issue #113 evidence](../evidence/issue-113/REPORT.md)
+
 Supported fallback: operator-supplied **uncompressed SRTM HGT**, square 1201×1201
 (3 arc sec, ~93 m north–south) or 3601×3601 (1 arc sec, ~31 m) signed int16 big-endian
 metres. Filename `N28E077.hgt` is the southwest tile corner; first row is north.
