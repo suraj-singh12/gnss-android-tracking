@@ -19,7 +19,49 @@ circle. Before a plan exists the preview shows a labelled *Map preview* empty st
 a failed or unsupported plan shows its reason instead of a blank canvas. Longitude wraps at the antimeridian. A request reaching the poles or outside
 Web Mercator coverage receives a specific refusal, without truncation.
 
-Acknowledge the initial 5 MB allowance, then **Preview & Download**. The primary action validates the local geographic plan before acquisition; Preview remains available in coverage details. The cumulative network allowance starts at **5,000,000 bytes per logical job**, across vectors, DEM, source discovery, errors, retries and fallback. Actual sizes may be unknown; an oversized announced response stops before its body is read, and unknown responses stop at the allowance. Additional explicit approval is required before escalation. Preparation automatically reuses verified exact geographic chunks and covering indexed sources, then tries bounded Overpass (OSM ways only) and independent Skadi/HGT terrain. A valid empty OSM response is successfully acquired sparse
+### Get a Map experience (both map modes, #111)
+
+The same Get a Map flow serves the default (legacy, Format 1) launch and the
+`-enhanced-map` (Format 2) launch; only the acquisition pipeline behind it differs.
+
+1. **Location.** Place search (Enter or **Search**) lists results as rows; choosing one
+   sets the centre. Coordinates typed in the same field (`28.6139, 77.2090`,
+   `28.6139° N, 77.2090° E`, `40.7128 N; 74.0060 W`) set it directly and never reach
+   the search provider. Failures and empty results say so and offer coordinates.
+2. **Geographic preview.** Changing the centre or radius redraws the planned geodesic
+   boundary to scale on OpenStreetMap Standard tiles, fetched by the browser for the
+   visible viewport only, with attribution and a "Preview only" label: the tiles are
+   never stored, prefetched or part of the download ([OSMF Tile Usage
+   Policy](https://operations.osmfoundation.org/policies/tiles/)). Launch with
+   `-map-preview-tiles <https URL template>` to use another source, or
+   `-map-preview-tiles ""` to turn the online preview off. Without internet (or with
+   it off) the boundary stays on the grid with an explanation.
+3. **One approval.** The **Download size** card shows the estimated total and its
+   parts: legacy shows the most this map can need (`/local/map-estimate`: the regional
+   extract used when Overpass is unavailable, plus uncached terrain tiles); enhanced
+   shows the one-time preparation tools, regional extract, terrain and land cover not
+   yet cached (`/local/map-prepare-estimate`). **Download map · N MB** is the only
+   approval: the dashboard sets the map's transfer allowance to the 1 GB per-map
+   ceiling, so a download that needs more than estimated continues without another
+   prompt and stops only at the hard limit. Disk admission, integrity checks and
+   cancellation are unchanged.
+4. **Progress.** One segmented bar from bytes the job ledger actually received:
+   green done, orange active, grey waiting; processing steps without byte counts show
+   no percentage. Parts served from verified local data show as already on this Command.
+5. **Completion** opens **My Maps** with *Map download finished* and the new map tagged
+   **New**. The active map is not changed; selecting the new row uses it. Source voids
+   or absent products are stated as a coverage limitation.
+6. **Failure** stays on Get a Map with the plain cause, technical detail folded away and
+   **Retry**. Retry continues the unchanged acquisition with the same approval: legacy
+   reuses every completed chunk and resumes an interrupted regional extract; enhanced
+   reuses the verified cache, resumes the extract and resumes the tools download.
+   Changing the area discards the Retry. A legacy job keeps its partial row in My Maps
+   until Retry completes it; nothing incomplete is reported as finished.
+
+The terrain toggle is shown in legacy mode only; enhanced maps always include terrain
+and land cover. Installing preparation tools never switches the mode.
+
+Preparation automatically reuses verified exact geographic chunks and covering indexed sources, then tries bounded Overpass (OSM ways only) and independent Skadi/HGT terrain. A valid empty OSM response is successfully acquired sparse
 coverage; missing `elements`, incomplete remarks, malformed geometry, timeouts and
 HTTP errors are failures. On Overpass failure, Command automatically discovers the smallest single covering Geofabrik regional polygon from its machine-readable index and tries its supported `.osm.pbf` extract. Polygon holes/boundaries are checked, not merely overlapping bounding boxes. A larger parent region may be necessary at borders. Unsupported boundary/dateline geometries remain gaps rather than invented coverage. Public providers have no SLA. HTTP 429/503 Retry-After extends the local cooldown; explicit
 retry is required. Skadi retains the existing bounded three-attempt transient retry,
@@ -86,8 +128,8 @@ The main Map & Layers dialog shows the active map/completeness and three choices
 Saved Maps selector activates the map. Retry Missing, Export and confirmed Delete
 use that same selection. There is no Reuse button. Legacy rectangles/GeoJSON/DEM
 and provider details remain in disclosures; the Layers toolbar keeps visibility
-independent of availability. **Use saved areas** activates durably committed partial data;
-**Stop download** stops the current request and retains every verified asset.
+independent of availability. Selecting a partial map in My Maps uses its durably
+committed data; **Stop download** stops the current request and retains every verified asset.
 
 The logical-job transfer ledger is an additive `offline_map_transfers` child of the existing map library and
 survives browser loss, retries and Command restart. It reserves at most 32 KiB
@@ -101,10 +143,11 @@ and avoids unaccounted HTTP/2 stream-window buffering. Native wire-level limits
 remain part of field acceptance. Unverified redirects are refused. Regional latest-file redirects are limited to
 two authenticated publisher download hosts with the same dataset path/identity
 (or its dated snapshot); the same cumulative gate applies on every hop. No response
-is drained past consent. Known large fallback announces its **cumulative** required
-allowance; the operator must approve it before retry. Unknown lengths stop at the
-approved cap and request another bounded increase. No fake aggregate percentage or
-ETA. Legacy online previews are limited to 5 MB; use the primary radius path for
+is drained past consent. The API still announces a **cumulative** required allowance
+(HTTP 409) when a job's allowance is too small; the dashboard approves the 1 GB ceiling
+once when the operator presses Download map, so it never needs to escalate. Unknown
+lengths stop at the approved cap. Progress percentages weigh only parts with an
+estimate and say when actual bytes exceed it; there is no ETA. Legacy online previews are limited to 5 MB; use the primary radius path for
 larger approved acquisition. Subsequent legacy DEM uses the same saved-map ledger,
 including its recorded vector source bytes. Source-attempt history retains the latest
 64 records across retry/restart, with an explicit omitted-record count for older history.
@@ -116,10 +159,16 @@ Overpass attempt or redundant allowance approval. Local Overpass cooldown is nev
 classified as an upstream failure that selects a regional fallback. Budgeted Overpass
 uses a 45-second query budget and 70-second HTTP deadline to allow provider queueing;
 legacy synchronous preview keeps its 20/25-second budgets.
-Regional download has a five-minute limit and a one-minute publisher cooldown,
-extended by Retry-After. Overpass retains its ten-second cooldown; Skadi retains
+Regional download is resumable: an interrupted extract keeps its received part
+(`regional-<id>.partial`, with the publisher's ETag/Last-Modified) and Retry continues
+with an HTTP Range request guarded by If-Range; a changed publisher object restarts
+from zero and a prefix without a validator is discarded. A transfer receiving nothing
+for 90 seconds stops; the whole transfer is bounded at 55 minutes. Abandoned partial
+files are removed after seven days. A non-success publisher response sets a one-minute
+cooldown, extended by Retry-After. Overpass retains its ten-second cooldown; Skadi retains
 three bounded attempts and its independent six-minute/processing limits. Chunk
-requests/import indexing have a ten-minute deadline. These extensions apply only
+requests have a 60-minute deadline (to fit a slow regional transfer; Stop cancels at
+any time) and import indexing a ten-minute deadline. These extensions apply only
 to local preparation routes, not GNSS ingestion. Regional transfer/indexing requires
 3 GB free-space admission, at most 1 GB total source input, eight verified source
 revisions and 512 MiB supported-way geometry. Full-source indexing retains its

@@ -3734,7 +3734,9 @@ async function enhancedPackStatus() {
   return enhancedPrep.pack;
 }
 function enhancedMode() {
-  return enhancedPrep.capable === true && !!enhancedPrep.pack && !$("prep-use-legacy")?.checked;
+  // the launch option alone selects the enhanced workflow; missing preparation
+  // tools are part of its single approval (#111), never a separate mode
+  return enhancedPrep.capable === true && !$("prep-use-legacy")?.checked;
 }
 function updatePrepMode() {
   // The shared Get a Map (getmap.js) owns tools, approval, progress and
@@ -4177,7 +4179,8 @@ function initializeMapModal() {
     )
       body.scrollTop = 0;
     form.hidden = acquiring || approval;
-    optional.hidden = acquiring || approval;
+    // enhanced maps always include terrain; the toggle is legacy-only (#111)
+    optional.hidden = acquiring || approval || enhancedMode();
     precise.hidden = true;
     consent.hidden = true;
     $("map-preparation-status").hidden = acquiring || approval;

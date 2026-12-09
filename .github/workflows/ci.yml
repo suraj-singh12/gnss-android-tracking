@@ -305,6 +305,7 @@ jobs:
           node test-tools/integration/map-download-ui.cjs
           node test-tools/integration/map-radius-ui.cjs
           node test-tools/integration/map-mode-isolation.cjs
+          node test-tools/integration/getmap-flow.cjs
           export GNSS_SYNC_REPORT="$RUNNER_TEMP/gnss-test-reports/sync-process-browser.json"
           (cd command && go test -c -o "$RUNNER_TEMP/gnss-sync-reference" ./internal/core)
           export GNSS_SYNC_REFERENCE_BINARY="$RUNNER_TEMP/gnss-sync-reference"

@@ -59,7 +59,7 @@ const GetMap = (() => {
     const seq = ++state.previewSeq;
     const cfg = await config();
     if (seq !== state.previewSeq) return;
-    const host = document.querySelector("#map-settings .map-selection-preview");
+    const host = $("map-preview")?.closest(".map-selection-preview");
     const svgEl = $("map-preview");
     if (!host || !svgEl || !plan?.circle?.length) return;
     let layer = host.querySelector(".getmap-tiles");
@@ -153,7 +153,7 @@ const GetMap = (() => {
   }
   function clearPreview() {
     state.previewSeq++;
-    const host = document.querySelector("#map-settings .map-selection-preview");
+    const host = $("map-preview")?.closest(".map-selection-preview");
     if (!host) return;
     host.querySelector(".getmap-tiles")?.replaceChildren();
     host.querySelector(".getmap-overlay")?.replaceChildren();
@@ -244,8 +244,12 @@ const GetMap = (() => {
         ["Terrain & elevation", `${data.dem_tiles - data.dem_cached} of ${data.dem_tiles} tiles to download`, mb(data.dem_download_bytes)],
         ["Land cover", `${data.landcover_tiles - data.landcover_cached} of ${data.landcover_tiles} tiles to download`, mb(data.landcover_download_bytes)],
       );
-      const reused = (data.region_cached ? data.region_bytes || 1 : data.region_partial_bytes || 0) + data.dem_cached + data.landcover_cached;
-      if (reused) list.push(["Already on this Command", "verified data, reused", "not downloaded again"]);
+      const reused = [
+        data.region_cached ? "regional extract" : data.region_partial_bytes ? `${mb(data.region_partial_bytes)} of the extract` : "",
+        data.dem_cached ? `${data.dem_cached} terrain tile${data.dem_cached === 1 ? "" : "s"}` : "",
+        data.landcover_cached ? `${data.landcover_cached} land cover tile${data.landcover_cached === 1 ? "" : "s"}` : "",
+      ].filter(Boolean);
+      if (reused.length) list.push(["Already on this Command", reused.join(", "), "reused"]);
       disk = `Needs about ${mb(data.estimated_storage_bytes)} of disk${data.free_disk_bytes ? `; ${mb(data.free_disk_bytes)} free` : ""}.`;
       c.append(head("Download size", "≈ " + mb(total)));
     } else {
@@ -254,8 +258,12 @@ const GetMap = (() => {
       list = [["Map data", data.chunks_cached === data.chunks ? "already on this Command" : `OpenStreetMap · ${regional}`, mb(data.vector_bytes)]];
       if (data.dem_tiles !== undefined)
         list.push(["Terrain & elevation", `${data.dem_tiles - data.dem_cached} of ${data.dem_tiles} tiles to download`, mb(data.terrain_bytes)]);
-      const reused = (data.chunks_cached || 0) + (data.dem_cached || 0) + (data.region_partial_bytes ? 1 : 0);
-      if (reused) list.push(["Already on this Command", "verified data, reused", "not downloaded again"]);
+      const reused = [
+        data.chunks_cached ? `${data.chunks_cached} of ${data.chunks} map areas` : "",
+        data.region_partial_bytes ? `${mb(data.region_partial_bytes)} of the extract` : "",
+        data.dem_cached ? `${data.dem_cached} terrain tile${data.dem_cached === 1 ? "" : "s"}` : "",
+      ].filter(Boolean);
+      if (reused.length) list.push(["Already on this Command", reused.join(", "), "reused"]);
       disk = `Regional processing needs up to 3 GB of free disk${data.free_disk_bytes ? `; ${mb(data.free_disk_bytes)} free` : ""}.`;
       c.append(head("Download size", "up to " + mb(total)));
     }
@@ -296,7 +304,10 @@ const GetMap = (() => {
     const doneWeight = parts.reduce((n, p) => n + (["done", "reused", "absent"].includes(p.state) ? p.expected || 0 : Math.min(p.received || 0, p.expected || 0)), 0);
     const downloading = parts.some((p) => p.state === "active");
     const stepActive = steps.find((s) => s.state === "active");
+    const first = !$("getmap-status")?.querySelector(".getmap-bar");
     const c = card(opts.failed ? "error" : "");
+    // the card replaces the size card below the preview: bring it into view once
+    if (first || opts.failed) requestAnimationFrame(() => c.scrollIntoView({ block: "nearest" }));
     const bar = node("div", "getmap-bar");
     bar.setAttribute("role", "progressbar");
     bar.setAttribute("aria-label", "Map download progress");
@@ -661,9 +672,10 @@ const GetMap = (() => {
         tag.textContent = "New";
         tag.classList.remove("warn");
       }
-      row.scrollIntoView({ block: "nearest" });
+
     }
-    primary("Download map", { disabled: true });
+    requestAnimationFrame(() => banner.scrollIntoView({ block: "start" }));
+    primary("Download map");
     state.lastFinished = result;
   }
 
