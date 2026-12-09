@@ -11,6 +11,10 @@ on:
         description: Run native map fixtures and bounded live-provider qualification only
         type: boolean
         default: false
+      independent_elevation:
+        description: Run only the bounded independent GLO-30 decoder and mask checks
+        type: boolean
+        default: false
 concurrency:
   group: gnss-integrated-v2-${{ github.ref }}
   cancel-in-progress: true
@@ -20,10 +24,32 @@ env:
   SOURCE_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
   native-provider-qualification:
-    if: ${{ inputs.qualification_only }}
+    if: ${{ inputs.qualification_only && !inputs.independent_elevation }}
     uses: ./.github/workflows/native-command-acceptance.yml
     with:
       live_providers: true
+  independent-elevation-qualification:
+    if: ${{ inputs.qualification_only && inputs.independent_elevation }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Read native samples with an independent TIFF decoder
+        run: |
+          set -euo pipefail
+          python -m pip install tifffile==2025.6.11 imagecodecs==2025.3.30 pypdf==5.6.1
+          python test-tools/integration/glo30-source-check.py evidence/issue-113/glo30-native-samples.json \
+            | tee "$RUNNER_TEMP/glo30-independent.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GLO30-independent-qualification
+          path: ${{ runner.temp }}/glo30-independent.jsonl
   map-software-acceptance:
     if: ${{ !inputs.qualification_only }}
     # Required software gate: no dependency on public-provider uptime.
