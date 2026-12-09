@@ -153,7 +153,10 @@ func (s *Store) acquireVector(ctx context.Context, p *mapProvider, id string, c 
 	// a ledger URL is never used as an arbitrary download address.
 	transfer, _ := s.transferState(id)
 	previousURL, _ := url.Parse(transfer.Source)
-	resumeRegional := transfer.Allowance > mapConsentBytes && previousURL != nil && strings.HasSuffix(previousURL.Path, ".osm.pbf")
+	// When the kept regional extract was complete but refused by this engine's
+	// resource budget, Retry tries Overpass again first (#111): a provider
+	// recovery is used instead of repeating a fallback that cannot complete.
+	resumeRegional := transfer.Allowance > mapConsentBytes && previousURL != nil && strings.HasSuffix(previousURL.Path, ".osm.pbf") && !refusedRegionalKept(s.path+".map-cache")
 	var b []byte
 	var overpassErr error
 	if resumeRegional {
@@ -395,8 +398,12 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 	path := partial
 	// The complete file is discarded once indexed or proven invalid; an
 	// interruption while indexing keeps it so Retry needs no new transfer.
+	var indexErr error
 	defer func() {
-		if ctx.Err() == nil {
+		// keep a complete, valid extract this engine refused on a resource
+		// budget: Retry then needs no new transfer (removed after 7 days)
+		budget := indexErr != nil && regexpBudget.MatchString(indexErr.Error())
+		if ctx.Err() == nil && !budget {
 			discardPartial(partial)
 		}
 	}()
@@ -415,6 +422,7 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 		crop = expanded
 	}
 	src, e := s.indexPBF(ctx, path, osmSource{Name: candidate.Properties.Name, URL: address, Footprint: candidate.Geometry}, emit, crop)
+	indexErr = e
 	return src, e
 }
 func admitPBFPlan(src osmSource, mode string, c mapCircle) (mapPlan, error) {

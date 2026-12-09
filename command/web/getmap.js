@@ -442,6 +442,8 @@ const GetMap = (() => {
   }
   function plainCause(message) {
     const m = String(message || "");
+    if (/regional fallback/i.test(m) && /budget|exceeds|cache full/i.test(m))
+      return "Overpass, the usual source of this map data, is unavailable, and the regional extract used instead is too large for the standard map engine to process for this area. Retry when Overpass is available again; the extract is kept and is not downloaded again.";
     if (/cooldown/i.test(m)) return "A map data provider asked Command to wait before the next request. Retry in a minute.";
     if (/insufficient disk/i.test(m)) return "There is not enough free disk space on this computer for this map.";
     if (/1 GB/i.test(m)) return `This map would need more than the ${mb(LIMIT)} limit. Choose a smaller area.`;
@@ -487,46 +489,62 @@ const GetMap = (() => {
       part.state = "active";
       let attempted = false;
       try {
-        for (const [i, c] of todo.entries()) {
+        for (let i = 0, spacingRetry = false; i < todo.length; i++) {
+          const c = todo[i];
           if (signal.aborted) throw Error("stopped");
           draw(`${part.label}: area ${i + 1} of ${todo.length}`);
-          const response = await fetch(`/local/maps/${encodeURIComponent(run.id)}/chunks/${c.key}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
-            body: JSON.stringify({ layer: part.key }),
-            signal,
-          });
-          if (!response.ok) throw Error((await response.json().catch(() => ({}))).message || `HTTP ${response.status}`);
-          const reader = response.body.getReader(),
-            decoder = new TextDecoder();
-          let pending = "",
-            done = false,
-            overpass = false,
-            last = 0;
-          for (;;) {
-            const { value, done: end } = await reader.read();
-            pending += decoder.decode(value, { stream: !end });
-            const lines = pending.split("\n");
-            pending = lines.pop();
-            for (const line of lines) {
-              if (!line) continue;
-              const ev = JSON.parse(line);
-              if (ev.stage === "bounded Overpass request") overpass = true;
-              if (ev.received_bytes) {
-                ledger = Math.max(ledger, ev.received_bytes);
-                part.received = ledger - base;
+          try {
+            const response = await fetch(`/local/maps/${encodeURIComponent(run.id)}/chunks/${c.key}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+              body: JSON.stringify({ layer: part.key }),
+              signal,
+            });
+            if (!response.ok) throw Error((await response.json().catch(() => ({}))).message || `HTTP ${response.status}`);
+            const reader = response.body.getReader(),
+              decoder = new TextDecoder();
+            let pending = "",
+              done = false,
+              overpass = false,
+              last = 0;
+            for (;;) {
+              const { value, done: end } = await reader.read();
+              pending += decoder.decode(value, { stream: !end });
+              const lines = pending.split("\n");
+              pending = lines.pop();
+              for (const line of lines) {
+                if (!line) continue;
+                const ev = JSON.parse(line);
+                if (ev.stage === "bounded Overpass request") overpass = true;
+                if (ev.received_bytes) {
+                  ledger = Math.max(ledger, ev.received_bytes);
+                  part.received = ledger - base;
+                }
+                if (ev.stage === "failed") {
+                  // the local one-request-per-ten-seconds spacing is not a failure:
+                  // wait it out once and repeat the same area
+                  if (/provider cooldown active/i.test(ev.error || "") && !spacingRetry) throw Object.assign(Error(ev.error), { spacing: true });
+                  throw Error(ev.error || "map area failed");
+                }
+                if (ev.stage === "complete") done = true;
+                if (performance.now() - last > 250) {
+                  last = performance.now();
+                  draw(`${part.label}: area ${i + 1} of ${todo.length}`);
+                }
               }
-              if (ev.stage === "failed") throw Error(ev.error || "map area failed");
-              if (ev.stage === "complete") done = true;
-              if (performance.now() - last > 250) {
-                last = performance.now();
-                draw(`${part.label}: area ${i + 1} of ${todo.length}`);
-              }
+              if (end) break;
             }
-            if (end) break;
+            if (!done) throw Error("response lost; verified areas are kept");
+            attempted = overpass;
+          } catch (e) {
+            if (!e.spacing) throw e;
+            spacingRetry = true;
+            draw(`${part.label}: waiting for the provider's request spacing`);
+            await wait(10500, signal);
+            i--;
+            continue;
           }
-          if (!done) throw Error("response lost; verified areas are kept");
-          attempted = overpass;
+          spacingRetry = false;
           // the provider allows one vector request per ten seconds
           if (part.key === "vector" && attempted && i < todo.length - 1) {
             draw(`${part.label}: waiting for the provider's request spacing`);

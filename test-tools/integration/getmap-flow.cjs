@@ -228,6 +228,9 @@ async function legacy(context) {
     else if (layer === "vector" && s.attempt === 0) {
       await new Promise((r) => setTimeout(r, 1200)); // hold mid-transfer for the progress capture
       events = [{ stage: "receiving", received_bytes: 30e6 }, { stage: "failed", error: "regional source transfer interrupted after 30000000 of 40000000 bytes (unexpected EOF); the received part is kept and Retry continues from it" }];
+    } else if (layer === "vector" && !s.spaced) {
+      s.spaced = true; // Retry right after a provider attempt meets the local spacing
+      events = [{ stage: "failed", error: "provider cooldown active; wait before another request" }];
     } else if (layer === "vector") events = [{ stage: "receiving", received_bytes: 44e6 }, { stage: "complete" }];
     else events = [{ stage: "receiving", received_bytes: (s.attempt ? 56e6 : 42e6) }, { stage: "complete" }];
     if (events.at(-1).stage === "complete") {
@@ -267,10 +270,11 @@ async function legacy(context) {
   await page.screenshot({ path: path.join(shots, "getmap-legacy-failed.png") });
   s.attempt = 1;
   await page.locator("#download-map").click();
+  await page.waitForFunction(() => /request spacing/.test(document.querySelector("#getmap-status")?.textContent || ""), null, { timeout: 15000 });
   await finishedInMyMaps(page, activeID, "legacy");
   assert.equal(s.jobs, 1, "Retry continues the same map job");
   assert.deepEqual(s.approvals, [1e9, 1e9], "the one approval is the per-map ceiling; Retry reuses it");
-  assert.deepEqual(s.chunks, ["0:vector:a", "0:vector:b", "0:terrain:a", "0:terrain:b", "1:vector:b"], "Retry acquires only the area that was missing");
+  assert.deepEqual(s.chunks, ["0:vector:a", "0:vector:b", "0:terrain:a", "0:terrain:b", "1:vector:b", "1:vector:b"], "Retry acquires only the missing area, waiting out the provider spacing once instead of failing");
   assert.deepEqual(dialogs, [], "no approval prompt at any point");
   assert.deepEqual(errors, []);
   await page.close();

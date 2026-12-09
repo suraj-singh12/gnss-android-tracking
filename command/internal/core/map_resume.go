@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -82,6 +83,9 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 	if existing == 0 {
 		discardPartial(partial)
 		rec = partialRecord{}
+	}
+	if existing > 0 && existing == rec.Total && rec.URL != "" {
+		return rec.URL, existing, nil // complete and verified-size: no new transfer
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -241,4 +245,24 @@ func parseContentRange(v string) (start, total int64, ok bool) {
 		return 0, 0, false
 	}
 	return s, t, true
+}
+
+// regexpBudget recognises the legacy engine's resource-budget refusals.
+var regexpBudget = regexp.MustCompile(`budget|exceeds|cache full`)
+
+// refusedRegionalKept reports whether cache holds a complete regional extract
+// kept after the engine refused it on a resource budget.
+func refusedRegionalKept(cache string) bool {
+	paths, _ := filepath.Glob(filepath.Join(cache, "regional-*.partial"))
+	for _, p := range paths {
+		var rec partialRecord
+		raw, err := os.ReadFile(p + ".json")
+		if err != nil || json.Unmarshal(raw, &rec) != nil {
+			continue
+		}
+		if st, err := os.Stat(p); err == nil && rec.Total > 0 && st.Size() == rec.Total {
+			return true
+		}
+	}
+	return false
 }
