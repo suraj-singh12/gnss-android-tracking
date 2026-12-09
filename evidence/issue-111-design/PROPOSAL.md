@@ -141,3 +141,27 @@ The issues found during review and corrected before submission:
 - The narrow captures use the existing compact header, unchanged.
 - CJK result text was rendered with Noto Sans SC added to the capture environment. Operator
   machines use their system fonts.
+
+## Addendum: operator approval and final decisions (9 December 2026)
+
+The proposal is **approved**. The operator's final decisions replace anything above
+that conflicts with them:
+
+- **Both modes.** All six improvements (search and coordinates, geographic preview,
+  one approval, unified progress, My Maps completion, Retry) apply to the legacy
+  default and to `-enhanced-map`. Only the acquisition pipeline differs.
+  **D6 is withdrawn**: the legacy 5 MB step-by-step approval is replaced in the
+  dashboard by the single approval up to the 1 GB per-map ceiling.
+- **D1:** option A, OSM Standard raster tiles fetched by the browser. This is configurable
+  with `-map-preview-tiles`; an empty value turns it off.
+- **D2:** approved. One press of *Download map · N MB*. The allowance is the 1 GB ceiling.
+  Exceeding the estimate never prompts.
+- **D3:** approved. The terrain toggle is removed in enhanced mode and kept in legacy mode.
+- **D4:** approved. Enhanced reports per-part bytes. Legacy reports ledger bytes per layer.
+- **D5:** approved. Completion never activates the new map.
+- **Architecture protection.** Both pipelines and formats stay separate. Installing tools
+  never enables enhanced mode. All integrity, storage, resource-limit and cancellation
+  safeguards remain.
+
+Implementation: PR #112. The design inventory is in `docs/design-system.md`, section
+"Get a Map, both map modes — Issue #111".
