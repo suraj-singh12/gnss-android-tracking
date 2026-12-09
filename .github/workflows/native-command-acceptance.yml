@@ -4,6 +4,11 @@ on:
   pull_request:
     branches: [dev]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      live_providers:
+        type: boolean
+        default: false
 
 jobs:
   native-command:
@@ -58,7 +63,7 @@ jobs:
             -run 'TestPreparation(Regional|RegionUnion|Cover|Numeric|Approval)') \
             | tee native-smoke-work/map-preparation.jsonl
       - name: Qualify live map providers for issue 113
-        if: github.head_ref == 'devX/issue-113-map-acquisition'
+        if: ${{ inputs.live_providers }}
         continue-on-error: true
         shell: bash
         env:
