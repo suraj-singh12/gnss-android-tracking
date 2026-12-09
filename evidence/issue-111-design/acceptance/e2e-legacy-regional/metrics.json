@@ -1,0 +1,250 @@
+{
+  "mode": "legacy",
+  "label": "legacy-regional",
+  "proxy": "http://127.0.0.1:18999",
+  "started": "2026-12-09T04:36:27.694Z",
+  "steps": [
+    {
+      "t": "2026-12-09T04:36:31.572Z",
+      "m": "centre from search",
+      "lat": "28.6317695",
+      "lon": "77.2193804"
+    },
+    {
+      "t": "2026-12-09T04:36:32.417Z",
+      "m": "preview and estimate",
+      "online": true,
+      "tiles_requested": 12
+    },
+    {
+      "t": "2026-12-09T04:36:33.267Z",
+      "m": "download pressed (the single approval)"
+    },
+    {
+      "t": "2026-12-09T04:37:07.198Z",
+      "m": "stop pressed mid-transfer",
+      "active": "Map data42 MB of 226 MB"
+    },
+    {
+      "t": "2026-12-09T04:37:09.114Z",
+      "m": "retry pressed"
+    },
+    {
+      "t": "2026-12-09T04:39:35.725Z",
+      "m": "retry ended in failure",
+      "text": "Map download did not finish\nMap data\nstopped at 226 MB\nTerrain & elevation\n6.0 MB\n\nOverpass, the usual source of this map data, is unavailable, and the regional extract used instead is too large for the standard map engine to process for this area. Retry when Overpass is available again; the extract is kept and is not downloaded again.\n\nNothing incomplete was added as a finished map, and your exis"
+    },
+    {
+      "t": "2026-12-09T04:39:35.777Z",
+      "m": "second retry pressed (Overpass still unavailable)"
+    },
+    {
+      "t": "2026-12-09T04:39:41.156Z",
+      "m": "Overpass available again"
+    },
+    {
+      "t": "2026-12-09T04:40:32.271Z",
+      "m": "recovery retry",
+      "attempt": 1,
+      "outcome": "finished",
+      "technical": ""
+    },
+    {
+      "t": "2026-12-09T04:40:32.280Z",
+      "m": "recovery retry ended",
+      "finished": true
+    },
+    {
+      "t": "2026-12-09T04:40:32.289Z",
+      "m": "finished",
+      "banner": "Map download finished\nOSM 28.6317695, 77.2193804 · 1000 m radius is saved below. Your current map is unchanged; select the new map to use it.",
+      "my_maps_selected": true,
+      "active_unchanged": true,
+      "new_row": "OSM 28.6317695, 77.2193804 · 1000 m radius"
+    },
+    {
+      "t": "2026-12-09T04:42:01.818Z",
+      "m": "done"
+    }
+  ],
+  "capability": {
+    "enabled": false
+  },
+  "packs_before": null,
+  "active_map": "f9b7a869-4003-4d6a-bcc6-f516f134019a",
+  "search_results": [
+    "Connaught Place\nNew Delhi, Delhi, 110001, India",
+    "康樂廣場 Connaught Place\n政府山 Government Hill, 中環 Central, 中西區 Central and Western District, 香港島 Hong Kong Island, 香港 Hong Kong, 中国",
+    "康樂廣場 Connaught Place\n中環 Central, 中西區 Central and Western District, 香港島 Hong Kong Island, 香港 Hong Kong, 中国"
+  ],
+  "centre": {
+    "lat": "28.6317695",
+    "lon": "77.2193804"
+  },
+  "preview": {
+    "online": true,
+    "tiles_requested": 12,
+    "tiles_total": 18
+  },
+  "estimate": {
+    "button": "Download map · up to 238 MB",
+    "card": "Download size\nup to 238 MB\nMap dataOpenStreetMap · Northern Zone extract if Overpass is unavailable\n226 MB\nTerrain & elevation1 of 1 tiles to download\n13 MB\n\nRegional processing needs up to 3 GB of free disk; 85 GB free. Download map approves this once: if the area needs more than estimated, Command continues without asking again, up to the 1 GB limit per map. Overpass normally transfers far less than this figure."
+  },
+  "before_stop": [
+    {
+      "id": "radius-527d58bea856436ca572f3d32edfac93",
+      "source": "OSM 28.6317695, 77.2193804 · 1000 m radius",
+      "received": 42241538,
+      "approved": 1000000000,
+      "current_source": "https://download.geofabrik.de/asia/india/northern-zone/northern-zone-261208.osm.pbf",
+      "vector": 0,
+      "terrain": 0,
+      "chunks": 1
+    }
+  ],
+  "after_stop": [
+    {
+      "id": "radius-527d58bea856436ca572f3d32edfac93",
+      "source": "OSM 28.6317695, 77.2193804 · 1000 m radius",
+      "received": 42790402,
+      "approved": 1000000000,
+      "current_source": "https://download.geofabrik.de/asia/india/northern-zone/northern-zone-261208.osm.pbf",
+      "vector": 0,
+      "terrain": 0,
+      "chunks": 1
+    }
+  ],
+  "stop_run_ms": 35847,
+  "retry_failure": "Map download did not finish\nMap data\nstopped at 226 MB\nTerrain & elevation\n6.0 MB\n\nOverpass, the usual source of this map data, is unavailable, and the regional extract used instead is too large for the standard map engine to process for this area. Retry when Overpass is available again; the extract is kept and is not downloaded again.\n\nNothing incomplete was added as a finished map, and your existing maps are unchanged. Data already verified is kept, so Retry continues from there without asking for approval again. The partly downloaded map stays in My Maps marked as partial until Retry completes it.\n\nTechnical details",
+  "retry_failure_technical": "Overpass: resuming previously approved regional fallback; regional fallback: selected-area source node index exceeds 512 MiB disk or 8 MiB partition budget; existing maps retained",
+  "retry_ms": 146654,
+  "after_retry": [
+    {
+      "id": "radius-527d58bea856436ca572f3d32edfac93",
+      "source": "OSM 28.6317695, 77.2193804 · 1000 m radius",
+      "received": 231826730,
+      "approved": 1000000000,
+      "current_source": "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N28/N28E077.hgt.gz",
+      "vector": 0,
+      "terrain": 1,
+      "chunks": 1
+    }
+  ],
+  "second_retry": {
+    "ms": 5070,
+    "ledger": [
+      {
+        "id": "radius-527d58bea856436ca572f3d32edfac93",
+        "source": "OSM 28.6317695, 77.2193804 · 1000 m radius",
+        "received": 231826730,
+        "approved": 1000000000,
+        "current_source": "https://overpass-api.de/api/interpreter",
+        "vector": 0,
+        "terrain": 1,
+        "chunks": 1
+      }
+    ],
+    "text": "Map download did not finish\nMap data\nstopped at 226 MB\nTerrain & elevation\nalready on this Command\n\nOverpass, the usual source of this map data, is unavailable, and the regional extract used instead is too large for the standard map engine to process for this area. Retry when Overpass is available again; the extract is kept and is not downloaded again.\n\nNothing incomplete was added as a finished map, and your existing maps are unchanged. Data already verified is kept, so Retry continues from there without asking for approval again. The partly downloaded map stays in My Maps marked as partial until Retry completes it.\n\nTechnical details"
+  },
+  "recovery_attempts": [
+    {
+      "attempt": 1,
+      "outcome": "finished",
+      "ms": 51115,
+      "technical": ""
+    }
+  ],
+  "recovery": {
+    "ms": 51116,
+    "ledger": [
+      {
+        "id": "radius-527d58bea856436ca572f3d32edfac93",
+        "source": "OSM 28.6317695, 77.2193804 · 1000 m radius",
+        "received": 233805559,
+        "approved": 1000000000,
+        "current_source": "https://overpass-api.de/api/interpreter",
+        "vector": 1,
+        "terrain": 1,
+        "chunks": 1
+      }
+    ]
+  },
+  "finished": {
+    "banner": "Map download finished\nOSM 28.6317695, 77.2193804 · 1000 m radius is saved below. Your current map is unchanged; select the new map to use it.",
+    "my_maps_selected": true,
+    "active_unchanged": true,
+    "new_row": "OSM 28.6317695, 77.2193804 · 1000 m radius"
+  },
+  "reuse_estimate": {
+    "button": "Download map · up to 40 MB",
+    "card": "Download size\nup to 40 MB\nMap dataOpenStreetMap · Northern Zone extract if Overpass is unavailable\n40 MB\nTerrain & elevation0 of 1 tiles to download\n0 MB\nAlready on this Command226 MB of the extract, 1 terrain tile\nreused\n\nRegional processing needs up to 3 GB of free disk; 84.7 GB free. Download map approves this once: if the area needs more than estimated, Command continues without asking again, up to the 1 GB limit per map. Overpass normally transfers far less than this figure."
+  },
+  "reuse_ms": 87175,
+  "reuse_after": [
+    {
+      "id": "radius-c45c11126c1693680a76d7796c245c7f",
+      "source": "OSM 28.6317695, 77.2193804 · 2000 m radius",
+      "received": 6220993,
+      "approved": 1000000000,
+      "current_source": "https://overpass-api.de/api/interpreter",
+      "vector": 2,
+      "terrain": 2,
+      "chunks": 2
+    },
+    {
+      "id": "radius-527d58bea856436ca572f3d32edfac93",
+      "source": "OSM 28.6317695, 77.2193804 · 1000 m radius",
+      "received": 233805559,
+      "approved": 1000000000,
+      "current_source": "https://overpass-api.de/api/interpreter",
+      "vector": 1,
+      "terrain": 1,
+      "chunks": 1
+    }
+  ],
+  "dialogs": [],
+  "page_errors": [],
+  "libraries": [
+    {
+      "chunks": {
+        "requested": 2,
+        "vector": 2,
+        "terrain": 2
+      },
+      "bounds": [
+        77.19892678695163,
+        28.613723773877666,
+        77.23983401304838,
+        28.649815178040967
+      ],
+      "id": "radius-c45c11126c1693680a76d7796c245c7f",
+      "source": "OSM 28.6317695, 77.2193804 · 2000 m radius",
+      "created": "2026-12-09T04:40:34.156Z",
+      "bytes": 2848761
+    },
+    {
+      "chunks": {
+        "requested": 1,
+        "vector": 1,
+        "terrain": 1
+      },
+      "bounds": [
+        77.20915359351322,
+        28.622746642947796,
+        77.22960720648679,
+        28.640792345031862
+      ],
+      "id": "radius-527d58bea856436ca572f3d32edfac93",
+      "source": "OSM 28.6317695, 77.2193804 · 1000 m radius",
+      "created": "2026-12-09T04:36:33.266Z",
+      "bytes": 925988
+    },
+    {
+      "id": "f9b7a869-4003-4d6a-bcc6-f516f134019a",
+      "source": "Operator's current field map",
+      "created": "2026-12-09T04:36:30.530Z",
+      "bytes": 171
+    }
+  ],
+  "ended": "2026-12-09T04:42:01.648Z"
+}

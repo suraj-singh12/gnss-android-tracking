@@ -1,0 +1,236 @@
+{
+  "mode": "enhanced",
+  "label": "enhanced",
+  "proxy": null,
+  "started": "2026-12-09T04:42:10.097Z",
+  "steps": [
+    {
+      "t": "2026-12-09T04:42:14.007Z",
+      "m": "centre from search",
+      "lat": "28.6317695",
+      "lon": "77.2193804"
+    },
+    {
+      "t": "2026-12-09T04:42:20.671Z",
+      "m": "preview and estimate",
+      "online": true,
+      "tiles_requested": 12
+    },
+    {
+      "t": "2026-12-09T04:42:21.521Z",
+      "m": "download pressed (the single approval)"
+    },
+    {
+      "t": "2026-12-09T04:43:31.417Z",
+      "m": "stop pressed mid-transfer",
+      "active": "Map data41 MB of 226 MB"
+    },
+    {
+      "t": "2026-12-09T04:43:33.334Z",
+      "m": "retry pressed"
+    },
+    {
+      "t": "2026-12-09T04:51:28.867Z",
+      "m": "finished",
+      "banner": "Map download finished\nEnhanced OSM 28.6317695, 77.2193804 · 1000 m radius is saved below. Your current map is unchanged; select the new map to use it.",
+      "my_maps_selected": true,
+      "active_unchanged": true,
+      "new_row": "Enhanced OSM 28.6317695, 77.2193804 · 1000 m radius"
+    },
+    {
+      "t": "2026-12-09T04:52:28.318Z",
+      "m": "done"
+    }
+  ],
+  "capability": {
+    "enabled": true
+  },
+  "packs_before": null,
+  "active_map": "8c31d579-576e-4a74-becc-e594ee3030e5",
+  "search_results": [
+    "Connaught Place\nNew Delhi, Delhi, 110001, India",
+    "康樂廣場 Connaught Place\n政府山 Government Hill, 中環 Central, 中西區 Central and Western District, 香港島 Hong Kong Island, 香港 Hong Kong, 中国",
+    "康樂廣場 Connaught Place\n中環 Central, 中西區 Central and Western District, 香港島 Hong Kong Island, 香港 Hong Kong, 中国"
+  ],
+  "centre": {
+    "lat": "28.6317695",
+    "lon": "77.2193804"
+  },
+  "preview": {
+    "online": true,
+    "tiles_requested": 12,
+    "tiles_total": 18
+  },
+  "estimate": {
+    "button": "Download map · 431 MB",
+    "card": "Download size\n≈ 431 MB\nPreparation toolsone-time\n67 MB\nMap dataNorthern Zone region extract\n226 MB\nTerrain & elevation1 of 1 tiles to download\n13 MB\nLand cover1 of 1 tiles to download\n126 MB\n\nNeeds about 503 MB of disk; 85.3 GB free. Download map approves this once: if the area needs more than estimated, Command continues without asking again, up to the 1 GB limit per map."
+  },
+  "before_stop": {
+    "id": "prep-527d58bea856436ca572f3d32edfac93",
+    "stage": "Downloading geographical data",
+    "products": {
+      "features": {
+        "state": "waiting",
+        "received_bytes": 0
+      },
+      "landcover": {
+        "state": "waiting",
+        "received_bytes": 0
+      },
+      "map_data": {
+        "state": "active",
+        "received_bytes": 41922050
+      },
+      "quality": {
+        "state": "waiting",
+        "received_bytes": 0
+      },
+      "terrain": {
+        "state": "waiting",
+        "received_bytes": 0
+      }
+    },
+    "pack": {
+      "stage": "complete",
+      "received": 66773553,
+      "total": 66773553
+    }
+  },
+  "after_stop": {
+    "id": "prep-527d58bea856436ca572f3d32edfac93",
+    "stage": "cancelled",
+    "products": {
+      "features": {
+        "state": "waiting",
+        "received_bytes": 0
+      },
+      "landcover": {
+        "state": "waiting",
+        "received_bytes": 0
+      },
+      "map_data": {
+        "state": "failed",
+        "received_bytes": 42171906
+      },
+      "quality": {
+        "state": "waiting",
+        "received_bytes": 0
+      },
+      "terrain": {
+        "state": "waiting",
+        "received_bytes": 0
+      }
+    },
+    "pack": {
+      "stage": "complete",
+      "received": 66773553,
+      "total": 66773553
+    }
+  },
+  "stop_run_ms": 71818,
+  "retry_ms": 475563,
+  "after_retry": {
+    "id": "prep-527d58bea856436ca572f3d32edfac93",
+    "stage": "complete",
+    "products": {
+      "features": {
+        "state": "done",
+        "received_bytes": 0
+      },
+      "landcover": {
+        "state": "done",
+        "received_bytes": 91078639
+      },
+      "map_data": {
+        "state": "done",
+        "received_bytes": 183652049
+      },
+      "quality": {
+        "state": "done",
+        "received_bytes": 0
+      },
+      "terrain": {
+        "state": "done",
+        "received_bytes": 6002775
+      }
+    },
+    "pack": {
+      "stage": "complete",
+      "received": 66773553,
+      "total": 66773553
+    }
+  },
+  "finished": {
+    "banner": "Map download finished\nEnhanced OSM 28.6317695, 77.2193804 · 1000 m radius is saved below. Your current map is unchanged; select the new map to use it.",
+    "my_maps_selected": true,
+    "active_unchanged": true,
+    "new_row": "Enhanced OSM 28.6317695, 77.2193804 · 1000 m radius"
+  },
+  "reuse_estimate": {
+    "button": "Download map · 0 MB",
+    "card": "Download size\n≈ 0 MB\nMap dataNorthern Zone region extract\n0 MB\nTerrain & elevation0 of 1 tiles to download\n0 MB\nLand cover0 of 1 tiles to download\n0 MB\nAlready on this Commandregional extract, 1 terrain tile, 1 land cover tile\nreused\n\nNeeds about 503 MB of disk; 84.7 GB free. Download map approves this once: if the area needs more than estimated, Command continues without asking again, up to the 1 GB limit per map."
+  },
+  "reuse_ms": 57137,
+  "reuse_after": {
+    "id": "prep-c45c11126c1693680a76d7796c245c7f",
+    "stage": "complete",
+    "products": {
+      "features": {
+        "state": "done",
+        "received_bytes": 0
+      },
+      "landcover": {
+        "state": "done",
+        "received_bytes": 0
+      },
+      "map_data": {
+        "state": "done",
+        "received_bytes": 0
+      },
+      "quality": {
+        "state": "done",
+        "received_bytes": 0
+      },
+      "terrain": {
+        "state": "done",
+        "received_bytes": 0
+      }
+    },
+    "pack": {
+      "stage": "complete",
+      "received": 66773553,
+      "total": 66773553
+    }
+  },
+  "dialogs": [],
+  "page_errors": [],
+  "libraries": [
+    {
+      "components": {
+        "elevation": true,
+        "hillshade": true
+      },
+      "id": "prepared-0d80697018eaa8868dd9c3b9d1378c2a",
+      "source": "Enhanced OSM 28.6317695, 77.2193804 · 2000 m radius",
+      "created": "2026-12-09T04:52:24.713Z",
+      "bytes": 1009988
+    },
+    {
+      "components": {
+        "elevation": true,
+        "hillshade": true
+      },
+      "id": "prepared-ebe6494a72b32f1d5c19bb9c22564bf0",
+      "source": "Enhanced OSM 28.6317695, 77.2193804 · 1000 m radius",
+      "created": "2026-12-09T04:51:25.840Z",
+      "bytes": 609410
+    },
+    {
+      "id": "8c31d579-576e-4a74-becc-e594ee3030e5",
+      "source": "Operator's current field map",
+      "created": "2026-12-09T04:42:12.938Z",
+      "bytes": 171
+    }
+  ],
+  "ended": "2026-12-09T04:52:28.142Z"
+}

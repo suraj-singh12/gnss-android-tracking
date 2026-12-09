@@ -1,0 +1,133 @@
+{
+  "mode": "legacy",
+  "label": "legacy",
+  "proxy": null,
+  "started": "2026-12-09T05:30:46.896Z",
+  "steps": [
+    {
+      "t": "2026-12-09T05:30:51.039Z",
+      "m": "centre from search",
+      "lat": "28.6317695",
+      "lon": "77.2193804"
+    },
+    {
+      "t": "2026-12-09T05:30:57.718Z",
+      "m": "preview and estimate",
+      "online": true,
+      "tiles_requested": 12
+    },
+    {
+      "t": "2026-12-09T05:30:58.553Z",
+      "m": "download pressed (the single approval)"
+    },
+    {
+      "t": "2026-12-09T05:32:05.485Z",
+      "m": "stop pressed mid-transfer",
+      "active": "Map data42 MB of 226 MB"
+    },
+    {
+      "t": "2026-12-09T05:32:07.400Z",
+      "m": "retry pressed"
+    },
+    {
+      "t": "2026-12-09T05:37:01.968Z",
+      "m": "retry ended in failure",
+      "text": "Map download did not finish\nMap data\nstopped at 226 MB\nTerrain & elevation\n6.0 MB\n\nOverpass, the usual source of this map data, is unavailable, and the regional extract used instead is too large for the standard map engine to process for this area. Retry when Overpass is available again; the extract is kept and is not downloaded again.\n\nNothing incomplete was added as a finished map, and your exis"
+    },
+    {
+      "t": "2026-12-09T05:37:02.182Z",
+      "m": "done"
+    }
+  ],
+  "capability": {
+    "enabled": false
+  },
+  "packs_before": null,
+  "active_map": "e0e2ed9f-c937-48af-ba20-be20e0251c16",
+  "search_results": [
+    "Connaught Place\nNew Delhi, Delhi, 110001, India",
+    "康樂廣場 Connaught Place\n政府山 Government Hill, 中環 Central, 中西區 Central and Western District, 香港島 Hong Kong Island, 香港 Hong Kong, 中国",
+    "康樂廣場 Connaught Place\n中環 Central, 中西區 Central and Western District, 香港島 Hong Kong Island, 香港 Hong Kong, 中国"
+  ],
+  "centre": {
+    "lat": "28.6317695",
+    "lon": "77.2193804"
+  },
+  "preview": {
+    "online": true,
+    "tiles_requested": 12,
+    "tiles_total": 12
+  },
+  "estimate": {
+    "button": "Download map · up to 238 MB",
+    "card": "Download size\nup to 238 MB\nMap dataOpenStreetMap · Northern Zone extract if Overpass is unavailable\n226 MB\nTerrain & elevation1 of 1 tiles to download\n13 MB\n\nRegional processing needs up to 3 GB of free disk; 84.6 GB free. Download map approves this once: if the area needs more than estimated, Command continues without asking again, up to the 1 GB limit per map. Overpass normally transfers far less than this figure."
+  },
+  "before_stop": [
+    {
+      "id": "radius-527d58bea856436ca572f3d32edfac93",
+      "source": "OSM 28.6317695, 77.2193804 · 1000 m radius",
+      "received": 42049026,
+      "approved": 1000000000,
+      "current_source": "https://download.geofabrik.de/asia/india/northern-zone/northern-zone-261208.osm.pbf",
+      "vector": 0,
+      "terrain": 0,
+      "chunks": 1
+    }
+  ],
+  "after_stop": [
+    {
+      "id": "radius-527d58bea856436ca572f3d32edfac93",
+      "source": "OSM 28.6317695, 77.2193804 · 1000 m radius",
+      "received": 42311170,
+      "approved": 1000000000,
+      "current_source": "https://download.geofabrik.de/asia/india/northern-zone/northern-zone-261208.osm.pbf",
+      "vector": 0,
+      "terrain": 0,
+      "chunks": 1
+    }
+  ],
+  "stop_run_ms": 68842,
+  "retry_failure": "Map download did not finish\nMap data\nstopped at 226 MB\nTerrain & elevation\n6.0 MB\n\nOverpass, the usual source of this map data, is unavailable, and the regional extract used instead is too large for the standard map engine to process for this area. Retry when Overpass is available again; the extract is kept and is not downloaded again.\n\nNothing incomplete was added as a finished map, and your existing maps are unchanged. Data already verified is kept, so Retry continues from there without asking for approval again. The partly downloaded map stays in My Maps marked as partial until Retry completes it.\n\nTechnical details",
+  "retry_failure_technical": "Overpass: resuming previously approved regional fallback; regional fallback: selected-area source node index exceeds 512 MiB disk or 8 MiB partition budget; existing maps retained",
+  "retry_ms": 294616,
+  "after_retry": [
+    {
+      "id": "radius-527d58bea856436ca572f3d32edfac93",
+      "source": "OSM 28.6317695, 77.2193804 · 1000 m radius",
+      "received": 231826730,
+      "approved": 1000000000,
+      "current_source": "https://elevation-tiles-prod.s3.amazonaws.com/skadi/N28/N28E077.hgt.gz",
+      "vector": 0,
+      "terrain": 1,
+      "chunks": 1
+    }
+  ],
+  "dialogs": [],
+  "page_errors": [],
+  "libraries": [
+    {
+      "chunks": {
+        "requested": 1,
+        "vector": 0,
+        "terrain": 1
+      },
+      "bounds": [
+        77.20915359351322,
+        28.622746642947796,
+        77.22960720648679,
+        28.640792345031862
+      ],
+      "id": "radius-527d58bea856436ca572f3d32edfac93",
+      "source": "OSM 28.6317695, 77.2193804 · 1000 m radius",
+      "created": "2026-12-09T05:30:58.553Z",
+      "bytes": 41381
+    },
+    {
+      "id": "e0e2ed9f-c937-48af-ba20-be20e0251c16",
+      "source": "Operator's current field map",
+      "created": "2026-12-09T05:30:49.634Z",
+      "bytes": 171
+    }
+  ],
+  "ended": "2026-12-09T05:37:01.978Z"
+}
