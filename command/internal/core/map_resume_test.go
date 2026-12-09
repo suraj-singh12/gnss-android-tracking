@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -217,7 +218,7 @@ func newMapProviderCooldownReset(p *mapProvider) {
 	p.mu.Unlock()
 }
 
-func TestLegacyEstimateReportsUpperFigureAndReuse(t *testing.T) {
+func TestLegacyEstimateSumsOverpassAttemptsAndRegionalFallback(t *testing.T) {
 	s := extensionStore(t)
 	data := fixturePBF(t, false)
 	var address string
@@ -244,13 +245,13 @@ func TestLegacyEstimateReportsUpperFigureAndReuse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Overpass is tried first: the upper figure is the larger of its 20 MB
-	// request cap and the (tiny) fixture extract
-	if est["region"] != "fixture region" || est["region_bytes"].(int64) != int64(len(data)) || est["vector_bytes"].(int64) != 20_000_000 || est["dem_tiles"].(int) != 1 || est["terrain_bytes"].(int64) != demTileEstimateBytes {
+	// one area: an Overpass attempt (read cap 20 MiB) can be followed by the
+	// regional fallback in the same acquisition, plus the uncached DEM tile
+	want := int64(mapLimit) + int64(len(data)) + demTileEstimateBytes
+	if est["region"] != "fixture region" || est["overpass_areas"].(int64) != 1 || est["overpass_bytes"].(int64) != mapLimit ||
+		est["region_download_bytes"].(int64) != int64(len(data)) || est["terrain_bytes"].(int64) != demTileEstimateBytes ||
+		est["estimated_download_bytes"].(int64) != want || est["estimate_kind"] != "estimate" || est["may_exceed_limit"] != false {
 		t.Fatalf("estimate %+v", est)
-	}
-	if est["estimated_download_bytes"].(int64) != 20_000_000+demTileEstimateBytes {
-		t.Fatal("total is not the sum of its parts", est)
 	}
 	m, _ := s.createMapJob(c, nil, true)
 	s.approveMapTransfer(m.ID, mapTransferLimit)
@@ -363,5 +364,279 @@ func TestPackDownloadKeepsPartialForRetry(t *testing.T) {
 	// fingerprint matched — proving the resumed file was verified whole
 	if st := packDownloadSnapshot(); st.Stage != "failed" || strings.Contains(st.Error, "fingerprint") {
 		t.Fatal("resumed download must pass the fingerprint check before install", st)
+	}
+}
+
+func TestPartialRecordIfRangeValidator(t *testing.T) {
+	now := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)
+	lm := now.Add(-time.Hour).Format(http.TimeFormat)
+	for _, c := range []struct {
+		name string
+		rec  partialRecord
+		want string
+	}{
+		{"strong etag", partialRecord{ETag: `"abc"`}, `"abc"`},
+		{"strong etag wins over date", partialRecord{ETag: `"abc"`, LastModified: lm, Date: now.Format(http.TimeFormat)}, `"abc"`},
+		{"weak etag never sent", partialRecord{ETag: `W/"abc"`}, ""},
+		{"weak etag forbids date fallback", partialRecord{ETag: `W/"abc"`, LastModified: lm, Date: now.Format(http.TimeFormat)}, ""},
+		{"malformed etag", partialRecord{ETag: `abc`}, ""},
+		{"strong last-modified", partialRecord{LastModified: lm, Date: now.Format(http.TimeFormat)}, lm},
+		{"last-modified equal to date is weak", partialRecord{LastModified: lm, Date: lm}, ""},
+		{"last-modified without date", partialRecord{LastModified: lm}, ""},
+		{"unparseable date", partialRecord{LastModified: "yesterday", Date: now.Format(http.TimeFormat)}, ""},
+		{"no validator", partialRecord{}, ""},
+	} {
+		if got := c.rec.ifRange(); got != c.want {
+			t.Errorf("%s: If-Range %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// cutServer serves data, cutting the first response after half the body.
+// respond handles every later request.
+func cutServer(t *testing.T, data []byte, headers map[string]string, respond func(w http.ResponseWriter, r *http.Request)) (*httptest.Server, *[]http.Header) {
+	t.Helper()
+	var calls atomic.Int32
+	var mu sync.Mutex
+	seen := []http.Header{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Header.Clone())
+		mu.Unlock()
+		for k, v := range headers {
+			w.Header().Set(k, v)
+		}
+		if calls.Add(1) == 1 {
+			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+			w.WriteHeader(200)
+			w.Write(data[:len(data)/2])
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		}
+		respond(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return server, &seen
+}
+
+func fetchOnce(t *testing.T, s *httptest.Server, partial string) (int64, error) {
+	t.Helper()
+	_, n, err := resumableFetch(context.Background(), s.Client(), s.URL, partial, 1<<30, time.Minute, "test", noRedirect, nil, nil)
+	return n, err
+}
+
+// An inconsistent resumed range really invalidates the prefix: the record and
+// bytes are gone and the next Retry downloads the whole object correctly.
+func TestResumableFetchInconsistentRangeInvalidatesAndRetryRecovers(t *testing.T) {
+	data := randomBytes(t, 400_000)
+	for _, c := range []struct {
+		name  string
+		reply func(w http.ResponseWriter)
+	}{
+		{"wrong start", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Range", "bytes 100000-399999/400000")
+			w.Header().Set("Content-Length", "300000")
+			w.WriteHeader(206)
+			w.Write(data[100_000:])
+		}},
+		{"wrong total", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Range", "bytes 200000-449999/450000")
+			w.Header().Set("Content-Length", "250000")
+			w.WriteHeader(206)
+			w.Write(append(append([]byte{}, data[200_000:]...), make([]byte, 50_000)...))
+		}},
+		{"length disagrees with range", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Range", "bytes 200000-399999/400000")
+			w.Header().Set("Content-Length", "1000")
+			w.WriteHeader(206)
+			w.Write(data[200_000:201_000])
+		}},
+		{"different entity tag", func(w http.ResponseWriter) {
+			w.Header().Set("ETag", `"v2"`)
+			w.Header().Set("Content-Range", "bytes 200000-399999/400000")
+			w.Header().Set("Content-Length", "200000")
+			w.WriteHeader(206)
+			w.Write(data[200_000:])
+		}},
+		{"malformed content-range", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Range", "bytes */400000")
+			w.WriteHeader(206)
+		}},
+		{"range not satisfiable", func(w http.ResponseWriter) {
+			w.Header().Set("Content-Range", "bytes */400000")
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bad := true
+			server, _ := cutServer(t, data, map[string]string{"ETag": `"v1"`}, func(w http.ResponseWriter, r *http.Request) {
+				if bad && r.Header.Get("Range") != "" {
+					bad = false
+					c.reply(w)
+					return
+				}
+				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+			})
+			partial := filepath.Join(t.TempDir(), "region.partial")
+			if _, err := fetchOnce(t, server, partial); err == nil {
+				t.Fatal("cut transfer accepted")
+			}
+			if partialBytes(partial) != 200_000 {
+				t.Fatal("prefix not retained before the resume", partialBytes(partial))
+			}
+			_, err := fetchOnce(t, server, partial)
+			if err == nil || !strings.Contains(err.Error(), "discarded") {
+				t.Fatalf("inconsistent resume must fail and say the part was discarded: %v", err)
+			}
+			for _, f := range []string{partial, partial + ".json"} {
+				if _, e := os.Stat(f); !os.IsNotExist(e) {
+					t.Fatalf("%s still present after invalidation", filepath.Base(f))
+				}
+			}
+			n, err := fetchOnce(t, server, partial)
+			got, _ := os.ReadFile(partial)
+			if err != nil || n != int64(len(data)) || !bytes.Equal(got, data) {
+				t.Fatalf("Retry did not recover the exact object: n=%d err=%v", n, err)
+			}
+		})
+	}
+}
+
+// A weak entity tag is never sent in If-Range, and a prefix guarded only by
+// one is not kept; Last-Modified is used only when it is a strong validator.
+func TestResumableFetchValidatorRules(t *testing.T) {
+	data := randomBytes(t, 300_000)
+	modified := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	cases := []struct {
+		name    string
+		headers map[string]string
+		modtime time.Time
+		resume  string // expected If-Range on the second request, "" = no resume
+	}{
+		{"weak etag", map[string]string{"ETag": `W/"v1"`}, time.Time{}, ""},
+		{"weak etag with last-modified", map[string]string{"ETag": `W/"v1"`, "Last-Modified": modified.Format(http.TimeFormat)}, time.Time{}, ""},
+		{"strong last-modified only", map[string]string{"Last-Modified": modified.Format(http.TimeFormat)}, modified, modified.Format(http.TimeFormat)},
+		{"last-modified equals date", map[string]string{"Last-Modified": "@date"}, time.Time{}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			headers := map[string]string{}
+			for k, v := range c.headers {
+				if v == "@date" {
+					v = time.Now().UTC().Format(http.TimeFormat)
+					headers["Date"] = v
+				}
+				headers[k] = v
+			}
+			server, seen := cutServer(t, data, headers, func(w http.ResponseWriter, r *http.Request) {
+				http.ServeContent(w, r, "", c.modtime, bytes.NewReader(data))
+			})
+			partial := filepath.Join(t.TempDir(), "region.partial")
+			fetchOnce(t, server, partial)
+			kept := partialBytes(partial)
+			if (c.resume != "") != (kept == 150_000) {
+				t.Fatalf("kept %d bytes; resumable=%v", kept, c.resume != "")
+			}
+			n, err := fetchOnce(t, server, partial)
+			got, _ := os.ReadFile(partial)
+			if err != nil || n != int64(len(data)) || !bytes.Equal(got, data) {
+				t.Fatalf("second attempt: n=%d err=%v", n, err)
+			}
+			second := (*seen)[1]
+			if second.Get("If-Range") != c.resume || (c.resume == "") != (second.Get("Range") == "") {
+				t.Fatalf("second request Range=%q If-Range=%q, want If-Range %q", second.Get("Range"), second.Get("If-Range"), c.resume)
+			}
+			for _, h := range *seen {
+				if strings.HasPrefix(h.Get("If-Range"), "W/") {
+					t.Fatal("weak entity tag sent in If-Range")
+				}
+			}
+		})
+	}
+}
+
+// The legacy regional fallback recovers through its caller after an
+// inconsistent range: the chunk fails once, then Retry completes it.
+func TestLegacyRegionalFallbackRecoversFromInconsistentRange(t *testing.T) {
+	s := extensionStore(t)
+	data := fixturePBF(t, false)
+	var pbfCalls atomic.Int32
+	var address string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/overpass":
+			w.WriteHeader(502)
+		case "/index":
+			json.NewEncoder(w).Encode(map[string]any{"features": []any{map[string]any{"properties": map[string]any{"id": "local", "name": "fixture region", "urls": map[string]string{"pbf": address + "/region.osm.pbf"}}, "geometry": json.RawMessage(`{"type":"Polygon","coordinates":[[[0,0],[0.2,0],[0.2,0.2],[0,0.2],[0,0]]]}`)}}})
+		case "/region.osm.pbf":
+			w.Header().Set("ETag", `"fixture"`)
+			switch pbfCalls.Add(1) {
+			case 1:
+				w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+				w.WriteHeader(200)
+				w.Write(data[:len(data)/2])
+				w.(http.Flusher).Flush()
+				panic(http.ErrAbortHandler)
+			case 2: // a mirror answers the resume with the wrong range
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", len(data)-1, len(data)))
+				w.WriteHeader(206)
+				w.Write(data)
+			default:
+				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	address = server.URL
+	p := newMapProvider()
+	p.overpass = address + "/overpass"
+	p.catalog = address + "/index"
+	p.client = server.Client()
+	m, _ := s.createMapJob(mapCircle{.1, .1, 373}, nil, true)
+	s.approveMapTransfer(m.ID, mapTransferLimit)
+	j, _ := s.readMapJob(m.ID)
+	key := j.Plan.Chunks[0].Key
+	for attempt := 1; attempt <= 2; attempt++ {
+		if e := s.acquireMapChunk(context.Background(), p, m.ID, key, "vector", nil); e == nil {
+			t.Fatalf("attempt %d accepted", attempt)
+		}
+		newMapProviderCooldownReset(p)
+	}
+	if matches, _ := filepath.Glob(filepath.Join(s.path+".map-cache", "regional-*.partial*")); len(matches) != 0 {
+		t.Fatal("inconsistent range left an unusable partial", matches)
+	}
+	if e := s.acquireMapChunk(context.Background(), p, m.ID, key, "vector", nil); e != nil {
+		t.Fatal("Retry after invalidation:", e)
+	}
+	if pbfCalls.Load() != 3 {
+		t.Fatal("publisher calls", pbfCalls.Load())
+	}
+}
+
+func TestPackDownloadRangeNotSatisfiableDiscardsPartial(t *testing.T) {
+	s := openPackStore(t)
+	archive := randomBytes(t, 50_000)
+	sum := sha256.Sum256(archive)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") != "" {
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		w.Write(archive)
+	}))
+	defer server.Close()
+	t.Setenv("GNSS_PREP_PACK_MIRROR", server.URL)
+	partial := filepath.Join(s.prepPackRoot(), "download", prepPackTarget()+".partial")
+	os.MkdirAll(filepath.Dir(partial), 0700)
+	os.WriteFile(partial, archive[:10_000], 0600)
+	rel := prepPackRelease{Version: "test", URL: "https://example.invalid/pack.tar.gz", SHA256: hex.EncodeToString(sum[:]), Bytes: int64(len(archive))}
+	s.runPackDownload(context.Background(), rel)
+	if st := packDownloadSnapshot(); st.Stage != "failed" || !strings.Contains(st.Error, "416") {
+		t.Fatal(st)
+	}
+	if _, e := os.Stat(partial); !os.IsNotExist(e) {
+		t.Fatal("unusable partial kept")
 	}
 }

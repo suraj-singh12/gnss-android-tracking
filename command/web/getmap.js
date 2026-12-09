@@ -253,9 +253,21 @@ const GetMap = (() => {
       disk = `Needs about ${mb(data.estimated_storage_bytes)} of disk${data.free_disk_bytes ? `; ${mb(data.free_disk_bytes)} free` : ""}.`;
       c.append(head("Download size", "about " + mb(total)));
     } else {
+      // Legacy: Overpass first for each area not yet on this Command, and the
+      // regional extract when Overpass fails. Both can happen in one download,
+      // so the estimate is their sum. It is not a bound (see map_estimate.go).
       total = data.estimated_download_bytes || 0;
-      const regional = data.region ? `${data.region} extract if Overpass is unavailable` : "OpenStreetMap via Overpass";
-      list = [["Map data", data.chunks_cached === data.chunks ? "already on this Command" : `OpenStreetMap · ${regional}`, mb(data.vector_bytes)]];
+      list = [];
+      if (data.chunks_cached === data.chunks) list.push(["Map data", "already on this Command", "0 MB"]);
+      else {
+        const areas = data.overpass_areas || data.chunks - data.chunks_cached;
+        list.push(["Map data via Overpass", `${areas} area${areas === 1 ? "" : "s"} · at most ${mb(Math.round((data.overpass_bytes || 0) / Math.max(areas, 1)))} read per area`, mb(data.overpass_bytes)]);
+        list.push([
+          "Regional extract if Overpass fails",
+          data.region ? data.region : "size unknown",
+          data.region_size_unknown || !data.region ? "unknown" : mb(data.region_download_bytes),
+        ]);
+      }
       if (data.dem_tiles !== undefined)
         list.push(["Terrain & elevation", `${data.dem_tiles - data.dem_cached} of ${data.dem_tiles} tiles to download`, mb(data.terrain_bytes)]);
       const reused = [
@@ -264,25 +276,33 @@ const GetMap = (() => {
         data.dem_cached ? `${data.dem_cached} terrain tile${data.dem_cached === 1 ? "" : "s"}` : "",
       ].filter(Boolean);
       if (reused.length) list.push(["Already on this Command", reused.join(", "), "reused"]);
-      disk = `Regional processing needs up to 3 GB of free disk${data.free_disk_bytes ? `; ${mb(data.free_disk_bytes)} free` : ""}.`;
-      c.append(head("Download size", "up to " + mb(total)));
+      disk = `Regional processing requires 3 GB of free disk${data.free_disk_bytes ? `; ${mb(data.free_disk_bytes)} free` : ""}.`;
+      c.append(head("Estimated download", "about " + mb(total)));
     }
     c.append(rows(list));
+    const legacy = mode === "legacy";
     c.append(
       node(
         "p",
         "getmap-note",
-        `${disk} Download map approves this once: if the area needs more than estimated, Command continues without asking again, up to the ${mb(LIMIT)} limit per map.` +
-          (mode === "legacy" ? " Overpass normally transfers far less than this figure." : ""),
+        legacy
+          ? `This is an estimate, not a limit. Overpass usually sends much less; the regional extract is downloaded only if Overpass fails, and a Retry tries Overpass again. ${disk} Download map approves this once: Command never asks again and stops at the ${mb(LIMIT)} limit per map, keeping every verified area.`
+          : `${disk} Download map approves this once: if the area needs more than estimated, Command continues without asking again, up to the ${mb(LIMIT)} limit per map.`,
       ),
     );
-    if (total > LIMIT) {
+    if (legacy && data.region_exceeds_source_limit) {
+      c.append(node("p", "getmap-note getmap-strong", `The regional extract for this area is larger than the ${mb(LIMIT)} source limit, so this map can only be completed while Overpass is available.`));
+    } else if (legacy && total > LIMIT) {
+      // not refused: Overpass normally needs far less than this estimate
+      c.append(node("p", "getmap-note getmap-strong", `If Overpass fails for many of these areas, the download would reach the ${mb(LIMIT)} limit and stop, keeping the verified areas. A smaller radius avoids this.`));
+    }
+    if (!legacy && total > LIMIT) {
       c.classList.add("error");
       c.append(node("p", "getmap-note getmap-error", `This area needs more than the ${mb(LIMIT)} limit for one map. Choose a smaller radius or a centre away from the region boundary.`));
       primary("Download map", { disabled: true });
       return;
     }
-    primary(`Download map · ${mode === "legacy" ? "up to " : ""}${mb(total)}`);
+    primary(`Download map · about ${mb(total)}`);
   }
   // reset follows an area change. A failed acquisition stays retryable only
   // while the area is unchanged; changing the area discards that Retry.
@@ -456,6 +476,8 @@ const GetMap = (() => {
     const m = String(message || "");
     if (/regional fallback/i.test(m) && /budget|exceeds|cache full/i.test(m))
       return "Overpass, the usual source of this map data, is unavailable, and the regional extract used instead is too large for the standard map engine to process for this area. Retry when Overpass is available again; the extract is kept and is not downloaded again.";
+    if (/inconsistent resumed range|could not continue the retained partial|could not continue the partial/i.test(m))
+      return "The map data provider could not continue the part already downloaded, so that part was discarded. Retry downloads it again from the start.";
     if (/cooldown/i.test(m)) return "A map data provider asked Command to wait before the next request. Retry in a minute.";
     if (/insufficient disk/i.test(m)) return "There is not enough free disk space on this computer for this map.";
     if (/1 GB/i.test(m)) return `This map would need more than the ${mb(LIMIT)} limit. Choose a smaller area.`;

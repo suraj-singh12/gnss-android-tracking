@@ -32,7 +32,38 @@ type partialRecord struct {
 	URL          string `json:"url"`
 	ETag         string `json:"etag,omitempty"`
 	LastModified string `json:"last_modified,omitempty"`
-	Total        int64  `json:"total"`
+	// Date is the response Date header; it decides whether Last-Modified is
+	// a strong validator (RFC 9110 §8.8.2.2).
+	Date  string `json:"date,omitempty"`
+	Total int64  `json:"total"`
+}
+
+// ifRange returns the validator a resumed request may send in If-Range, or ""
+// when the publisher gave none that RFC 9110 §13.1.5 allows:
+//   - a strong entity tag is used as is;
+//   - a weak entity tag (W/"...") must never be sent, and because the client
+//     then has an entity tag it must not fall back to a date either;
+//   - without any entity tag, Last-Modified is usable only when it is strong:
+//     the response Date is at least one second later.
+//
+// No usable validator means the received prefix cannot be proven to belong to
+// the object a later request returns, so it is never resumed.
+func (r partialRecord) ifRange() string {
+	if r.ETag != "" {
+		if strings.HasPrefix(r.ETag, "W/") || !strings.HasPrefix(r.ETag, `"`) || !strings.HasSuffix(r.ETag, `"`) || len(r.ETag) < 2 {
+			return ""
+		}
+		return r.ETag
+	}
+	if r.LastModified == "" || r.Date == "" {
+		return ""
+	}
+	lm, e1 := http.ParseTime(r.LastModified)
+	date, e2 := http.ParseTime(r.Date)
+	if e1 != nil || e2 != nil || date.Sub(lm) < time.Second {
+		return ""
+	}
+	return r.LastModified
 }
 
 // partialBytes reports how many bytes of a retained partial transfer exist.
@@ -76,8 +107,8 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 	if existing > 0 {
 		raw, _ := os.ReadFile(partial + ".json")
 		_ = json.Unmarshal(raw, &rec)
-		if rec.ETag == "" && rec.LastModified == "" {
-			existing = 0 // no validator: a resumed prefix could splice two snapshots
+		if rec.ifRange() == "" {
+			existing = 0 // no usable validator: a resumed prefix could splice two snapshots
 		}
 	}
 	if existing == 0 {
@@ -99,11 +130,7 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 		req.Header.Set("User-Agent", userAgent)
 		if existing > 0 && existing < rec.Total {
 			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", existing))
-			if rec.ETag != "" && !strings.HasPrefix(rec.ETag, "W/") {
-				req.Header.Set("If-Range", rec.ETag)
-			} else {
-				req.Header.Set("If-Range", rec.LastModified)
-			}
+			req.Header.Set("If-Range", rec.ifRange())
 		}
 		resp, err = client.Do(req)
 		if err != nil {
@@ -132,13 +159,26 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 	resumed := false
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
+		// The range must continue exactly the retained prefix of the same
+		// object: same final URL, start, total and length, and (when the
+		// publisher repeats it) the same strong entity tag. Anything else
+		// cannot be appended, so the prefix is invalidated and the next
+		// Retry downloads the object from the start.
 		start, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
-		if !ok || existing == 0 || start != existing || total != rec.Total || rec.URL != current {
-			return "", 0, errors.New("regional source returned an inconsistent resumed range; the retained partial download was discarded — retry downloads it again")
+		tag := resp.Header.Get("ETag")
+		if !ok || existing == 0 || start != existing || total != rec.Total || rec.URL != current ||
+			(resp.ContentLength >= 0 && resp.ContentLength != total-start) ||
+			(rec.ETag != "" && tag != "" && tag != rec.ETag) {
+			discardPartial(partial)
+			return "", 0, errors.New("regional source returned an inconsistent resumed range; the retained partial download was discarded — Retry downloads it again")
 		}
 		resumed = true
 	case http.StatusOK:
 		existing = 0 // new or changed object: restart
+	case http.StatusRequestedRangeNotSatisfiable:
+		// the publisher no longer has the bytes the prefix expects
+		discardPartial(partial)
+		return "", 0, errors.New("regional source could not continue the retained partial download (HTTP 416); it was discarded — Retry downloads it again")
 	default:
 		return "", 0, fmt.Errorf("regional source HTTP %d; explicit retry required", resp.StatusCode)
 	}
@@ -150,7 +190,7 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 		return "", 0, errors.New("regional source exceeds 1 GB processing limit")
 	}
 	if !resumed {
-		rec = partialRecord{URL: current, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified"), Total: total}
+		rec = partialRecord{URL: current, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified"), Date: resp.Header.Get("Date"), Total: total}
 	}
 	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
 	if resumed {
@@ -160,7 +200,11 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 	if err != nil {
 		return "", 0, err
 	}
-	if total > 0 && (rec.ETag != "" || rec.LastModified != "") {
+	resumable := total > 0 && rec.ifRange() != ""
+	if !resumable {
+		_ = os.Remove(partial + ".json") // a stale record must not vouch for new bytes
+	}
+	if resumable {
 		raw, _ := json.Marshal(rec)
 		if err := os.WriteFile(partial+".json", raw, 0600); err != nil {
 			f.Close()
@@ -205,12 +249,12 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 		copyErr = closeErr
 	}
 	if copyErr != nil {
-		if copyErr == tooLarge || (rec.ETag == "" && rec.LastModified == "") {
+		if copyErr == tooLarge || !resumable {
 			discardPartial(partial)
 			if copyErr == tooLarge {
 				return "", 0, copyErr
 			}
-			return "", 0, fmt.Errorf("regional source transfer interrupted after %d of %d bytes (%v); the publisher offers no resume validator, so Retry downloads it again", received, total, copyErr)
+			return "", 0, fmt.Errorf("regional source transfer interrupted after %d of %d bytes (%v); the publisher offers no strong validator to resume safely, so Retry downloads it again", received, total, copyErr)
 		}
 		reason := copyErr.Error()
 		if stalled {

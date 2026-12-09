@@ -211,7 +211,8 @@ async function legacy(context) {
   const s = { jobs: 0, approvals: [], chunks: [], attempt: 0, manifest: null };
   const chunk = (key, status = "missing") => ({ key, bounds: [77.1, 28.5, 77.2, 28.6], vector: { status }, terrain: { status } });
   await page.route("**/local/map-estimate", (route) =>
-    route.fulfill({ json: { chunks: 2, chunks_cached: 0, region: "Fixture Zone", region_bytes: 40e6, vector_bytes: 40e6, dem_tiles: 1, dem_cached: 0, terrain_bytes: 12e6, estimated_download_bytes: 52e6, free_disk_bytes: 50e9 } }),
+    // as Command computes it: 2 areas × 20 MiB Overpass read cap + 40 MB extract + 12 MB DEM
+    route.fulfill({ json: { chunks: 2, chunks_cached: 0, overpass_areas: 2, overpass_bytes: 41943040, region: "Fixture Zone", region_bytes: 40e6, region_download_bytes: 40e6, vector_bytes: 81943040, dem_tiles: 1, dem_cached: 0, terrain_bytes: 12e6, estimated_download_bytes: 93943040, estimate_kind: "estimate", free_disk_bytes: 50e9 } }),
   );
   await page.route("**/local/map-jobs", async (route) => {
     s.jobs++;
@@ -255,11 +256,14 @@ async function legacy(context) {
   });
   const { dialogs, activeID } = await common(page, base, "legacy");
   await page.locator("#include-map-terrain").check();
-  await page.waitForFunction(() => /Terrain & elevation/.test(document.querySelector("#getmap-status")?.textContent || "") && /up to 52 MB/.test(document.querySelector("#download-map").textContent), null, { timeout: 15000 });
+  await page.waitForFunction(() => /Terrain & elevation/.test(document.querySelector("#getmap-status")?.textContent || "") && /about 94 MB/.test(document.querySelector("#download-map").textContent), null, { timeout: 15000 });
   const card = await page.locator("#getmap-status").innerText();
-  assert.match(card, /Download size\s+up to 52 MB/);
-  assert.match(card, /Fixture Zone extract if Overpass is unavailable/);
-  assert.match(card, /approves this once.*without asking again.*1 GB limit/s);
+  assert.match(card, /Estimated download\s+about 94 MB/);
+  assert.match(card, /Map data via Overpass\s*2 areas · at most 21 MB read per area\s*42 MB/);
+  assert.match(card, /Regional extract if Overpass fails\s*Fixture Zone\s*40 MB/);
+  assert.match(card, /estimate, not a limit/);
+  assert.doesNotMatch(card, /up to \d/, "a non-guaranteed estimate is never called an upper bound");
+  assert.match(card, /approves this once.*never asks again.*1 GB limit/s);
   await page.screenshot({ path: path.join(shots, "getmap-legacy-preview-estimate.png") });
   await offlinePreview(page, "legacy");
   await page.locator("#download-map").click();
@@ -342,7 +346,7 @@ async function enhanced(context) {
     route.fulfill({ json: { state: { id: "prep-fixture", ...st }, transfer: {} } });
   });
   const { dialogs, activeID } = await common(page, base, "enhanced");
-  await page.waitForFunction(() => /Preparation tools/.test(document.querySelector("#getmap-status")?.textContent || "") && /Download map · 412 MB/.test(document.querySelector("#download-map").textContent), null, { timeout: 15000 });
+  await page.waitForFunction(() => /Preparation tools/.test(document.querySelector("#getmap-status")?.textContent || "") && /Download map · about 412 MB/.test(document.querySelector("#download-map").textContent), null, { timeout: 15000 });
   const card = await page.locator("#getmap-status").innerText();
   assert.match(card, /Preparation tools\s*one-time\s*48 MB/);
   assert.match(card, /Map data\s*Northern Zone region extract\s*226 MB/);

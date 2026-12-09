@@ -15,17 +15,22 @@ import (
 )
 
 // Download-size estimate for the legacy (Format 1) Get a Map (#111). The
-// operator approves one total before anything is transferred, so the estimate
-// is the honest upper figure for this acquisition:
+// operator approves one figure before anything is transferred, so it must
+// describe what the legacy engine can actually do on one Download or Retry:
 //
-//   - vector data normally comes from bounded Overpass requests (each capped at
-//     20 MB by the request itself, usually far less); when Overpass is
-//     unavailable the regional OpenStreetMap extract is downloaded once instead,
-//     so the figure includes that extract unless it is already cached;
-//   - terrain is the Skadi DEM tiles not yet in the local cache.
+//   - each map area not yet on this Command first tries Overpass, and Command
+//     reads at most mapLimit (20 MiB) of each Overpass response;
+//   - when Overpass fails for an area, the regional OpenStreetMap extract is
+//     downloaded once (a retained partial extract only needs its remainder);
+//   - terrain is the Skadi DEM tiles not yet cached, at an observed average.
 //
-// Nothing is downloaded here: the catalog is read from its 24-hour cache when
-// possible and the extract size comes from one HEAD request.
+// The figure is the sum of these parts, because a failing Overpass attempt can
+// be followed by the regional fallback in the same acquisition. It is an
+// estimate, not a bound: Overpass usually sends far less, DEM tile sizes vary
+// and a Retry tries Overpass again. The hard limits stay where they are: the
+// 1 GB per-map ledger (across all retries), the 1 GB source limit and disk
+// admission. Nothing is downloaded here except the publisher catalog, which is
+// cached for 24 hours; the extract size comes from one HEAD request.
 
 const demTileEstimateBytes = 12 << 20 // observed compressed Skadi average, conservative
 
@@ -126,32 +131,38 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 			}
 		}
 	}
+	uncached := int64(len(plan.Chunks) - covered)
 	out := map[string]any{
-		"chunks":                len(plan.Chunks),
-		"chunks_cached":         covered,
-		"overpass_cap_bytes":    int64(len(plan.Chunks)-covered) * 20_000_000,
-		"transfer_limit_bytes":  mapTransferLimit,
-		"estimate_note":         "the figure is the most this map can need: Overpass usually transfers far less, and the regional extract is only downloaded when Overpass is unavailable",
-		"approval_covers_bytes": mapTransferLimit,
+		"chunks":               len(plan.Chunks),
+		"chunks_cached":        covered,
+		"transfer_limit_bytes": mapTransferLimit,
+		"estimate_kind":        "estimate",
+		"estimate_note":        "estimate, not a limit: Overpass usually sends far less, the regional extract is only downloaded if Overpass fails, and a Retry tries Overpass again",
 	}
-	vector := int64(0)
-	if covered < len(plan.Chunks) {
-		vector = int64(len(plan.Chunks)-covered) * 20_000_000
+	overpass, region := int64(0), int64(0)
+	if uncached > 0 {
+		overpass = uncached * mapLimit
 		if g, e := s.regionFor(ctx, p, plan.Bounds); e == nil {
 			partial := partialBytes(filepath.Join(s.path+".map-cache", "regional-"+g.ID+".partial"))
 			out["region"] = g.Name
 			out["region_bytes"] = g.Bytes
 			out["region_partial_bytes"] = partial
 			if g.Bytes > 0 {
-				// Overpass is tried first, so the upper figure is the larger of
-				// the Overpass request caps and the extract still to download
-				vector = max(g.Bytes-partial, vector)
+				region = max(g.Bytes-partial, 0)
+			} else {
+				out["region_size_unknown"] = true
+			}
+			if g.Bytes > pbfFileLimit {
+				out["region_exceeds_source_limit"] = true
 			}
 		} else {
 			out["region_error"] = e.Error()
 		}
 	}
-	out["vector_bytes"] = vector
+	out["overpass_areas"] = uncached
+	out["overpass_bytes"] = overpass
+	out["region_download_bytes"] = region
+	out["vector_bytes"] = overpass + region
 	terrain := int64(0)
 	if components["hillshade"] || components["contours"] || components["elevation"] {
 		tiles, cached := s.demTilesFor(p, plan.Bounds)
@@ -160,7 +171,11 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 		terrain = int64(tiles-cached) * demTileEstimateBytes
 	}
 	out["terrain_bytes"] = terrain
-	out["estimated_download_bytes"] = vector + terrain
+	total := overpass + region + terrain
+	out["estimated_download_bytes"] = total
+	// an estimate above the ledger limit is not refused (Overpass usually needs
+	// far less); the dashboard says the download would stop at the limit
+	out["may_exceed_limit"] = total > mapTransferLimit
 	if free, e := mapDiskFree(s.path); e == nil {
 		out["free_disk_bytes"] = free
 	}

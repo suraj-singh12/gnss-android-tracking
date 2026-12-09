@@ -36,11 +36,17 @@ The same Get a Map flow serves the default (legacy, Format 1) launch and the
    `-map-preview-tiles <https URL template>` to use another source, or
    `-map-preview-tiles ""` to turn the online preview off. Without internet (or with
    it off) the boundary stays on the grid with an explanation.
-3. **One approval.** The **Download size** card shows the estimated total and its
-   parts: legacy shows the most this map can need (`/local/map-estimate`: the regional
-   extract used when Overpass is unavailable, plus uncached terrain tiles); enhanced
-   shows the one-time preparation tools, regional extract, terrain and land cover not
-   yet cached (`/local/map-prepare-estimate`). **Download map · N MB** is the only
+3. **One approval.** The size card shows the estimated total and its parts. Legacy
+   (`/local/map-estimate`) adds the Overpass attempt for each area not yet on this
+   Command (at most 20 MiB read per area), the regional extract downloaded when
+   Overpass fails (only its remainder if part is kept), and uncached terrain tiles at
+   their observed average. Because an Overpass attempt can be followed by the
+   regional fallback in the same download, the figure is their sum. It is labelled an
+   estimate, not a limit: Overpass usually sends far less and a Retry tries Overpass
+   again. An estimate above 1 GB is not refused in legacy mode; the card says the
+   download would stop at the limit. Enhanced (`/local/map-prepare-estimate`) shows
+   the one-time preparation tools, regional extract, terrain and land cover not yet
+   cached. **Download map · N MB** is the only
    approval: the dashboard sets the map's transfer allowance to the 1 GB per-map
    ceiling, so a download that needs more than estimated continues without another
    prompt and stops only at the hard limit. Disk admission, integrity checks and
@@ -160,9 +166,13 @@ classified as an upstream failure that selects a regional fallback. Budgeted Ove
 uses a 45-second query budget and 70-second HTTP deadline to allow provider queueing;
 legacy synchronous preview keeps its 20/25-second budgets.
 Regional download is resumable: an interrupted extract keeps its received part
-(`regional-<id>.partial`, with the publisher's ETag/Last-Modified) and Retry continues
-with an HTTP Range request guarded by If-Range; a changed publisher object restarts
-from zero and a prefix without a validator is discarded. A transfer receiving nothing
+(`regional-<id>.partial`, with the publisher's validators) and Retry continues with
+an HTTP Range request guarded by If-Range. Only a strong validator is used (RFC 9110
+§13.1.5): a strong ETag, or, when the publisher sends no ETag, a Last-Modified at
+least one second before the response Date. A weak ETag is never sent and makes the
+prefix non-resumable. A changed publisher object restarts from zero. A 206 response
+that does not continue the prefix exactly (start, total, length, URL or ETag) and an
+HTTP 416 discard the partial file, so the next Retry downloads the object again. A transfer receiving nothing
 for 90 seconds stops; the whole transfer is bounded at 55 minutes. Abandoned partial
 files are removed after seven days. A non-success publisher response sets a one-minute
 cooldown, extended by Retry-After. Overpass retains its ten-second cooldown; Skadi retains

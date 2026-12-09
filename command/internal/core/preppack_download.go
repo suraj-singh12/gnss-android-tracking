@@ -185,6 +185,16 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 				return
 			}
 		}
+		if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+			// the retained part cannot be continued: discard it so Retry starts clean
+			resp.Body.Close()
+			f.Close()
+			_ = os.Remove(partial)
+			packDownloadSet(func(st *packDownloadState) {
+				st.Stage, st.Error = "failed", "the download server could not continue the partial download (HTTP 416) — it was discarded; retry downloads it again"
+			})
+			return
+		}
 		if resp.StatusCode != 200 && resp.StatusCode != 206 {
 			resp.Body.Close()
 			f.Close()

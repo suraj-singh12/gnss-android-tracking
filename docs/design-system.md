@@ -489,7 +489,9 @@ two pipelines (`command/web/getmap.js` presents both; formats and engines stay a
   online map, not part of the download*, attribution bottom-right, scale bar. Offline or
   disabled: the boundary stays on the grid with a one-line reason. Never an empty box.
 - **Download size card:** one total with its parts and what is already on this Command;
-  the primary button carries the size (`Download map · 412 MB`, legacy `· up to N MB`).
+  the primary button carries the size (`Download map · about 412 MB`). Legacy is titled
+  *Estimated download* and lists Overpass and the regional fallback separately; an
+  estimate is never called an upper bound.
   That press is the only approval; the allowance is the 1 GB per-map ceiling.
 - **Progress card:** one segmented bar (green done, orange active filled by real bytes,
   grey waiting; striped step for processing without a byte count) and a legend row per
