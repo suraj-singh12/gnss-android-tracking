@@ -601,8 +601,14 @@ WorldCover uses a 0.01° processing halo plus two native pixels and acquires
 version-validated ranges when available. The bounded full-object fallback uses
 the original map allowance. Classes are processed as categorical values and the
 local crop retains native source pixels, georeferencing and nodata. The download
-estimate includes potential fallback bytes. Provider sizes that cannot be
-estimated use the existing unknown-estimate experience.
+estimate includes potential fallback bytes. A complete cache can supply the
+requested window and its estimate offline. Command checks the retained object
+identity and every compressed block needed by the native crop. Older full-source
+TIFFs are checked against the expected grid and decoded before their local
+SHA-256 is recorded. Their provenance identifies a legacy local file with no
+verified publisher version. Incomplete or corrupted cache coverage requires
+bounded publisher acquisition. Provider sizes that cannot be estimated use the
+existing unknown-estimate experience.
 
 GTERR001 still stores a signed 16-bit integer metre per native one-arcsecond
 sample, with `−32768` marking a void. The maximum remains 4,194,304 samples and

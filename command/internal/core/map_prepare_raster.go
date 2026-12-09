@@ -119,6 +119,9 @@ func (r *coverWindowReader) block(start int64) ([]byte, error) {
 			}
 		}
 	}
+	if r.client == nil {
+		return nil, errCoverBlockUnavailable
+	}
 	end := start + length - 1
 	resp, err := coverRequest(r.ctx, r.client, http.MethodGet, r.object, fmt.Sprintf("bytes=%d-%d", start, end))
 	if err != nil {
@@ -224,6 +227,10 @@ func localCoverRange(header string, size int64) (int64, int64, bool) {
 }
 
 func (r *coverWindowReader) crop(pack, output string, bounds [4]float64, tile [2]int) error {
+	return r.withSource(func(input string) error { return cropWorldCover(r.ctx, pack, input, output, bounds, tile) })
+}
+
+func (r *coverWindowReader) withSource(use func(string) error) error {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err
@@ -246,7 +253,7 @@ func (r *coverWindowReader) crop(pack, output string, bounds [4]float64, tile [2
 	defer server.Close()
 	// The URL is generated above, never obtained from a dataset or request.
 	input := "/vsicurl?list_dir=no&empty_dir=yes&url=http://" + l.Addr().String() + path
-	err = cropWorldCover(r.ctx, pack, input, output, bounds, tile)
+	err = use(input)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.failure != nil {

@@ -825,9 +825,7 @@ func worldCoverTilesFor(bounds [4]float64) [][2]int {
 	return out
 }
 
-// acquireWorldCover materializes local, native-resolution class windows. The
-// retained full-source cache used by older Command builds has no independent
-// checksum, so it is not treated as a validated range source.
+// acquireWorldCover materializes local, native-resolution class windows.
 func (s *Store) acquireWorldCover(ctx context.Context, p *mapProvider, pack, work string, bounds [4]float64, emit func(string)) ([]string, []string, error) {
 	if bounds[1] < -60 || bounds[3] > 85 {
 		return nil, nil, errWorldCoverNoData
@@ -837,8 +835,8 @@ func (s *Store) acquireWorldCover(ctx context.Context, p *mapProvider, pack, wor
 	if len(tiles) > 9 {
 		return nil, nil, errors.New("area exceeds nine land cover source tiles")
 	}
-	cache := filepath.Join(s.path+".map-cache", "worldcover-blocks")
-	if err := os.MkdirAll(cache, 0700); err != nil {
+	root, err := filepath.Abs(s.path + ".map-cache")
+	if err != nil {
 		return nil, nil, err
 	}
 	if err := mapDiskReserve(s.path, worldCoverObjectLimit+2*worldCoverWindowLimit); err != nil {
@@ -848,41 +846,59 @@ func (s *Store) acquireWorldCover(ctx context.Context, p *mapProvider, pack, wor
 	client.Timeout = 30 * time.Second
 	var paths, identities []string
 	for _, tile := range tiles {
-		name := "ESA_WorldCover_10m_2021_v200_" + worldCoverTileName(tile[0], tile[1]) + "_Map.tif"
-		window := filepath.Join(work, "window-"+name)
-		object, err := identifyCoverObject(ctx, client, worldCoverPublisher+name)
-		if err != nil {
-			return nil, nil, err
-		}
+		c := worldCoverCache(root, tile)
+		window := filepath.Join(work, "window-"+c.name)
 		_ = os.Remove(window)
-		emit("downloading land cover for your area")
-		if object.etag != "" {
-			reader := coverWindowReader{ctx: ctx, client: client, object: object, cache: cache, blocks: map[int64]bool{}}
-			err = reader.crop(pack, window, bounds, tile)
-		} else {
-			err = errRasterRangeIgnored // unversioned blocks cannot be combined
-		}
-		if errors.Is(err, errRasterRangeIgnored) {
-			emit("downloading the bounded land cover source")
+		identity, cacheErr := c.crop(ctx, pack, window, bounds, tile)
+		if cacheErr != nil {
 			_ = os.Remove(window)
-			full := filepath.Join(work, "full-"+name)
-			if err := downloadFullWorldCover(ctx, client, object, full); err != nil {
+			identity, err = c.download(ctx, client, pack, window, bounds, tile, emit)
+			if err != nil {
+				if !errors.Is(cacheErr, os.ErrNotExist) {
+					return nil, nil, fmt.Errorf("local land cover could not be used (%w); publisher acquisition failed: %v", cacheErr, err)
+				}
 				return nil, nil, err
 			}
-			err = cropWorldCover(ctx, pack, full, window, bounds, tile)
-			_ = os.Remove(full)
-		}
-		if err != nil {
-			return nil, nil, err
 		}
 		sum, err := hashFile(window)
 		if err != nil {
 			return nil, nil, err
 		}
 		paths = append(paths, window)
-		identities = append(identities, fmt.Sprintf("%s · object %s (%d bytes) · window SHA-256 %s", object.address, object.etag, object.size, sum))
+		identities = append(identities, identity+" · window SHA-256 "+sum)
 	}
 	return paths, identities, nil
+}
+
+func (c coverCache) download(ctx context.Context, client *http.Client, pack, window string, bounds [4]float64, tile [2]int, emit func(string)) (string, error) {
+	object, err := identifyCoverObject(ctx, client, c.address())
+	if err != nil {
+		return "", err
+	}
+	emit("downloading land cover for your area")
+	if object.etag != "" {
+		if err := os.MkdirAll(c.blocks(), 0700); err != nil {
+			return "", err
+		}
+		reader := coverWindowReader{ctx: ctx, client: client, object: object, cache: c.blocks(), blocks: map[int64]bool{}}
+		err = reader.crop(pack, window, bounds, tile)
+		if err == nil {
+			err = c.saveObject(object)
+		}
+	} else {
+		err = errRasterRangeIgnored
+	}
+	if errors.Is(err, errRasterRangeIgnored) {
+		emit("downloading the bounded land cover source")
+		_ = os.Remove(window)
+		full := filepath.Join(filepath.Dir(window), "full-"+c.name)
+		defer os.Remove(full)
+		if err := downloadFullWorldCover(ctx, client, object, full); err != nil {
+			return "", err
+		}
+		err = cropWorldCover(ctx, pack, full, window, bounds, tile)
+	}
+	return coverObjectDescription(object), err
 }
 
 var worldCoverSoft = map[int][4]byte{
@@ -1540,27 +1556,17 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 			}
 		}
 	}
-	wcTiles, wcCached := 0, 0
-	var landcoverBytes int64
-	if plan.Bounds[1] >= -60 && plan.Bounds[3] <= 85 {
-		for _, tile := range worldCoverTilesFor(worldCoverEnvelope(plan.Bounds)) {
-			name := "ESA_WorldCover_10m_2021_v200_" + worldCoverTileName(tile[0], tile[1]) + "_Map.tif"
-			object, err := identifyCoverObject(ctx, mapHTTPClient(ctx, p.client), worldCoverPublisher+name)
-			if errors.Is(err, errWorldCoverNoData) {
-				wcTiles, landcoverBytes = 0, 0
-				break
-			}
-			if err != nil {
-				return nil, errors.New("land cover transfer size is unknown")
-			}
-			// Include the bounded full-body fallback plus range reads that may
-			// precede it. A failed range response contributes only bytes read.
-			landcoverBytes += object.size
-			if object.etag != "" {
-				landcoverBytes += min(object.size, int64(worldCoverWindowLimit))
-			}
-			wcTiles++
+	pack := s.activePrepPack()
+	packDir := ""
+	if pack != nil {
+		packDir, err = filepath.Abs(filepath.Join(s.prepPackRoot(), pack.Dir))
+		if err != nil {
+			return nil, err
 		}
+	}
+	wcTiles, wcCached, landcoverBytes, err := s.estimateWorldCover(ctx, mapHTTPClient(ctx, p.client), packDir, plan.Bounds)
+	if err != nil {
+		return nil, err
 	}
 	const demTileAvg = 12 << 20 // observed compressed Skadi gzip average, conservative
 	download := regionRemaining + int64(demTiles-demCached)*demTileAvg + landcoverBytes
@@ -1585,7 +1591,7 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	out["transfer_limit_bytes"] = mapTransferLimit
 	// one approval covers the one-time preparation tools too
 	tools := int64(0)
-	if s.activePrepPack() == nil {
+	if pack == nil {
 		if rel, ok := prepPackReleases[prepPackTarget()]; ok {
 			tools = rel.Bytes
 			if st, e := os.Stat(filepath.Join(s.prepPackRoot(), "download", prepPackTarget()+".partial")); e == nil && st.Size() <= rel.Bytes {

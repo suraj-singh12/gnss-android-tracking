@@ -702,3 +702,135 @@ func TestPreparationApprovalPersistsAcrossRestart(t *testing.T) {
 		t.Fatalf("failed transfer changed ledger: %+v %v", state, err)
 	}
 }
+
+// worldCoverFixtureTransport substitutes one immutable publisher object and
+// can reject all external calls after it has populated the production cache.
+type worldCoverFixtureTransport struct {
+	srv     *httptest.Server
+	calls   int
+	offline bool
+}
+
+func (r *worldCoverFixtureTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.calls++
+	if r.offline {
+		return nil, errors.New("test publisher offline")
+	}
+	copy := req.Clone(req.Context())
+	copy.URL.Scheme = "http"
+	copy.URL.Host = strings.TrimPrefix(r.srv.URL, "http://")
+	return r.srv.Client().Transport.RoundTrip(copy)
+}
+
+func TestPreparationCoverCacheOffline(t *testing.T) {
+	pack := issue113Pack(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	dir := t.TempDir()
+	full := makeWorldCoverFixture(t, ctx, pack, dir)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"cover-snapshot"`)
+		http.ServeFile(w, r, full)
+	}))
+	defer srv.Close()
+	transport := &worldCoverFixtureTransport{srv: srv}
+	p := &mapProvider{client: &http.Client{Transport: transport}}
+	path := filepath.Join(dir, "command.sqlite")
+	s, e := Open(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	bounds := [4]float64{87.681, 29.311, 87.700, 29.326}
+	acquire := func(s *Store) ([]byte, []string, error) {
+		files, provenance, err := s.acquireWorldCover(ctx, p, pack, dir, bounds, func(string) {})
+		if err != nil {
+			return nil, nil, err
+		}
+		b, err := os.ReadFile(files[0])
+		return b, provenance, err
+	}
+	want, wantProvenance, err := acquire(s)
+	if err != nil || transport.calls == 0 {
+		t.Fatalf("cold acquisition: %v", err)
+	}
+	s.Close()
+	s, e = Open(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	transport.offline = true
+	transport.calls = 0
+	checkEstimate := func() {
+		t.Helper()
+		tiles, cached, n, err := s.estimateWorldCover(ctx, mapHTTPClient(ctx, p.client), pack, bounds)
+		if err != nil || tiles != 1 || cached != 1 || n != 0 || transport.calls != 0 {
+			t.Fatalf("offline estimate: tiles=%d cached=%d bytes=%d external=%d err=%v", tiles, cached, n, transport.calls, err)
+		}
+	}
+	checkEstimate()
+	got, provenance, err := acquire(s)
+	if err != nil || !bytes.Equal(got, want) || strings.Join(wantProvenance, " ") != strings.Join(provenance, " ") || transport.calls != 0 {
+		t.Fatalf("offline after restart: byte match=%t provenance=%v external=%d err=%v", bytes.Equal(got, want), provenance, transport.calls, err)
+	}
+	c := worldCoverCache(path+".map-cache", [2]int{27, 87})
+	object, err := c.loadObject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := filepath.Join(c.blocks(), shaMap([]byte(fmt.Sprintf("%s\n%s\n%d\n%d", object.address, object.etag, object.size, 0))))
+	saved, err := os.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corrupt := append([]byte(nil), saved...)
+	corrupt[len(corrupt)-1] ^= 1
+	if err := os.WriteFile(first, corrupt, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := acquire(s); !errors.Is(err, errCoverBlockUnavailable) {
+		t.Fatalf("corrupt block: %v", err)
+	}
+	if err := os.Remove(first); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := acquire(s); !errors.Is(err, errCoverBlockUnavailable) {
+		t.Fatalf("missing block: %v", err)
+	}
+	if _, _, _, err := s.estimateWorldCover(ctx, mapHTTPClient(ctx, p.client), pack, bounds); err == nil {
+		t.Fatal("incomplete offline cache estimated as usable")
+	}
+
+	if err := os.MkdirAll(filepath.Dir(c.legacy()), 0700); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.legacy(), body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	transport.calls = 0
+	checkEstimate()
+	got, provenance, err = acquire(s)
+	if err != nil || !bytes.Equal(got, want) || !strings.Contains(strings.Join(provenance, " "), "publisher version unverified") || transport.calls != 0 {
+		t.Fatalf("legacy offline reuse: byte match=%t provenance=%v external=%d err=%v", bytes.Equal(got, want), provenance, transport.calls, err)
+	}
+	body[len(body)-1] ^= 1
+	if err := os.WriteFile(c.legacy(), body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := acquire(s); err == nil || !strings.Contains(err.Error(), "validated legacy land cover file has changed") {
+		t.Fatalf("changed legacy file: %v", err)
+	}
+	if err := os.Remove(c.legacy() + ".sha256"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.legacy(), []byte(strings.Repeat("damaged", 1024)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := acquire(s); err == nil {
+		t.Fatal("invalid previously unverified legacy TIFF accepted")
+	}
+}
