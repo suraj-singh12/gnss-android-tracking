@@ -53,7 +53,7 @@ func (s *Store) publishJob(id, source string, b []byte) (savedMap, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var count, total int
-	if e := s.db.QueryRow(`SELECT count(*),coalesce(sum(length(data)),0)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles) FROM offline_maps`).Scan(&count, &total); e != nil {
+	if e := s.db.QueryRow(`SELECT count(*),coalesce(sum(length(data)),0)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&count, &total); e != nil {
 		return m, e
 	}
 	if count >= 64 || total+len(b) > mapAssetBudget {
@@ -390,7 +390,7 @@ func (s *Store) importMapPackage(ctx context.Context, f *os.File, size int64) (s
 		return m, nil
 	}
 	var count, total int
-	if e = tx.QueryRow(`SELECT count(*),coalesce(sum(length(data)),0)+(SELECT coalesce(sum(coalesce(length(vector),0)+coalesce(length(terrain),0)),0) FROM offline_map_chunks)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles) FROM offline_maps`).Scan(&count, &total); e != nil {
+	if e = tx.QueryRow(`SELECT count(*),coalesce(sum(length(data)),0)+(SELECT coalesce(sum(coalesce(length(vector),0)+coalesce(length(terrain),0)),0) FROM offline_map_chunks)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&count, &total); e != nil {
 		return fail(e)
 	}
 	if count >= 64 || int64(total)+int64(expanded) > mapAssetBudget {

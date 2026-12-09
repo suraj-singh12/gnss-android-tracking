@@ -1,12 +1,23 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
+	"math/rand"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // TestTerrariumRoundTrip pins the exact Terrarium encoding contract: the PNG
@@ -169,5 +180,520 @@ func TestAreaOfRegionOrdering(t *testing.T) {
 	large := regionFeature{Geometry: poly(-10, 35, 40, 70)}
 	if areaOfRegion(small) >= areaOfRegion(large) {
 		t.Fatalf("small %v large %v", areaOfRegion(small), areaOfRegion(large))
+	}
+}
+
+func TestPreparationRegionUnion(t *testing.T) {
+	left := json.RawMessage(`{"type":"Polygon","coordinates":[[[-2,-2],[0,-2],[0,2],[-2,2],[-2,-2]]]}`)
+	right := json.RawMessage(`{"type":"MultiPolygon","coordinates":[[[[0,-2],[2,-2],[2,2],[0,2],[0,-2]]]]}`)
+	hole := json.RawMessage(`{"type":"Polygon","coordinates":[[[0,-2],[2,-2],[2,2],[0,2],[0,-2]],[[0.2,-0.1],[0.2,0.1],[0.4,0.1],[0.4,-0.1],[0.2,-0.1]]]}`)
+	gap := json.RawMessage(`{"type":"Polygon","coordinates":[[[0.01,-2],[2,-2],[2,2],[0.01,2],[0.01,-2]]]}`)
+	b := [4]float64{-1, -1, 1, 1}
+	if !footprintsCoverPair(left, right, b) {
+		t.Fatal("shared border must cover the envelope")
+	}
+	if footprintsCoverAvailablePair(left, right, b, [2][4]float64{{-1, -1, -0.01, 1}, {0, -1, 1, 1}}) {
+		t.Fatal("acquired PBF bounds cannot leave a gap through catalogue coverage")
+	}
+	if footprintsCoverPair(left, hole, b) || footprintsCoverPair(left, gap, b) {
+		t.Fatal("claimed complete coverage through a hole or gap")
+	}
+	if footprintsCoverPair(left, json.RawMessage(`{"type":"LineString","coordinates":[[0,0],[1,1]]}`), b) {
+		t.Fatal("accepted unsupported geometry")
+	}
+	regions := []preparedRegion{{feature: regionFeature{Geometry: left}, address: "left", bytes: 8}, {feature: regionFeature{Geometry: right}, address: "right", bytes: 10}, {covers: true, address: "parent", bytes: pbfFileLimit + 1}}
+	picked, err := selectPreparationRegions(regions, b)
+	if err != nil || len(picked) != 2 || picked[0].address != "left" {
+		t.Fatalf("pair selection %v %v", picked, err)
+	}
+	regions[2].bytes = 80
+	regions[2].cached = &pbfCacheEntry{Bytes: 80}
+	picked, err = selectPreparationRegions(regions, b)
+	if err != nil || len(picked) != 1 || picked[0].address != "parent" {
+		t.Fatalf("verified parent selection %v %v", picked, err)
+	}
+}
+
+func TestPreparationRegionalObjectConflicts(t *testing.T) {
+	for _, tc := range []struct {
+		name, a, b string
+		bad        bool
+	}{
+		{"same", "n1 v1 dV x1 y1\nw1 v1 dV Nn1\n", "n1 v1 dV x1 y1\nn2 v1 dV x2 y1\n", false},
+		{"version", "n1 v1 dV x1 y1\n", "n1 v2 dV x1 y1\n", true},
+		{"content", "n1 v1 dV x1 y1\n", "n1 v1 dV x2 y1\n", true},
+		{"tombstone", "n1 v1 dV x1 y1\n", "n2 v2 dD x y\n", true},
+		{"unsorted", "n2 v1 dV x1 y1\nn1 v1 dV x2 y1\n", "n3 v1 dV x2 y1\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			err := mergeRegionalOPL(context.Background(), strings.NewReader(tc.a), strings.NewReader(tc.b), &out)
+			if (err != nil) != tc.bad {
+				t.Fatalf("merge %v: %s", err, out.String())
+			}
+			if !tc.bad && out.String() != "n1 v1 dV x1 y1\nn2 v1 dV x2 y1\nw1 v1 dV Nn1\n" {
+				t.Fatal(out.String())
+			}
+		})
+	}
+}
+
+func issue113Pack(t *testing.T) string {
+	t.Helper()
+	pack := os.Getenv("GNSS_ISSUE113_PACK")
+	if pack == "" {
+		t.Skip("set GNSS_ISSUE113_PACK to the verified preparation pack directory")
+	}
+	return pack
+}
+
+func TestPreparationRegionalBoundaryPack(t *testing.T) {
+	pack := issue113Pack(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	work := t.TempDir()
+	left := "n1 v1 dV x-0.7 y0\nn3 v1 dV x-0.1 y-0.1\nn5 v1 dV x-0.1 y0.1\nw10 v1 dV Thighway=primary Nn1,n2\nw11 v1 dV Nn3,n4,n6\nr20 v1 dV Ttype=multipolygon,natural=water Mw11@outer,w12@outer\n"
+	right := "n2 v1 dV x0.7 y0\nn4 v1 dV x0.1 y-0.1\nn6 v1 dV x0.1 y0.1\nw10 v1 dV Thighway=primary Nn1,n2\nw12 v1 dV Nn6,n5,n3\nr20 v1 dV Ttype=multipolygon,natural=water Mw11@outer,w12@outer\n"
+	makePBF := func(stem, data, sequence string) preparedRegion {
+		t.Helper()
+		input, output := filepath.Join(work, stem+".opl"), filepath.Join(work, stem+".osm.pbf")
+		if err := os.WriteFile(input, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := runPack(ctx, pack, "osmium", "cat", input, "--output-header=osmosis_replication_base_url=https://example.test/global/", "--output-header=osmosis_replication_timestamp=2026-12-09T00:00:00Z", "--output-header=osmosis_replication_sequence_number="+sequence, "-o", output); err != nil {
+			t.Fatal(err)
+		}
+		return preparedRegion{file: output}
+	}
+	regions := []preparedRegion{makePBF("west", left, "42"), makePBF("east", right, "42")}
+	if err := prepareRegionalPair(ctx, pack, regions, [4]float64{-0.2, -0.2, 0.2, 0.2}, work, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(work, "all.geojsonseq"))
+	if err != nil || !bytes.Contains(b, []byte(`"LineString"`)) || !bytes.Contains(b, []byte(`"natural":"water"`)) || !bytes.Contains(b, []byte(`"Polygon"`)) {
+		t.Fatalf("crossing way or seam relation lost: %s (%v)", b, err)
+	}
+	if !bytes.Contains(b, []byte(`[-0.22,0.0],[0.22,0.0]`)) {
+		t.Fatal("boundary way did not clip at the full outer envelope")
+	}
+	bands, err := classifyBands(ctx, work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mvt, err := tileVector(ctx, pack, work, bands, func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	product, err := ingestVectorDir(mvt)
+	if err != nil || len(product.tiles) == 0 {
+		t.Fatalf("boundary tile validation: %v", err)
+	}
+	t.Logf("complete boundary geometry, %d validated tiles: %s", len(product.tiles), b)
+	regions[1] = makePBF("different", right, "43")
+	if _, err := checkRegionalSnapshot(regions); err == nil {
+		t.Fatal("mixed replication sequences admitted")
+	}
+}
+
+func TestPreparationCoverBlockValidation(t *testing.T) {
+	const size = 2 * worldCoverBlockSize
+	for _, tc := range []string{"correct", "ignored", "bad-206", "416", "changed", "missing", "redirect", "truncated"} {
+		t.Run(tc, func(t *testing.T) {
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("If-Match") != `"fixture"` || r.Header.Get("Range") != "bytes=0-262143" {
+					t.Errorf("unexpected request %v", r.Header)
+				}
+				w.Header().Set("ETag", `"fixture"`)
+				w.Header().Set("Content-Length", "262144")
+				w.Header().Set("Content-Range", "bytes 0-262143/524288")
+				switch tc {
+				case "ignored":
+					w.Header().Set("Content-Length", "524288")
+					w.WriteHeader(200)
+					return
+				case "bad-206":
+					w.Header().Set("Content-Range", "bytes 1-262144/524288")
+				case "416":
+					w.WriteHeader(416)
+					return
+				case "changed":
+					w.Header().Set("ETag", `"new"`)
+				case "missing":
+					w.Header().Del("ETag")
+				case "redirect":
+					w.Header().Set("Location", "https://example.invalid/other.tif")
+					w.WriteHeader(302)
+					return
+				case "truncated":
+					w.WriteHeader(206)
+					_, _ = w.Write([]byte("short"))
+					return
+				}
+				w.WriteHeader(206)
+				_, _ = w.Write(make([]byte, worldCoverBlockSize))
+			}))
+			defer s.Close()
+			ctx := context.Background()
+			r := coverWindowReader{ctx: ctx, client: mapHTTPClient(ctx, s.Client()), object: coverObject{s.URL, `"fixture"`, size}, cache: t.TempDir(), blocks: map[int64]bool{}}
+			b, err := r.block(0)
+			if tc == "correct" {
+				if err != nil || len(b) != worldCoverBlockSize {
+					t.Fatalf("range %d %v", len(b), err)
+				}
+				s.Close()
+				if _, err := r.block(0); err != nil {
+					t.Fatalf("cached block could not be reused offline: %v", err)
+				}
+				files, _ := os.ReadDir(r.cache)
+				if err := os.WriteFile(filepath.Join(r.cache, files[0].Name()), make([]byte, worldCoverBlockSize+sha256.Size), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := r.block(0); err == nil {
+					t.Fatal("corrupt block admitted")
+				}
+			} else if err == nil || (tc == "ignored" && !errors.Is(err, errRasterRangeIgnored)) {
+				t.Fatalf("bad response outcome: %v", err)
+			}
+		})
+	}
+}
+
+func TestPreparationCoverCancellationAndDiskError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r := coverWindowReader{ctx: ctx}
+	if _, err := r.block(0); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled read: %v", err)
+	}
+	dir := t.TempDir()
+	invalid := filepath.Join(dir, "file")
+	if err := os.WriteFile(invalid, []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := storeCoverBlock(invalid, filepath.Join(invalid, "block"), []byte("retained")); err == nil {
+		t.Fatal("range accepted without writable block storage")
+	}
+}
+
+// A sparse but valid WorldCover-shaped COG makes the transfer experiment
+// repeatable without acquiring production data. The target uses native class
+// bytes, with a nodata class and hard edges inside the retained window.
+func makeWorldCoverFixture(t *testing.T, ctx context.Context, pack, dir string) string {
+	t.Helper()
+	rng := rand.New(rand.NewSource(113))
+	p := []byte("P5\n512 512\n255\n")
+	classes := []byte{0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100}
+	for i := 0; i < 512*512; i++ {
+		p = append(p, classes[rng.Intn(len(classes))])
+	}
+	pgm := filepath.Join(dir, "classes.pgm")
+	if err := os.WriteFile(pgm, p, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var xml strings.Builder
+	xml.WriteString(`<VRTDataset rasterXSize="36000" rasterYSize="36000"><SRS>EPSG:4326</SRS><GeoTransform>87,0.00008333333333333333,0,30,0,-0.00008333333333333333</GeoTransform><VRTRasterBand dataType="Byte" band="1"><NoDataValue>0</NoDataValue>`)
+	for y := 12; y < 20; y++ {
+		for x := 12; x < 20; x++ {
+			fmt.Fprintf(&xml, `<SimpleSource><SourceFilename relativeToVRT="1">classes.pgm</SourceFilename><SourceBand>1</SourceBand><SrcRect xOff="0" yOff="0" xSize="512" ySize="512"/><DstRect xOff="%d" yOff="%d" xSize="512" ySize="512"/></SimpleSource>`, x*512, y*512)
+		}
+	}
+	xml.WriteString(`</VRTRasterBand></VRTDataset>`)
+	vrt := filepath.Join(dir, "classes.vrt")
+	if err := os.WriteFile(vrt, []byte(xml.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "reference.tif")
+	if err := runPack(ctx, pack, "gdal_translate", "-of", "COG", "-co", "BLOCKSIZE=512", "-co", "SPARSE_OK=YES", "-co", "OVERVIEWS=NONE", "-co", "COMPRESS=LZW", vrt, path); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestPreparationCoverWindowPack(t *testing.T) {
+	pack := issue113Pack(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	dir := t.TempDir()
+	full := makeWorldCoverFixture(t, ctx, pack, dir)
+	body, err := os.ReadFile(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var interrupt atomic.Bool
+	var read atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"worldcover-fixture-v1"`)
+		if r.Method == http.MethodGet && interrupt.Load() && read.Load() > 0 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if r.Method == http.MethodGet {
+			start, end, ok := localCoverRange(r.Header.Get("Range"), int64(len(body)))
+			if !ok {
+				t.Errorf("unexpected unbounded publisher read: %v", r.Header)
+				return
+			}
+			read.Add(end - start + 1)
+		}
+		http.ServeContent(w, r, "reference.tif", time.Time{}, bytes.NewReader(body))
+	}))
+	defer srv.Close()
+	store, err := Open(filepath.Join(dir, "map.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	job, _, err := store.beginPreparationTransfer(preparationRequest{Lat: 29.3, Lon: 87.7, RadiusM: 1000, ApprovedBytes: mapTransferLimit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = context.WithValue(ctx, mapBudgetKey{}, &mapBudget{s: store, id: job, fixed: true})
+	client := mapHTTPClient(ctx, srv.Client())
+	object, err := identifyCoverObject(ctx, client, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounds := [4]float64{87.678, 29.305, 87.702, 29.328}
+	tile := [2]int{27, 87}
+	measure := func(label, cache string, bounds [4]float64, fail bool) int64 {
+		t.Helper()
+		if err := os.MkdirAll(cache, 0700); err != nil {
+			t.Fatal(err)
+		}
+		before, _ := store.transferState(job)
+		output := filepath.Join(dir, label+".tif")
+		r := coverWindowReader{ctx: ctx, client: client, object: object, cache: cache, blocks: map[int64]bool{}}
+		started := time.Now()
+		err := r.crop(pack, output, bounds, tile)
+		elapsed := time.Since(started)
+		after, _ := store.transferState(job)
+		n := after.Received - before.Received
+		if fail {
+			if err == nil {
+				t.Fatal("simulated interrupted input was accepted")
+			}
+			return n
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref := filepath.Join(dir, label+"-full.tif")
+		if err := cropWorldCover(ctx, pack, full, ref, bounds, tile); err != nil {
+			t.Fatal(err)
+		}
+		a, _ := os.ReadFile(output)
+		b, _ := os.ReadFile(ref)
+		if !bytes.Equal(a, b) {
+			t.Fatal("window and full-reference output differ")
+		}
+		t.Logf(`{"case":%q,"application_body_bytes":%d,"reused_cached_block_bytes":%d,"source_block_bytes_required":%d,"output_bytes":%d,"full_source_bytes":%d,"window_elapsed_ms":%d}`, label, n, r.reused, r.bytes, len(a), len(body), elapsed.Milliseconds())
+		if label == "cold" {
+			productBounds := [4]float64{bounds[0] + 0.011, bounds[1] + 0.011, bounds[2] - 0.011, bounds[3] - 0.011}
+			prep := func(name, input string) (*admittedProduct, string) {
+				stage := filepath.Join(dir, name)
+				if err := os.MkdirAll(stage, 0700); err != nil {
+					t.Fatal(err)
+				}
+				product, err := landcoverProduct(ctx, pack, stage, []string{input}, productBounds, func(string) {})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return product, stage
+			}
+			window, stage := prep("window-product", output)
+			reference, _ := prep("reference-product", ref)
+			if window.setHash != reference.setHash || window.bounds != reference.bounds {
+				t.Fatal("land-cover product differs between ranged and full source")
+			}
+			if dest := os.Getenv("GNSS_ISSUE113_COVER_PNG"); dest != "" {
+				if err := runPack(ctx, pack, "gdal_translate", "-of", "PNG", filepath.Join(stage, "wc_rgba.tif"), dest); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Logf("land-cover tile set %s (%d tiles)", window.setHash, len(window.tiles))
+		}
+		return n
+	}
+	cache := filepath.Join(dir, "cache")
+	cold := measure("cold", cache, bounds, false)
+	if cold <= 0 || cold >= int64(len(body)) {
+		t.Fatalf("cold transfer %d for %d-byte source", cold, len(body))
+	}
+	if warm := measure("warm", cache, bounds, false); warm != 0 {
+		t.Fatalf("warm read %d bytes", warm)
+	}
+	near := bounds
+	near[0] += 0.012
+	near[2] += 0.012
+	if got := measure("nearby", cache, near, false); got >= cold {
+		t.Fatalf("nearby transferred %d of %d cold", got, cold)
+	}
+	interrupt.Store(true)
+	read.Store(0)
+	retryCache := filepath.Join(dir, "retry-cache")
+	partial := measure("interrupted", retryCache, bounds, true)
+	interrupt.Store(false)
+	resumed := measure("resumed", retryCache, bounds, false)
+	t.Logf(`{"interrupted_body_bytes":%d,"resumed_body_bytes":%d}`, partial, resumed)
+	if partial <= 0 || resumed >= cold || partial+resumed != cold {
+		t.Fatalf("interruption %d resumed %d cold %d", partial, resumed, cold)
+	}
+}
+
+func TestPreparationNumericNativeEnvelope(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	var paths []string
+	for _, name := range []string{"N59E009.hgt", "N59E010.hgt"} {
+		path := filepath.Join(dir, name)
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := make([]byte, 3601*2)
+		for col := 0; col < 3601; col++ {
+			v := int16(-23)
+			if name == "N59E010.hgt" {
+				v = 1234
+			}
+			if col == 120 {
+				v = -32768
+			}
+			binary.BigEndian.PutUint16(row[col*2:], uint16(v))
+		}
+		for y := 0; y < 3601; y++ {
+			if _, err := file.Write(row); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+	for _, radius := range []float64{1000, 5000, 10000, 20000} {
+		plan, err := planCircle(mapCircle{Lat: 59.5, Lon: 10, Radius: radius})
+		if err != nil || plan.Unsupported != "" {
+			t.Fatalf("plan: %v %s", err, plan.Unsupported)
+		}
+		payload, err := assembleElevationGrid(ctx, paths, plan.Bounds, map[string]bool{"elevation": true}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, data, err := decodeTerrainPayload(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check := func(lon float64, want int16) {
+			t.Helper()
+			x := int(math.Round((lon - g.Bounds[0]) * 3600))
+			if x < 0 || x >= g.Columns {
+				return
+			}
+			y := int(math.Round((g.Bounds[3] - 59.5) * 3600))
+			got := int16(binary.BigEndian.Uint16(data[2*(y*g.Columns+x):]))
+			if got != want {
+				t.Fatalf("lon %g: got %d want %d", lon, got, want)
+			}
+		}
+		check(10-1.0/3600, -23)
+		check(10, 1234)
+		check(10+120.0/3600, -32768)
+		t.Logf(`{"radius_m":%g,"columns":%d,"rows":%d,"native_int16_bytes":%d,"gterr_bytes":%d,"datum":%q}`, radius, g.Columns, g.Rows, len(data), len(payload), g.Datum)
+		if radius == 20000 {
+			if g.Columns <= 2048 {
+				t.Fatalf("former boundary not crossed: %d", g.Columns)
+			}
+			path, size, _ := buildV2Package(t, dir, smallV2Fixture(), func(p *mapPackageV2, entries map[string]string) {
+				file := filepath.Join(dir, "terrain.gterrain")
+				if err := os.WriteFile(file, payload, 0600); err != nil {
+					t.Fatal(err)
+				}
+				entries["terrain.gterrain"] = file
+				p.Enhanced.Products[productGterr] = enhancedProduct{SHA: shaMap(payload), Bytes: len(payload)}
+				p.Enhanced.Revision = enhancedRevision(p.Enhanced.Products)
+				p.Assets = append(p.Assets, mapPackageAssetV2{"terrain.gterrain", productGterr, shaMap(payload), len(payload)})
+			})
+			store := enhancedStore(t)
+			m, e := importFile(t, store, path, size)
+			if e != nil {
+				t.Fatal(e)
+			}
+			export, e := os.CreateTemp(dir, "export-*.zip")
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer export.Close()
+			if e = store.exportMapPackage(ctx, m.ID, export); e != nil {
+				t.Fatal(e)
+			}
+			st, e := export.Stat()
+			if e != nil {
+				t.Fatal(e)
+			}
+			restored := enhancedStore(t)
+			rm, e := importFile(t, restored, export.Name(), st.Size())
+			if e != nil {
+				t.Fatal(e)
+			}
+			res := httptest.NewRecorder()
+			restored.LocalHandler(nil).ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/local/maps/"+rm.ID+"/terrain?format=gterrain", nil))
+			if res.Code != 200 || !bytes.Equal(res.Body.Bytes(), payload) || res.Header().Get("X-Presentation-Asset") != shaMap(payload) {
+				t.Fatalf("numeric round trip or pin failed: HTTP %d", res.Code)
+			}
+			if dest := os.Getenv("GNSS_ISSUE113_TERRAIN_OUT"); dest != "" {
+				if err := os.WriteFile(dest, payload, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+}
+
+func TestPreparationApprovalPersistsAcrossRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cmd.sqlite")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := preparationRequest{Lat: 42, Lon: 1, RadiusM: 1000, ApprovedBytes: 1000}
+	id, _, err := s.beginPreparationTransfer(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.changeTransfer(id, func(t *mapTransfer) error { t.Received = 700; t.Charged = 700; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.SweepPrepJobRows()
+	in.ApprovedBytes = mapTransferLimit
+	again, state, err := s.beginPreparationTransfer(in)
+	if err != nil || again != id || state.Received != 700 || state.Charged != 700 || state.Allowance != 1000 {
+		t.Fatalf("Retry replaced the ledger: %s %+v %v", again, state, err)
+	}
+	if maps, err := s.listMaps(); err != nil || len(maps) != 0 {
+		t.Fatalf("pending map visible: %v %v", maps, err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(make([]byte, 400)) }))
+	defer srv.Close()
+	ctx := context.WithValue(context.Background(), mapBudgetKey{}, &mapBudget{s: s, id: id, fixed: true})
+	response, err := mapHTTPClient(ctx, srv.Client()).Get(srv.URL)
+	if response != nil {
+		response.Body.Close()
+	}
+	if err == nil || errors.Is(err, errMapConsent) {
+		t.Fatalf("expected hard refusal, got %v", err)
+	}
+	state, err = s.transferState(id)
+	if err != nil || state.Received != 700 || state.Required != 0 {
+		t.Fatalf("failed transfer changed ledger: %+v %v", state, err)
 	}
 }

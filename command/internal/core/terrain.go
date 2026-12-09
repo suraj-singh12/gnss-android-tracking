@@ -2,7 +2,6 @@ package core
 
 // Bounded local DEM preparation. This never participates in GNSS or recording.
 import (
-	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -15,7 +14,12 @@ import (
 	"sync"
 )
 
-const terrainLimit = 9*1024*1024 - 480*1024 // GTERR001 grids up to the 2048-dimension cap (enhanced preparation) plus metadata
+const terrainLimit = 9*1024*1024 - 480*1024 // existing GTERR001 byte limit
+const terrainSampleLimit = 2048 * 2048
+
+func validTerrainDimensions(columns, rows int) bool {
+	return columns >= 2 && rows >= 2 && columns <= terrainSampleLimit/rows
+}
 
 var terrainPreparation sync.Mutex // at most one bounded upload/decoder at a time
 var hgtName = regexp.MustCompile(`^([NS])(\d{2})([EW])(\d{3})\.hgt$`)
@@ -36,11 +40,33 @@ func (g terrainGrid) validate() error { return g.validateCoverage(false) }
 
 // Void-only source crops may participate in a mosaic; a saved grid still needs real samples.
 func (g terrainGrid) validateCoverage(allowVoid bool) error {
+	if err := g.validateMetadata(); err != nil {
+		return err
+	}
+	if len(g.Samples) != g.Columns*g.Rows {
+		return errors.New("invalid terrain sample count")
+	}
+	valid := false
+	for _, v := range g.Samples {
+		if v != nil {
+			if math.IsNaN(*v) || math.IsInf(*v, 0) || *v < -12000 || *v > 9000 || math.Trunc(*v) != *v {
+				return errors.New("invalid integer metre terrain sample")
+			}
+			valid = true
+		}
+	}
+	if !valid && !allowVoid {
+		return errors.New("choose a component and non-void DEM coverage")
+	}
+	return nil
+}
+
+func (g terrainGrid) validateMetadata() error {
 	b := g.Bounds
 	if math.IsNaN(g.ArcSeconds) || math.IsInf(g.ArcSeconds, 0) {
 		return errors.New("invalid terrain spacing")
 	}
-	if g.Columns < 2 || g.Rows < 2 || g.Columns > 2048 || g.Rows > 2048 || len(g.Samples) != g.Columns*g.Rows || b[0] >= b[2] || b[1] >= b[3] || math.Abs(b[0]) > 180 || math.Abs(b[2]) > 180 || math.Abs(b[1]) > 85 || math.Abs(b[3]) > 85 || g.ArcSeconds < 1 || g.ArcSeconds > 3 || len(g.Source) > 200 || g.Source == "" || g.Datum != "EGM96" {
+	if !validTerrainDimensions(g.Columns, g.Rows) || b[0] >= b[2] || b[1] >= b[3] || math.Abs(b[0]) > 180 || math.Abs(b[2]) > 180 || math.Abs(b[1]) > 85 || math.Abs(b[3]) > 85 || g.ArcSeconds < 1 || g.ArcSeconds > 3 || len(g.Source) > 200 || g.Source == "" || g.Datum != "EGM96" {
 		return errors.New("invalid bounded WGS84/EGM96 terrain grid")
 	}
 	for _, v := range b {
@@ -51,23 +77,15 @@ func (g terrainGrid) validateCoverage(allowVoid bool) error {
 	if math.Abs((b[2]-b[0])*3600/float64(g.Columns-1)-g.ArcSeconds) > 1e-6 || math.Abs((b[3]-b[1])*3600/float64(g.Rows-1)-g.ArcSeconds) > 1e-6 {
 		return errors.New("terrain spacing does not match metadata")
 	}
-	selected, valid := false, false
+	selected := false
 	for k, v := range g.Components {
 		if k != "hillshade" && k != "contours" && k != "elevation" {
 			return errors.New("unknown terrain component")
 		}
 		selected = selected || v
 	}
-	for _, v := range g.Samples {
-		if v != nil {
-			if math.IsNaN(*v) || math.IsInf(*v, 0) || *v < -12000 || *v > 9000 || math.Trunc(*v) != *v {
-				return errors.New("invalid integer metre terrain sample")
-			}
-			valid = true
-		}
-	}
-	if !selected || (!valid && !allowVoid) {
-		return errors.New("choose a component and non-void DEM coverage")
+	if !selected {
+		return errors.New("choose a terrain component")
 	}
 	return nil
 }
@@ -78,48 +96,94 @@ func encodeTerrain(g terrainGrid) ([]byte, error) {
 		return nil, err
 	}
 	values := g.Samples
-	g.Samples = nil
-	m, err := json.Marshal(g)
-	if err != nil || len(m) > 8192 {
-		return nil, errors.New("terrain metadata too large")
+	frame, data, err := terrainFrame(g)
+	if err != nil {
+		return nil, err
 	}
-	var out bytes.Buffer
-	out.WriteString("GTERR001")
-	binary.Write(&out, binary.BigEndian, uint32(len(m)))
-	out.Write(m)
-	for _, v := range values {
+	for i, v := range values {
 		n := int16(-32768)
 		if v != nil {
 			n = int16(*v)
 		}
-		binary.Write(&out, binary.BigEndian, n)
+		binary.BigEndian.PutUint16(data[i*2:], uint16(n))
 	}
-	return out.Bytes(), nil
+	return frame, nil
 }
-func decodeTerrain(b []byte) (terrainGrid, error) {
+
+func terrainFrame(g terrainGrid) (frame, samples []byte, err error) {
+	if err = g.validateMetadata(); err != nil {
+		return nil, nil, err
+	}
+	g.Samples = nil
+	m, err := json.Marshal(g)
+	if err != nil || len(m) > 8192 {
+		return nil, nil, errors.New("terrain metadata too large")
+	}
+	start := 12 + len(m)
+	frame = make([]byte, start+g.Rows*g.Columns*2)
+	copy(frame, "GTERR001")
+	binary.BigEndian.PutUint32(frame[8:12], uint32(len(m)))
+	copy(frame[12:start], m)
+	return frame, frame[start:], nil
+}
+
+func decodeTerrainPayload(b []byte) (terrainGrid, []byte, error) {
 	var g terrainGrid
 	if len(b) < 12 || len(b) > terrainLimit || string(b[:8]) != "GTERR001" {
-		return g, errors.New("unsupported or oversized terrain package")
+		return g, nil, errors.New("unsupported or oversized terrain package")
 	}
 	n := int(binary.BigEndian.Uint32(b[8:12]))
-	if n > 8192 || 12+n > len(b) {
-		return g, errors.New("invalid terrain metadata")
+	if n < 0 || n > 8192 || 12+n > len(b) {
+		return g, nil, errors.New("invalid terrain metadata")
 	}
-	if err := json.Unmarshal(b[12:12+n], &g); err != nil {
+	// The samples field belongs to the JSON view, never the on-disk metadata.
+	var metadata struct {
+		*terrainGrid
+		Samples json.RawMessage `json:"samples"`
+	}
+	metadata.terrainGrid = &g
+	if err := json.Unmarshal(b[12:12+n], &metadata); err != nil {
+		return g, nil, err
+	}
+	if err := g.validateMetadata(); err != nil {
+		return g, nil, err
+	}
+	data := b[12+n:]
+	if len(data) != g.Rows*g.Columns*2 {
+		return g, nil, errors.New("invalid terrain sample count")
+	}
+	valid := false
+	for i := 0; i < len(data); i += 2 {
+		sample := int16(binary.BigEndian.Uint16(data[i:]))
+		if sample == -32768 {
+			continue
+		}
+		if sample < -12000 || sample > 9000 {
+			return g, nil, errors.New("invalid integer metre terrain sample")
+		}
+		valid = true
+	}
+	if !valid {
+		return g, nil, errDEMNoData
+	}
+	return g, data, nil
+}
+
+func decodeTerrain(b []byte) (terrainGrid, error) {
+	g, data, err := decodeTerrainPayload(b)
+	if err != nil {
 		return g, err
 	}
-	if g.Rows < 2 || g.Rows > 2048 || g.Columns < 2 || g.Columns > 2048 || len(b) != 12+n+g.Rows*g.Columns*2 {
-		return g, errors.New("invalid terrain dimensions")
-	}
-	g.Samples = make([]*float64, g.Rows*g.Columns)
-	for i := range g.Samples {
-		v := int16(binary.BigEndian.Uint16(b[12+n+i*2:]))
+	values := make([]float64, g.Rows*g.Columns)
+	g.Samples = make([]*float64, len(values))
+	for i := range values {
+		v := int16(binary.BigEndian.Uint16(data[i*2:]))
 		if v != -32768 {
-			f := float64(v)
-			g.Samples[i] = &f
+			values[i] = float64(v)
+			g.Samples[i] = &values[i]
 		}
 	}
-	return g, g.validate()
+	return g, nil
 }
 
 func importHGT(name string, b []byte, bounds [4]float64, components map[string]bool, allowVoid ...bool) (terrainGrid, error) {
@@ -255,6 +319,13 @@ func (s *Store) terrainRequest(w http.ResponseWriter, r *http.Request, p *mapPro
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("Content-Disposition", `attachment; filename="offline-map.gterrain"`)
 			w.Write(b)
+		} else if r.URL.Query().Get("format") == "gterrain" {
+			if _, _, err := decodeTerrainPayload(b); err != nil {
+				failure(w, 503, "invalid_terrain", err)
+			} else {
+				w.Header().Set("Content-Type", "application/octet-stream")
+				_, _ = w.Write(b)
+			}
 		} else {
 			g, err := decodeTerrain(b)
 			if err != nil {

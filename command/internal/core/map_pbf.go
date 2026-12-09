@@ -130,22 +130,28 @@ func readPBFBlock(r io.Reader) (string, []byte, error) {
 	}
 	return head.GetType(), data, nil
 }
-func pbfHeader(path string) (osmSource, error) {
-	f, e := os.Open(path)
-	if e != nil {
-		return osmSource{}, e
+func readPBFHeader(path string) (pb.HeaderBlock, error) {
+	var h pb.HeaderBlock
+	f, err := os.Open(path)
+	if err != nil {
+		return h, err
 	}
 	defer f.Close()
-	typ, b, e := readPBFBlock(f)
-	if e != nil {
-		return osmSource{}, e
+	typ, b, err := readPBFBlock(f)
+	if err != nil {
+		return h, err
 	}
 	if typ != "OSMHeader" {
-		return osmSource{}, errors.New("PBF requires OSMHeader")
+		return h, errors.New("PBF requires OSMHeader")
 	}
-	var h pb.HeaderBlock
-	if e = proto.Unmarshal(b, &h); e != nil {
-		return osmSource{}, e
+	err = proto.Unmarshal(b, &h)
+	return h, err
+}
+
+func pbfHeader(path string) (osmSource, error) {
+	h, err := readPBFHeader(path)
+	if err != nil {
+		return osmSource{}, err
 	}
 	for _, v := range h.RequiredFeatures {
 		if v != "OsmSchema-V0.6" && v != "DenseNodes" {

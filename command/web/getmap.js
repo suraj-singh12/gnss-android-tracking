@@ -655,7 +655,11 @@ const GetMap = (() => {
       const tools = parts[0];
       tools.state = "active";
       draw();
-      const r = await fetch("/local/preparation-pack-download", { method: "POST" });
+      const r = await fetch("/local/preparation-pack-download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...run.request, approved_bytes: LIMIT }),
+      });
       if (!r.ok && r.status !== 409) throw Error((await r.json().catch(() => ({}))).message || "tool download failed to start");
       for (;;) {
         await wait(900, signal);

@@ -21,7 +21,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,7 +43,6 @@ const (
 	prepStageComplete  = "complete"
 	prepStageFailed    = "failed"
 	prepStageCancelled = "cancelled"
-	prepStageConsent   = "consent" // paused awaiting additional transfer approval
 )
 
 type prepJobState struct {
@@ -79,10 +77,9 @@ type prepProduct struct {
 var prepParts = []string{"map_data", "terrain", "landcover", "features", "quality"}
 
 type prepJob struct {
-	mu      sync.Mutex
-	state   prepJobState
-	cancel  context.CancelFunc
-	running bool
+	mu     sync.Mutex
+	state  prepJobState
+	cancel context.CancelFunc
 }
 
 func (j *prepJob) snapshot() prepJobState {
@@ -145,9 +142,7 @@ func (j *prepJob) fail(err error) {
 	j.mu.Lock()
 	j.closeActiveLocked("failed")
 	j.state.Error = err.Error()
-	if j.state.Stage != prepStageConsent {
-		j.state.Stage = prepStageFailed
-	}
+	j.state.Stage = prepStageFailed
 	j.state.Updated = time.Now().UTC().Format(wireTime)
 	j.mu.Unlock()
 }
@@ -182,6 +177,8 @@ func packEnv(packDir string) []string {
 		"GDAL_DATA=" + filepath.Join(packDir, "share", "gdal"),
 		"PROJ_DATA=" + filepath.Join(packDir, "share", "proj"),
 		"PROJ_NETWORK=OFF",
+		"GDAL_HTTP_MULTIRANGE=SERIAL",
+		"GDAL_HTTP_MAX_RETRY=0",
 		"HOME=" + os.TempDir(),
 		"GDAL_PAM_ENABLED=NO",
 	}
@@ -288,107 +285,6 @@ func loadRegionCatalog(ctx context.Context, p *mapProvider, cache, catalog strin
 	return data, nil
 }
 
-// the difference from the legacy path is durability: the file is the enhanced
-// pipeline's input, so it is retained and content-verified on reuse.
-func (s *Store) acquireRegionalPBF(ctx context.Context, p *mapProvider, job *prepJob, bounds [4]float64) (string, *pbfCacheEntry, error) {
-	cache := s.path + ".map-cache"
-	if s.path == ":memory:" {
-		return "", nil, errors.New("preparation requires a persistent Command database")
-	}
-	if e := os.MkdirAll(filepath.Join(cache, "pbf"), 0700); e != nil {
-		return "", nil, e
-	}
-	catalog := p.catalog
-	if catalog == "" {
-		catalog = "https://download.geofabrik.de/index-v1.json"
-	}
-	job.set(prepStageDownload, "checking regional source catalog")
-	data, cerr := loadRegionCatalog(ctx, p, cache, catalog)
-	if cerr != nil {
-		return "", nil, cerr
-	}
-	var root struct {
-		Features []regionFeature `json:"features"`
-	}
-	if e := json.Unmarshal(data, &root); e != nil {
-		return "", nil, e
-	}
-	candidates := []regionFeature{}
-	for _, f := range root.Features {
-		if footprintCovers(f.Geometry, bounds) && f.Properties.URLs["pbf"] != "" {
-			candidates = append(candidates, f)
-		}
-	}
-	if len(candidates) == 0 {
-		return "", nil, errors.New("no regional OpenStreetMap source covers this area completely — try a smaller radius or an area away from region boundaries")
-	}
-	sort.Slice(candidates, func(i, j int) bool { return areaOfRegion(candidates[i]) < areaOfRegion(candidates[j]) })
-	candidate := candidates[0]
-	address := candidate.Properties.URLs["pbf"]
-	u, e := url.Parse(address)
-	testURL, _ := url.Parse(catalog)
-	if e != nil || u.User != nil || !strings.HasSuffix(u.Path, ".osm.pbf") || !((u.Scheme == "https" && u.Host == "download.geofabrik.de") || (u.Host == testURL.Host && u.Scheme == testURL.Scheme && u.Hostname() == "127.0.0.1")) {
-		return "", nil, errors.New("regional source URL is not an approved publisher")
-	}
-	// cache identity: the publisher path is stable across daily updates; the
-	// snapshot is immutable for our purposes once verified.
-	id := strings.TrimSuffix(strings.TrimPrefix(u.Path, "/"), ".osm.pbf")
-	id = strings.ReplaceAll(id, "/", "-")
-	entryPath := filepath.Join(cache, "pbf", id+".json")
-	filePath := filepath.Join(cache, "pbf", id+".osm.pbf")
-	var entry pbfCacheEntry
-	if raw, e := os.ReadFile(entryPath); e == nil && json.Unmarshal(raw, &entry) == nil {
-		if st, se := os.Stat(filePath); se == nil && st.Size() == entry.Bytes {
-			sum, he := hashFile(filePath)
-			if he == nil && sum == entry.SHA256 {
-				job.set(prepStageDownload, "reusing verified cached geographical data — no download needed")
-				return filePath, &entry, nil
-			}
-		}
-		_ = os.Remove(filePath)
-		_ = os.Remove(entryPath)
-	}
-	// admission before download: the regional snapshot must fit processing disk
-	if e := mapDiskReserve(s.path, uint64(3*pbfFileLimit)); e != nil {
-		return "", nil, e
-	}
-	job.set(prepStageDownload, "downloading "+candidate.Properties.Name+" geographical data")
-	// Resumable (#111): an interrupted extract keeps its received prefix and
-	// Retry continues from it; nothing partial is used before full verification.
-	partial := filePath + ".partial"
-	cleanupPartials(filepath.Join(cache, "pbf"))
-	dlCtx, cancelDl := context.WithTimeout(ctx, 30*time.Minute)
-	defer cancelDl()
-	client := *p.client
-	client.Timeout = 30 * time.Minute
-	finalURL, n, e := resumableFetch(dlCtx, mapHTTPClient(dlCtx, &client), address, partial, pbfFileLimit, regionalStallTimeout, "GNSS-Command/0.1 bounded regional preparation", regionalRedirect, nil, nil)
-	if e != nil {
-		if strings.Contains(e.Error(), "exceeds 1 GB") {
-			return "", nil, errors.New("regional source exceeds the 1 GB preparation limit — choose a smaller area")
-		}
-		return "", nil, e
-	}
-	address = finalURL
-	// structural verification: the header must parse and cover the request
-	if _, e := pbfHeader(partial); e != nil {
-		discardPartial(partial)
-		return "", nil, fmt.Errorf("downloaded geographical data is not a valid regional extract: %v", e)
-	}
-	sum, e := hashFile(partial)
-	if e != nil {
-		return "", nil, e
-	}
-	if e := os.Rename(partial, filePath); e != nil {
-		return "", nil, e
-	}
-	_ = os.Remove(partial + ".json")
-	h := sum
-	entry = pbfCacheEntry{URL: address, Name: candidate.Properties.Name, SHA256: h, Bytes: n, Acquired: time.Now().UTC().Format(time.RFC3339)}
-	raw, _ := json.Marshal(entry)
-	_ = os.WriteFile(entryPath, raw, 0600)
-	return filePath, &entry, nil
-}
-
 func hashFile(path string) (string, error) {
 	f, e := os.Open(path)
 	if e != nil {
@@ -408,22 +304,35 @@ func hashFile(path string) (string, error) {
 // pack osmium, reproducing the qualified POC invocation exactly.
 func osmiumToGeoJSONSeq(ctx context.Context, packDir, pbfPath string, bounds [4]float64, work string, emit func(string)) error {
 	crop := filepath.Join(work, "crop.osm.pbf")
-	halo := 0.02
-	bbox := fmt.Sprintf("%g,%g,%g,%g", bounds[0]-halo, bounds[1]-halo, bounds[2]+halo, bounds[3]+halo)
+	envelope := regionalEnvelope(bounds)
+	bbox := fmt.Sprintf("%g,%g,%g,%g", envelope[0], envelope[1], envelope[2], envelope[3])
 	emit("cropping regional data to your area")
 	if e := runPack(ctx, packDir, "osmium", "extract", "-b", bbox, "-s", "smart", "--overwrite", "-o", crop, pbfPath); e != nil {
 		return errors.New("geographical data could not be prepared for this area — the regional extract may be incomplete")
 	}
+	return exportPreparationFeatures(ctx, packDir, crop, work, false, emit)
+}
+
+func exportPreparationFeatures(ctx context.Context, packDir, pbf string, work string, verifyRefs bool, emit func(string)) error {
 	filt := filepath.Join(work, "filtered.osm.pbf")
 	emit("selecting map features")
-	if e := runPack(ctx, packDir, "osmium", "tags-filter", "--overwrite", "-o", filt, crop,
+	if e := runPack(ctx, packDir, "osmium", "tags-filter", "--overwrite", "-o", filt, pbf,
 		"nwr/highway", "wr/building", "nwr/waterway", "wr/natural", "nwr/water", "wr/landuse", "n/place", "n/natural",
 		"nwr/tourism", "nwr/amenity", "nwr/historic", "nwr/leisure", "nwr/aerialway", "w/railway", "w/boundary=administrative"); e != nil {
 		return e
 	}
+	if verifyRefs {
+		if err := runPack(ctx, packDir, "osmium", "check-refs", "-r", filt); err != nil {
+			return errors.New("regional sources have incomplete geographical references; choose a smaller area or move away from the boundary")
+		}
+	}
 	seq := filepath.Join(work, "all.geojsonseq")
 	emit("assembling map geometry")
-	return runPack(ctx, packDir, "osmium", "export", "--overwrite", "-f", "geojsonseq", "-o", seq, filt)
+	args := []string{"export", "--overwrite", "-f", "geojsonseq", "-o", seq, filt}
+	if verifyRefs {
+		args = append(args, "--stop-on-error")
+	}
+	return runPack(ctx, packDir, "osmium", args...)
 }
 
 // classifyBands reads the osmium geojsonseq, applies the ported classifier and
@@ -663,10 +572,15 @@ func ingestVectorDir(dir string) (*admittedProduct, error) {
 
 // ---- DEM / terrarium ----
 
+func preparationDEMBounds(b [4]float64) [4]float64 {
+	const halo = 0.01
+	return [4]float64{max(-180, b[0]-halo), max(-56, b[1]-halo), min(180, b[2]+halo), min(60, b[3]+halo)}
+}
+
 // acquireDEMTiles downloads (cache-first) the 1° Skadi tiles covering the
 // bounds through the existing consent-counted machinery and returns the cache
 // file paths for gdalwarp.
-func (s *Store) acquireDEMTiles(ctx context.Context, p *mapProvider, bounds [4]float64, emit demObserver) ([]string, error) {
+func (s *Store) acquireDEMTiles(ctx context.Context, p *mapProvider, work string, bounds [4]float64, emit demObserver) ([]string, error) {
 	p.demCache = ""
 	if s.path != ":memory:" {
 		p.demCache = s.path + ".map-cache"
@@ -674,10 +588,15 @@ func (s *Store) acquireDEMTiles(ctx context.Context, p *mapProvider, bounds [4]f
 	if bounds[1] < -56 || bounds[3] > 60 {
 		return nil, errDEMNoData // honest coverage limitation; declared missing
 	}
+	bounds = preparationDEMBounds(bounds)
 	west, east := int(math.Floor(bounds[0])), int(math.Ceil(bounds[2]))-1
 	south, north := int(math.Floor(bounds[1])), int(math.Ceil(bounds[3]))-1
-	if (east-west+1)*(north-south+1) > 9 {
+	tileCount := (east - west + 1) * (north - south + 1)
+	if tileCount > 9 {
 		return nil, errors.New("area exceeds nine terrain source tiles — choose a smaller area")
+	}
+	if err := mapDiskReserve(s.path, uint64(tileCount*demRawSize)); err != nil {
+		return nil, err
 	}
 	paths := []string{}
 	for lat := south; lat <= north; lat++ {
@@ -687,13 +606,17 @@ func (s *Store) acquireDEMTiles(ctx context.Context, p *mapProvider, bounds [4]f
 			}
 			name := tileName(lat, lon)
 			address := p.dem + "/" + name[:3] + "/" + name + ".gz"
-			if _, err := p.cachedDEMTile(ctx, name, address, nil, emit); err != nil {
+			raw, err := p.cachedDEMTile(ctx, name, address, nil, emit)
+			if err != nil {
 				return nil, err
 			}
-			if p.demCache == "" {
-				return nil, errors.New("terrain cache unavailable")
+			// Stage the verified bytes. A later source can evict this tile
+			// from the shared four-tile cache before the raster stages run.
+			path := filepath.Join(work, name)
+			if err := os.WriteFile(path, raw, 0600); err != nil {
+				return nil, err
 			}
-			paths = append(paths, filepath.Join(p.demCache, name))
+			paths = append(paths, path)
 		}
 	}
 	return paths, nil
@@ -891,7 +814,8 @@ func worldCoverTilesFor(bounds [4]float64) [][2]int {
 		return int(math.Floor(v/3)) * 3
 	}
 	south, west := base(bounds[1]), base(bounds[0])
-	north, east := base(bounds[3]), base(bounds[2])
+	north := (int(math.Ceil(bounds[3]/3)) - 1) * 3
+	east := (int(math.Ceil(bounds[2]/3)) - 1) * 3
 	out := [][2]int{}
 	for lat := south; lat <= north; lat += 3 {
 		for lon := west; lon <= east; lon += 3 {
@@ -901,82 +825,64 @@ func worldCoverTilesFor(bounds [4]float64) [][2]int {
 	return out
 }
 
-// acquireWorldCover downloads (cache-first) the WorldCover tiles covering the
-// bounds through the consent-counted transport. Missing coverage is honest:
-// tiles outside the product extent simply fail and the product is declared
-// missing rather than substituted.
-func (s *Store) acquireWorldCover(ctx context.Context, p *mapProvider, bounds [4]float64, emit func(string)) ([]string, error) {
-	cache := s.path + ".map-cache"
-	if e := os.MkdirAll(filepath.Join(cache, "worldcover"), 0700); e != nil {
-		return nil, e
-	}
+// acquireWorldCover materializes local, native-resolution class windows. The
+// retained full-source cache used by older Command builds has no independent
+// checksum, so it is not treated as a validated range source.
+func (s *Store) acquireWorldCover(ctx context.Context, p *mapProvider, pack, work string, bounds [4]float64, emit func(string)) ([]string, []string, error) {
 	if bounds[1] < -60 || bounds[3] > 85 {
-		return nil, errWorldCoverNoData
+		return nil, nil, errWorldCoverNoData
 	}
+	bounds = worldCoverEnvelope(bounds)
 	tiles := worldCoverTilesFor(bounds)
 	if len(tiles) > 9 {
-		return nil, errors.New("area exceeds nine land cover source tiles")
+		return nil, nil, errors.New("area exceeds nine land cover source tiles")
 	}
-	paths := []string{}
-	for _, t := range tiles {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+	cache := filepath.Join(s.path+".map-cache", "worldcover-blocks")
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		return nil, nil, err
+	}
+	if err := mapDiskReserve(s.path, worldCoverObjectLimit+2*worldCoverWindowLimit); err != nil {
+		return nil, nil, err
+	}
+	client := mapHTTPClient(ctx, p.client)
+	client.Timeout = 30 * time.Second
+	var paths, identities []string
+	for _, tile := range tiles {
+		name := "ESA_WorldCover_10m_2021_v200_" + worldCoverTileName(tile[0], tile[1]) + "_Map.tif"
+		window := filepath.Join(work, "window-"+name)
+		object, err := identifyCoverObject(ctx, client, worldCoverPublisher+name)
+		if err != nil {
+			return nil, nil, err
 		}
-		name := fmt.Sprintf("ESA_WorldCover_10m_2021_v200_%s_Map.tif", worldCoverTileName(t[0], t[1]))
-		path := filepath.Join(cache, "worldcover", name)
-		if st, e := os.Stat(path); e == nil && st.Size() > 1000 {
-			paths = append(paths, path)
-			continue
+		_ = os.Remove(window)
+		emit("downloading land cover for your area")
+		if object.etag != "" {
+			reader := coverWindowReader{ctx: ctx, client: client, object: object, cache: cache, blocks: map[int64]bool{}}
+			err = reader.crop(pack, window, bounds, tile)
+		} else {
+			err = errRasterRangeIgnored // unversioned blocks cannot be combined
 		}
-		emit("downloading land cover data")
-		address := "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/" + name
-		dlCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-		req, e := http.NewRequestWithContext(dlCtx, "GET", address, nil)
-		if e != nil {
-			cancel()
-			return nil, e
-		}
-		req.Header.Set("User-Agent", "GNSS-Command/0.1 bounded land cover acquisition")
-		client := *p.client
-		client.Timeout = 10 * time.Minute
-		resp, e := mapHTTPClient(dlCtx, &client).Do(req)
-		if e != nil {
-			cancel()
-			return nil, e
-		}
-		if resp.StatusCode != 200 {
-			resp.Body.Close()
-			cancel()
-			if resp.StatusCode == 404 {
-				return nil, errWorldCoverNoData
+		if errors.Is(err, errRasterRangeIgnored) {
+			emit("downloading the bounded land cover source")
+			_ = os.Remove(window)
+			full := filepath.Join(work, "full-"+name)
+			if err := downloadFullWorldCover(ctx, client, object, full); err != nil {
+				return nil, nil, err
 			}
-			return nil, fmt.Errorf("land cover source HTTP %d", resp.StatusCode)
+			err = cropWorldCover(ctx, pack, full, window, bounds, tile)
+			_ = os.Remove(full)
 		}
-		tmp := path + ".tmp"
-		f, e := os.Create(tmp)
-		if e != nil {
-			resp.Body.Close()
-			cancel()
-			return nil, e
+		if err != nil {
+			return nil, nil, err
 		}
-		_, copyErr := io.Copy(f, io.LimitReader(resp.Body, 300<<20))
-		closeErr := f.Close()
-		resp.Body.Close()
-		cancel()
-		if copyErr != nil {
-			_ = os.Remove(tmp)
-			return nil, copyErr
+		sum, err := hashFile(window)
+		if err != nil {
+			return nil, nil, err
 		}
-		if closeErr != nil {
-			_ = os.Remove(tmp)
-			return nil, closeErr
-		}
-		if e := os.Rename(tmp, path); e != nil {
-			return nil, e
-		}
-		paths = append(paths, path)
+		paths = append(paths, window)
+		identities = append(identities, fmt.Sprintf("%s · object %s (%d bytes) · window SHA-256 %s", object.address, object.etag, object.size, sum))
 	}
-	return paths, nil
+	return paths, identities, nil
 }
 
 var worldCoverSoft = map[int][4]byte{
@@ -1004,43 +910,32 @@ func landcoverProduct(ctx context.Context, packDir, work string, tifPaths []stri
 	if e := os.WriteFile(pal, []byte(b.String()), 0600); e != nil {
 		return nil, e
 	}
+	// Resample class IDs while they are still a single categorical band.
+	// Post-palette resampling uses nearest-neighbour to preserve class colours.
+	classes := filepath.Join(work, "wc3857-classes.tif")
+	res13 := 2 * math.Pi * 6378137 / (256 * math.Pow(2, 13))
+	w, s, e, n := bounds[0]-0.01, bounds[1]-0.01, bounds[2]+0.01, bounds[3]+0.01
+	te := mercatorTE(w, s, e, n)
+	res := strconv.FormatFloat(res13, 'f', -1, 64)
+	args := []string{"-overwrite", "-t_srs", "EPSG:3857", "-te", te[0], te[1], te[2], te[3],
+		"-tr", res, res, "-r", "mode", "-srcnodata", "0", "-dstnodata", "0"}
+	args = append(args, tifPaths...)
+	args = append(args, classes)
+	if err := runPack(ctx, packDir, "gdalwarp", args...); err != nil {
+		return nil, err
+	}
 	rgba := filepath.Join(work, "wc_rgba.tif")
-	args := []string{"color-relief", "-alpha", "-nearest_color_entry"}
-	args = append(args, tifPaths[0])
-	if len(tifPaths) > 1 {
-		// mosaic through gdalwarp first: build a merged input
-		merged := filepath.Join(work, "wc_merged.tif")
-		wargs := append([]string{"-overwrite"}, tifPaths...)
-		wargs = append(wargs, merged)
-		if e := runPack(ctx, packDir, "gdalwarp", wargs...); e != nil {
-			return nil, e
-		}
-		args = append(args[:len(args)-1], merged)
-	}
-	args = append(args, pal, rgba)
-	if e := runPack(ctx, packDir, "gdaldem", args...); e != nil {
-		return nil, e
-	}
-	emit("encoding land cover tiles")
-	wc3857 := filepath.Join(work, "wc3857.tif")
-	res12 := 2 * math.Pi * 6378137 / (256 * math.Pow(2, 12))
-	res13 := res12 / 2
-	w, s, e2, n := bounds[0]-0.01, bounds[1]-0.01, bounds[2]+0.01, bounds[3]+0.01
-	te := mercatorTE(w, s, e2, n)
-	if err := runPack(ctx, packDir, "gdalwarp", "-overwrite", "-t_srs", "EPSG:3857",
-		"-te", te[0], te[1], te[2], te[3],
-		"-tr", strconv.FormatFloat(res13, 'f', -1, 64), strconv.FormatFloat(res13, 'f', -1, 64),
-		"-r", "mode", rgba, wc3857); err != nil {
+	if err := runPack(ctx, packDir, "gdaldem", "color-relief", "-alpha", "-nearest_color_entry", classes, pal, rgba); err != nil {
 		return nil, err
 	}
 	mb := filepath.Join(work, "landcover.mbtiles")
 	_ = os.Remove(mb)
 	emit("assembling land cover tiles")
 	if err := runPack(ctx, packDir, "gdal_translate", "-of", "MBTILES", "-co", "TILE_FORMAT=PNG8",
-		"-co", "ZOOM_LEVEL_STRATEGY=LOWER", "-co", "NAME=WorldCover soft", wc3857, mb); err != nil {
+		"-co", "ZOOM_LEVEL_STRATEGY=LOWER", "-co", "RESAMPLING=NEAREST", "-co", "NAME=WorldCover soft", rgba, mb); err != nil {
 		return nil, err
 	}
-	if err := runPack(ctx, packDir, "gdaladdo", "-r", "mode", mb, "2", "4", "8", "16", "32"); err != nil {
+	if err := runPack(ctx, packDir, "gdaladdo", "-r", "nearest", mb, "2", "4", "8", "16", "32"); err != nil {
 		return nil, err
 	}
 	return admitMBTiles(ctx, mb, productLandcover)
@@ -1048,80 +943,87 @@ func landcoverProduct(ctx context.Context, packDir, work string, tifPaths []stri
 
 // ---- GTERR001 numeric elevation ----
 
-// assembleElevationGrid stitches cached 1° HGT tiles into one 1-arcsecond grid
-// covering the bounds plus a one-sample halo, using global integer sample
-// indices exactly like the legacy mosaic. Bounded at the format cap.
-func assembleElevationGrid(ctx context.Context, hgtPaths []string, bounds [4]float64, components map[string]bool, provenance *demProvenance) (terrainGrid, error) {
-	var g terrainGrid
+// elevationGeometry retains the native integer arcsecond lattice and one
+// sample of halo. Rectangular grids may exceed the former axis limit within
+// the same total sample and encoded byte budgets.
+func elevationGeometry(bounds [4]float64, components map[string]bool, provenance *demProvenance) (terrainGrid, [4]int) {
 	w := max(-180*3600, int(math.Floor(bounds[0]*3600))-1)
 	e := min(180*3600, int(math.Ceil(bounds[2]*3600))+1)
 	s := max(-56*3600, int(math.Floor(bounds[1]*3600))-1)
 	n := min(60*3600, int(math.Ceil(bounds[3]*3600))+1)
-	if e-w+1 > 2048 || n-s+1 > 2048 {
-		return g, errors.New("area exceeds the numeric elevation grid limit — choose a smaller radius")
-	}
-	g = terrainGrid{
+	return terrainGrid{
 		Bounds:  [4]float64{float64(w) / 3600, float64(s) / 3600, float64(e) / 3600, float64(n) / 3600},
 		Columns: e - w + 1, Rows: n - s + 1, ArcSeconds: 1,
 		Source: "Mapzen Terrain Tiles · AWS Open Data · Skadi composite", Datum: "EGM96",
 		Components: components, Provenance: provenance,
+	}, [4]int{w, s, e, n}
+}
+
+// Materialize the existing GTERR001 frame directly from bounded HGT row
+// windows. Exactly one compact output payload and one HGT row are in memory.
+func assembleElevationGrid(ctx context.Context, hgtPaths []string, bounds [4]float64, components map[string]bool, provenance *demProvenance) ([]byte, error) {
+	grid, b := elevationGeometry(bounds, components, provenance)
+	if !validTerrainDimensions(grid.Columns, grid.Rows) {
+		return nil, errors.New("area exceeds the total native elevation sample budget — choose a smaller radius")
 	}
-	g.Samples = make([]*float64, g.Rows*g.Columns)
+	frame, samples, err := terrainFrame(grid)
+	if err != nil {
+		return nil, err
+	}
+	for i := 0; i < len(samples); i += 2 {
+		samples[i] = 0x80
+	} // -32768, big-endian
+	row := make([]byte, 3601*2)
 	for _, path := range hgtPaths {
-		if ctx.Err() != nil {
-			return g, ctx.Err()
+		if err := mergeElevationTile(ctx, path, grid, b, samples, row); err != nil {
+			return nil, err
 		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return g, err
+	}
+	if _, _, err := decodeTerrainPayload(frame); err != nil {
+		return nil, err
+	}
+	return frame, nil
+}
+
+func mergeElevationTile(ctx context.Context, path string, grid terrainGrid, b [4]int, samples, row []byte) error {
+	lat, lon, err := hgtTileOrigin(filepath.Base(path))
+	if err != nil {
+		return err
+	}
+	west, south := lon*3600, lat*3600
+	east, north := west+3600, south+3600
+	lo, hi := max(west, b[0]), min(east, b[2])
+	if lo > hi || north < b[1] || south > b[3] {
+		return nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	st, err := file.Stat()
+	if err != nil || st.Size() != demRawSize {
+		return errors.New("cached terrain tile has an unexpected size")
+	}
+	row = row[:(hi-lo+1)*2]
+	for y := min(north, b[3]); y >= max(south, b[1]); y-- {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if len(raw) != demRawSize {
-			return g, errors.New("cached terrain tile corrupt — remove the map cache and retry")
+		if _, err := file.ReadAt(row, int64(2*((north-y)*3601+lo-west))); err != nil {
+			return err
 		}
-		// tile origin from its filename: N42E001.hgt covers lat 42..43, lon 1..2
-		base := filepath.Base(path)
-		lat, lon, perr := hgtTileOrigin(base)
-		if perr != nil {
-			return g, perr
-		}
-		// copy the overlapping sample window; shared seams keep valid neighbours
-		for gy := 0; gy < g.Rows; gy++ {
-			sampleN := n - gy // integer arcsecond index of this row (from north)
-			rowLat := float64(sampleN) / 3600
-			if rowLat < float64(lat) || rowLat > float64(lat+1) {
-				continue
-			}
-			// hgt row: row 0 is the north edge (lat+1)
-			hgtRow := int(math.Round((float64(lat+1)*3600 - float64(sampleN))))
-			if hgtRow < 0 || hgtRow > 3600 {
-				continue
-			}
-			for gx := 0; gx < g.Columns; gx++ {
-				sampleE := w + gx
-				colLon := float64(sampleE) / 3600
-				if colLon < float64(lon) || colLon > float64(lon+1) {
-					continue
-				}
-				hgtCol := int(math.Round((float64(sampleE) - float64(lon)*3600)))
-				if hgtCol < 0 || hgtCol > 3600 {
-					continue
-				}
-				v := int16(binary.BigEndian.Uint16(raw[(hgtRow*3601+hgtCol)*2:]))
-				if v != -32768 {
-					f := float64(v)
-					g.Samples[gy*g.Columns+gx] = &f
-				}
+		start := 2 * ((b[3]-y)*grid.Columns + lo - b[0])
+		dest := samples[start : start+len(row)]
+		for x := 0; x < len(row); x += 2 {
+			// Match GDAL's ordered mosaic: the later valid tile wins on a
+			// shared node, and a void never overwrites a valid neighbour.
+			if row[x] != 0x80 || row[x+1] != 0 {
+				copy(dest[x:x+2], row[x:x+2])
 			}
 		}
 	}
-	hasSample := false
-	for _, smp := range g.Samples {
-		hasSample = hasSample || smp != nil
-	}
-	if !hasSample {
-		return g, errDEMNoData
-	}
-	return g, g.validate()
+	return nil
 }
 
 func hgtTileOrigin(name string) (int, int, error) {
@@ -1188,11 +1090,17 @@ func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleI
 	if e = tx.QueryRow(`SELECT count(*) FROM offline_maps WHERE id=?`, id).Scan(&exists); e != nil {
 		return m, e
 	}
+	if _, e = tx.Exec(`DELETE FROM offline_map_transfers WHERE map_id=?`, jobRowID); e != nil {
+		return m, e
+	}
+	if _, e = tx.Exec(`DELETE FROM offline_maps WHERE id=?`, jobRowID); e != nil {
+		return m, e
+	}
 	if exists > 0 {
-		return m, nil // identical prepared content deduplicates naturally
+		return m, tx.Commit() // finish the job even when content deduplicates
 	}
 	var count, total int
-	if e = tx.QueryRow(`SELECT count(*),coalesce(sum(length(data)),0)+(SELECT coalesce(sum(coalesce(length(vector),0)+coalesce(length(terrain),0)),0) FROM offline_map_chunks)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles) FROM offline_maps`).Scan(&count, &total); e != nil {
+	if e = tx.QueryRow(`SELECT count(*),coalesce(sum(length(data)),0)+(SELECT coalesce(sum(coalesce(length(vector),0)+coalesce(length(terrain),0)),0) FROM offline_map_chunks)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&count, &total); e != nil {
 		return m, e
 	}
 	var incoming int64 = int64(len(doc)) + int64(len(gterr))
@@ -1201,12 +1109,6 @@ func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleI
 	}
 	if count >= 64 || int64(total)+incoming > mapAssetBudget {
 		return m, errors.New("map library capacity exceeded — delete unused maps and retry; existing maps are unchanged")
-	}
-	if _, e = tx.Exec(`DELETE FROM offline_map_transfers WHERE map_id=?`, jobRowID); e != nil {
-		return m, e
-	}
-	if _, e = tx.Exec(`DELETE FROM offline_maps WHERE id=?`, jobRowID); e != nil {
-		return m, e
 	}
 	if _, e = tx.Exec(`INSERT INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, id, m.Source, doc, m.Created); e != nil {
 		return m, e
@@ -1227,42 +1129,67 @@ func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleI
 	return m, e
 }
 
-// sweepPrepJobRows removes preparation in-progress rows orphaned by a crash or
-// restart. Jobs are in-memory; their cache survives, so a repeat preparation
-// of the same area reuses everything already downloaded.
+// SweepPrepJobRows drops old staging markers without a ledger. An interrupted
+// approved acquisition keeps its hidden marker and cumulative ledger on restart.
 func (s *Store) SweepPrepJobRows() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.db.Query(`SELECT id FROM offline_maps WHERE id LIKE 'prep-%'`)
-	if err != nil {
-		return
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if rows.Scan(&id) == nil {
-			ids = append(ids, id)
-		}
-	}
-	rows.Close()
-	for _, id := range ids {
-		_, _ = s.db.Exec(`DELETE FROM offline_map_tiles WHERE map_id=?`, id)
-		_, _ = s.db.Exec(`DELETE FROM offline_map_transfers WHERE map_id=?`, id)
-		_, _ = s.db.Exec(`DELETE FROM offline_maps WHERE id=?`, id)
-	}
+	_, _ = s.db.Exec(`DELETE FROM offline_map_tiles WHERE map_id LIKE 'prep-%'`)
+	_, _ = s.db.Exec(`DELETE FROM offline_maps WHERE id LIKE 'prep-%' AND id NOT IN (SELECT map_id FROM offline_map_transfers)`)
 }
 
-func (s *Store) cleanupPrepJobRow(id string) {
+type preparationRequest struct {
+	Lat           float64 `json:"lat"`
+	Lon           float64 `json:"lon"`
+	RadiusM       float64 `json:"radius_m"`
+	ApprovedBytes int64   `json:"approved_bytes"`
+}
+
+func (in preparationRequest) circle() mapCircle {
+	return mapCircle{Lat: in.Lat, Lon: wrapLongitude(in.Lon), Radius: in.RadiusM}
+}
+
+func (in preparationRequest) validate() error {
+	if in.ApprovedBytes <= 0 || in.ApprovedBytes > mapTransferLimit {
+		return errors.New("approved bytes outside supported limit")
+	}
+	p, err := planCircle(mapCircle{Lat: in.Lat, Lon: in.Lon, Radius: in.RadiusM})
+	if err != nil {
+		return err
+	}
+	if p.Unsupported != "" {
+		return errors.New(p.Unsupported)
+	}
+	return nil
+}
+
+func (s *Store) beginPreparationTransfer(in preparationRequest) (string, mapTransfer, error) {
+	c := in.circle()
+	identity, _ := json.Marshal(c)
+	h := sha256.Sum256(identity)
+	jobID := "prep-" + hex.EncodeToString(h[:16])
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, _ = s.db.Exec(`DELETE FROM offline_map_tiles WHERE map_id=?`, id)
-	_, _ = s.db.Exec(`DELETE FROM offline_map_transfers WHERE map_id=?`, id)
-	_, _ = s.db.Exec(`DELETE FROM offline_maps WHERE id=?`, id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return jobID, mapTransfer{}, err
+	}
+	defer tx.Rollback()
+	marker := mustJSON(map[string]any{"type": "GNSS-preparation-job", "lat": c.Lat, "lon": c.Lon, "radius_m": c.Radius})
+	if _, err = tx.Exec(`INSERT OR IGNORE INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, jobID, "Preparation in progress", marker, s.Now().UTC().Format(wireTime)); err != nil {
+		return jobID, mapTransfer{}, err
+	}
+	initial := mustJSON(mapTransfer{Allowance: in.ApprovedBytes})
+	if _, err = tx.Exec(`INSERT OR IGNORE INTO offline_map_transfers(map_id,data) VALUES(?,?)`, jobID, string(initial)); err != nil {
+		return jobID, mapTransfer{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return jobID, mapTransfer{}, err
+	}
+	transfer, err := s.readTransferLocked(jobID)
+	return jobID, transfer, err
 }
 
-// runPrepJob executes the complete preparation. Stages are idempotent through
-// durable verified caches, so a consent pause or interrupted download resumes
-// by simply continuing: cached bytes are never transferred again.
 func (s *Store) runPrepJob(ctx context.Context, p *mapProvider, job *prepJob, c mapCircle, packDir string) {
 	plan, err := planCircle(c)
 	if err != nil {
@@ -1282,72 +1209,24 @@ func (s *Store) runPrepJob(ctx context.Context, p *mapProvider, job *prepJob, c 
 		return
 	}
 	defer os.RemoveAll(jobWork)
-	defer func() {
-		if job.snapshot().Stage != prepStageComplete {
-			s.cleanupPrepJobRow(job.snapshot().ID)
-		}
-	}()
-	emit := func(detail string) {
-		transfer, _ := s.transferState(job.snapshot().ID)
+	err = s.prepPipeline(ctx, p, job, plan, packDir, jobWork)
+	if err == nil {
+		return
+	}
+	if ctx.Err() != nil {
 		job.mu.Lock()
-		job.state.Received = max(job.state.Received, transfer.Received)
+		job.closeActiveLocked("failed")
+		job.state.Stage = prepStageCancelled
+		job.state.Error = "preparation cancelled — reusable verified data was kept"
+		job.state.Updated = time.Now().UTC().Format(wireTime)
 		job.mu.Unlock()
-		job.set(job.snapshot().Stage, detail)
+		return
 	}
-
-	// consent-aware execution: run the pipeline body, and while the only
-	// failure is errMapConsent, wait for the operator's additional approval and
-	// retry the whole body — every completed step is cache-verified and cheap.
-	attempt := func() error {
-		return s.prepPipeline(ctx, p, job, plan, packDir, jobWork, emit)
-	}
-	for {
-		err := attempt()
-		if err == nil {
-			return
-		}
-		if ctx.Err() != nil {
-			job.mu.Lock()
-			job.closeActiveLocked("failed")
-			job.state.Stage = prepStageCancelled
-			job.state.Error = "preparation cancelled — partial data was kept in the reusable cache, nothing published"
-			job.state.Updated = time.Now().UTC().Format(wireTime)
-			job.mu.Unlock()
-			return
-		}
-		if !errors.Is(err, errMapConsent) {
-			job.fail(err)
-			return
-		}
-		// paused for additional transfer approval
-		job.mu.Lock()
-		job.state.Stage = prepStageConsent
-		job.state.Error = ""
-		job.mu.Unlock()
-		job.set(prepStageConsent, "additional download approval needed — approve the displayed bytes to continue")
-		waiting := true
-		for waiting {
-			select {
-			case <-ctx.Done():
-				job.mu.Lock()
-				job.closeActiveLocked("failed")
-				job.state.Stage = prepStageCancelled
-				job.state.Error = "preparation cancelled — partial data was kept in the reusable cache, nothing published"
-				job.mu.Unlock()
-				return
-			case <-time.After(1500 * time.Millisecond):
-			}
-			transfer, _ := s.transferState(job.snapshot().ID)
-			if transfer.Required == 0 {
-				waiting = false
-			}
-		}
-		job.set(prepStageDownload, "continuing with approved download")
-	}
+	job.fail(err)
 }
 
 // prepPipeline is the single-attempt pipeline body.
-func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, plan mapPlan, packDir, work string, emit func(string)) error {
+func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, plan mapPlan, packDir, work string) error {
 	// subprocess paths must stay valid even when the daemon was launched with
 	// relative -db paths: pack commands resolve against absolute locations only
 	if abs, e := filepath.Abs(work); e == nil {
@@ -1358,14 +1237,13 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	}
 	id := job.snapshot().ID
 	// budget machinery: all downloads count against this job's consent ledger
-	budget := &mapBudget{s: s, id: id, emit: func(ev DEMProgress) {
+	budget := &mapBudget{s: s, id: id, fixed: true, emit: func(ev DEMProgress) {
 		if ev.Bytes > 0 {
 			job.mu.Lock()
 			job.state.Received = max(job.state.Received, ev.Bytes)
 			job.mu.Unlock()
 		}
 	}}
-	_ = budget
 	ctx = context.WithValue(ctx, mapBudgetKey{}, budget)
 
 	// 1. OSM acquisition (cache-first)
@@ -1377,15 +1255,58 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	job.mu.Unlock()
 	job.set(prepStageDownload, "locating geographical data for your area")
 	job.part("map_data")
-	pbfPath, pbfEntry, err := s.acquireRegionalPBF(ctx, p, job, plan.Bounds)
-	if err != nil {
-		return err
+	regions := p.rememberedPreparationRegions(plan.Bounds)
+	var err error
+	if regions == nil {
+		regions, err = s.planPreparationRegions(ctx, p, plan.Bounds)
+		if err != nil {
+			return err
+		}
+		p.rememberPreparationRegions(plan.Bounds, regions)
+	}
+	entries := make([]pbfCacheEntry, 0, len(regions))
+	regionalRemaining := pbfFileLimit
+	if len(regions) > 1 {
+		regionalRemaining = maxRegionalPairBytes
+	}
+	for _, r := range regions {
+		if r.bytes > regionalRemaining && r.cached == nil {
+			return errors.New("regional sources exceed the supported processing limit")
+		}
+		entry, err := s.acquirePreparationRegion(ctx, p, job, r, regionalRemaining)
+		if err != nil {
+			return err
+		}
+		regionalRemaining -= entry.Bytes
+		entries = append(entries, entry)
 	}
 
+	if len(regions) == 2 {
+		if err := mapDiskReserve(s.path, uint64(3*pbfFileLimit)); err != nil {
+			return err
+		}
+		var available [2][4]float64
+		for i, r := range regions {
+			material, err := pbfHeader(r.file)
+			if err != nil {
+				return err
+			}
+			available[i] = material.Bounds
+		}
+		if !footprintsCoverAvailablePair(regions[0].feature.Geometry, regions[1].feature.Geometry, regionalEnvelope(plan.Bounds), available) {
+			return errors.New("local regional extracts do not cover the requested area and its surroundings")
+		}
+	}
 	// 2. vector pipeline
 	job.part("features")
 	job.set(prepStageFeatures, "reading geographical features")
-	if err := osmiumToGeoJSONSeq(ctx, packDir, pbfPath, plan.Bounds, work, func(d string) { job.set(prepStageFeatures, d) }); err != nil {
+	featureProgress := func(d string) { job.set(prepStageFeatures, d) }
+	if len(regions) == 1 {
+		err = osmiumToGeoJSONSeq(ctx, packDir, regions[0].file, plan.Bounds, work, featureProgress)
+	} else {
+		err = prepareRegionalPair(ctx, packDir, regions, plan.Bounds, work, featureProgress)
+	}
+	if err != nil {
 		return err
 	}
 	job.set(prepStageFeatures, "classifying map features")
@@ -1409,7 +1330,7 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	var gterr []byte
 	job.part("terrain")
 	job.set(prepStageTerrain, "acquiring elevation data")
-	hgtPaths, err := s.acquireDEMTiles(ctx, p, plan.Bounds, func(ev DEMProgress) {
+	hgtPaths, err := s.acquireDEMTiles(ctx, p, work, plan.Bounds, func(ev DEMProgress) {
 		// the job ledger is the single byte authority for every part
 		if t, e := s.transferState(id); e == nil {
 			job.mu.Lock()
@@ -1432,19 +1353,18 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		products[productDEM] = dem
 		job.set(prepStageTerrain, "encoding numeric elevation")
 		prov := &demProvenance{Provider: "AWS Open Data Terrain Tiles / Mapzen Skadi", Acquired: time.Now().UTC().Format(time.RFC3339), Attribution: demAttribution, Terms: "https://github.com/tilezen/joerd/blob/master/docs/attribution.md"}
-		grid, gerr := assembleElevationGrid(ctx, hgtPaths, plan.Bounds, map[string]bool{"hillshade": true, "elevation": true}, prov)
-		if gerr == nil {
-			gterr, gerr = encodeTerrain(grid)
-		}
-		if gerr != nil {
+		gterr, err = assembleElevationGrid(ctx, hgtPaths, plan.Bounds, map[string]bool{"hillshade": true, "elevation": true}, prov)
+		if errors.Is(err, errDEMNoData) {
 			missing = append(missing, productGterr)
+		} else if err != nil {
+			return err
 		}
 	}
 
 	// 4. land cover (honestly optional)
 	job.part("landcover")
 	job.set(prepStageTerrain, "acquiring land cover data")
-	wcPaths, wcErr := s.acquireWorldCover(ctx, p, plan.Bounds, func(d string) { job.set(prepStageTerrain, d) })
+	wcPaths, wcIdentities, wcErr := s.acquireWorldCover(ctx, p, packDir, work, plan.Bounds, func(d string) { job.set(prepStageTerrain, d) })
 	if wcErr != nil {
 		if errors.Is(wcErr, errWorldCoverNoData) {
 			job.partAbsent("landcover")
@@ -1467,16 +1387,36 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		return errors.New("no map tiles produced — nothing published")
 	}
 	sort.Strings(missing)
-	provenance := map[string]string{
-		"osm":        pbfEntry.URL + " · acquired " + pbfEntry.Acquired,
-		"osm_sha256": pbfEntry.SHA256,
-		"pack":       filepath.Base(packDir),
+	provenance := map[string]string{"pack": filepath.Base(packDir)}
+	for i, entry := range entries {
+		suffix := ""
+		if i > 0 {
+			suffix = fmt.Sprintf("_%d", i+1)
+		}
+		provenance["osm"+suffix] = entry.URL + " · acquired " + entry.Acquired
+		provenance["osm_sha256"+suffix] = entry.SHA256
 	}
 	if len(hgtPaths) > 0 {
 		provenance["dem"] = "Mapzen Terrain Tiles (Skadi composite) · EGM96"
+		var identities []string
+		for _, path := range hgtPaths {
+			sum, err := hashFile(path)
+			if err != nil {
+				return err
+			}
+			identities = append(identities, filepath.Base(path)+" SHA-256 "+sum)
+		}
+		provenance["dem_sources"] = strings.Join(identities, " | ")
+	}
+	if len(regions) > 1 {
+		provenance["osm_snapshot"], err = checkRegionalSnapshot(regions)
+		if err != nil {
+			return err
+		}
 	}
 	if len(wcPaths) > 0 {
 		provenance["landcover"] = "ESA WorldCover 2021 v200 10m"
+		provenance["landcover_sources"] = strings.Join(wcIdentities, " | ")
 	}
 	attribution := "© OpenStreetMap contributors · ODbL"
 	if len(hgtPaths) > 0 {
@@ -1540,9 +1480,9 @@ func areaOfRegion(f regionFeature) float64 {
 
 // prepEstimate computes honest download/storage expectations before consent.
 // The regional source size comes from a bounded HEAD probe against the exact
-// publisher object; terrain and land cover are counted per source tile with
-// conservative observed averages. Everything is an "about" number — the
-// approval mechanism handles overrun exactly as the design specifies.
+// publisher object and includes the potential bounded full-raster fallback.
+// The compressed Skadi sizes are estimates. An unknown source size is
+// disclosed through the existing unknown-estimate flow.
 func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (map[string]any, error) {
 	plan, err := planCircle(c)
 	if err != nil {
@@ -1551,109 +1491,83 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	if plan.Unsupported != "" {
 		return nil, errors.New(plan.Unsupported)
 	}
-	if plan.Confirmation {
-		// large areas stay supported but demand explicit consent — same rule as legacy
-	}
 	out := map[string]any{
 		"area_m2": plan.AreaM2,
 		"bounds":  plan.Bounds,
 	}
-	// region discovery without downloading
-	catalog := p.catalog
-	if catalog == "" {
-		catalog = "https://download.geofabrik.de/index-v1.json"
-	}
 	cache := s.path + ".map-cache"
-	data, cerr := loadRegionCatalog(ctx, p, cache, catalog)
-	if cerr != nil {
-		return nil, cerr
+	regions, err := s.planPreparationRegions(ctx, p, plan.Bounds)
+	if err != nil {
+		return nil, err
 	}
-	var root struct {
-		Features []regionFeature `json:"features"`
-	}
-	if e := json.Unmarshal(data, &root); e != nil {
-		return nil, e
-	}
-	candidates := []regionFeature{}
-	for _, f := range root.Features {
-		if footprintCovers(f.Geometry, plan.Bounds) && f.Properties.URLs["pbf"] != "" {
-			candidates = append(candidates, f)
+	p.rememberPreparationRegions(plan.Bounds, regions)
+	var cacheBytes, regionBytes, partialRegion, regionRemaining int64
+	var names []string
+	for _, r := range regions {
+		if r.bytes == 0 {
+			return nil, errors.New("regional source size is unknown")
+		}
+		names = append(names, r.feature.Properties.Name)
+		if r.cached != nil {
+			cacheBytes += r.bytes
+		} else {
+			regionBytes += r.bytes
+			partialRegion += min(r.partial, r.bytes)
+			regionRemaining += r.remaining()
 		}
 	}
-	if len(candidates) == 0 {
-		return nil, errors.New("no regional OpenStreetMap source covers this area completely — try a smaller radius or move away from region boundaries")
-	}
-	sort.Slice(candidates, func(i, j int) bool { return areaOfRegion(candidates[i]) < areaOfRegion(candidates[j]) })
-	candidate := candidates[0]
-	address := candidate.Properties.URLs["pbf"]
-	u, _ := url.Parse(address)
-	id := strings.TrimSuffix(strings.TrimPrefix(u.Path, "/"), ".osm.pbf")
-	id = strings.ReplaceAll(id, "/", "-")
-	cached := false
-	var cacheBytes int64
-	if st, e := os.Stat(filepath.Join(cache, "pbf", id+".osm.pbf")); e == nil {
-		cached = true
-		cacheBytes = st.Size()
-	}
-	partialRegion := partialBytes(filepath.Join(cache, "pbf", id+".osm.pbf.partial"))
-	// HEAD probe for the exact object size (skipped when the verified cache exists)
-	var regionBytes int64
-	if cached {
-		regionBytes = 0
-	} else {
-		headCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-		req, e := http.NewRequestWithContext(headCtx, "HEAD", address, nil)
-		if e == nil {
-			req.Header.Set("User-Agent", "GNSS-Command/0.1 bounded regional preparation")
-			client := *p.client
-			client.Timeout = 20 * time.Second
-			if resp, de := client.Do(req); de == nil {
-				resp.Body.Close()
-				if resp.StatusCode == 200 && resp.ContentLength > 0 {
-					regionBytes = resp.ContentLength
-				}
-			}
-		}
-	}
+	cached := regionBytes == 0
 	// terrain/landcover tile counts
-	west, east := int(math.Floor(plan.Bounds[0])), int(math.Ceil(plan.Bounds[2]))-1
-	south, north := int(math.Floor(plan.Bounds[1])), int(math.Ceil(plan.Bounds[3]))-1
+	demBounds := preparationDEMBounds(plan.Bounds)
+	west, east := int(math.Floor(demBounds[0])), int(math.Ceil(demBounds[2]))-1
+	south, north := int(math.Floor(demBounds[1])), int(math.Ceil(demBounds[3]))-1
 	demTiles := (east - west + 1) * (north - south + 1)
 	if plan.Bounds[1] < -56 || plan.Bounds[3] > 60 {
 		demTiles = 0
 	}
 	demCached := 0
-	for lat := south; lat <= north; lat++ {
+	for lat := south; demTiles > 0 && lat <= north; lat++ {
 		for lon := west; lon <= east; lon++ {
-			if st, e := os.Stat(filepath.Join(cache, tileName(lat, lon))); e == nil && st.Size() == demRawSize {
-				demCached++
+			name := tileName(lat, lon)
+			path := filepath.Join(cache, name)
+			if st, e := os.Stat(path); e == nil && st.Size() == demRawSize {
+				address := p.dem + "/" + name[:3] + "/" + name + ".gz"
+				if commitment, e := os.ReadFile(path + ".sha256"); e == nil {
+					if sum, e := hashFile(path); e == nil && string(commitment) == sum+"\n"+address {
+						demCached++
+					}
+				}
 			}
 		}
 	}
-	wcTiles := len(worldCoverTilesFor(plan.Bounds))
-	wcCached := 0
-	for _, t := range worldCoverTilesFor(plan.Bounds) {
-		name := fmt.Sprintf("ESA_WorldCover_10m_2021_v200_%s_Map.tif", worldCoverTileName(t[0], t[1]))
-		if st, e := os.Stat(filepath.Join(cache, "worldcover", name)); e == nil && st.Size() > 1000 {
-			wcCached++
+	wcTiles, wcCached := 0, 0
+	var landcoverBytes int64
+	if plan.Bounds[1] >= -60 && plan.Bounds[3] <= 85 {
+		for _, tile := range worldCoverTilesFor(worldCoverEnvelope(plan.Bounds)) {
+			name := "ESA_WorldCover_10m_2021_v200_" + worldCoverTileName(tile[0], tile[1]) + "_Map.tif"
+			object, err := identifyCoverObject(ctx, mapHTTPClient(ctx, p.client), worldCoverPublisher+name)
+			if errors.Is(err, errWorldCoverNoData) {
+				wcTiles, landcoverBytes = 0, 0
+				break
+			}
+			if err != nil {
+				return nil, errors.New("land cover transfer size is unknown")
+			}
+			// Include the bounded full-body fallback plus range reads that may
+			// precede it. A failed range response contributes only bytes read.
+			landcoverBytes += object.size
+			if object.etag != "" {
+				landcoverBytes += min(object.size, int64(worldCoverWindowLimit))
+			}
+			wcTiles++
 		}
 	}
-	const demTileAvg = 12 << 20       // observed compressed Skadi gzip average, conservative
-	const wcTileAvg = 120 << 20       // observed WorldCover tile average, conservative
-	const maxRegionBytes = 1500 << 20 // beyond this the extract is continent-scale and absurd for a local map
-	if !cached && regionBytes > maxRegionBytes {
-		return nil, errors.New("only a continent-scale source covers this area, which is unreasonable for a local map — choose an area away from region boundaries")
-	}
-	regionRemaining := max(regionBytes-partialRegion, 0)
-	download := regionRemaining + int64(demTiles-demCached)*demTileAvg + int64(wcTiles-wcCached)*wcTileAvg
+	const demTileAvg = 12 << 20 // observed compressed Skadi gzip average, conservative
+	download := regionRemaining + int64(demTiles-demCached)*demTileAvg + landcoverBytes
 	// storage: compressed source retained in cache plus finished map products;
 	// the products scale with density — conservative fixed class estimates
 	storage := cacheBytes + regionBytes + int64(demTiles)*demRawSize + 240<<20
-	if !cached {
-		storage += 0 // source bytes counted once above
-	}
-	out["region"] = candidate.Properties.Name
+	out["region"] = strings.Join(names, " / ")
 	out["region_cached"] = cached
 	out["estimated_download_bytes"] = download
 	out["estimated_storage_bytes"] = storage
@@ -1661,13 +1575,13 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	out["dem_cached"] = demCached
 	out["landcover_tiles"] = wcTiles
 	out["landcover_cached"] = wcCached
-	out["estimate_note"] = "estimates are approximate — actual download depends on geographical density"
+	out["estimate_note"] = "estimates are approximate and include a possible full land-cover source; cached windows can reduce the download"
 	// per-product figures for the single approval and the unified progress (#111)
 	out["region_bytes"] = regionBytes
 	out["region_partial_bytes"] = partialRegion
 	out["region_download_bytes"] = regionRemaining
 	out["dem_download_bytes"] = int64(demTiles-demCached) * demTileAvg
-	out["landcover_download_bytes"] = int64(wcTiles-wcCached) * wcTileAvg
+	out["landcover_download_bytes"] = landcoverBytes
 	out["transfer_limit_bytes"] = mapTransferLimit
 	// one approval covers the one-time preparation tools too
 	tools := int64(0)
@@ -1743,14 +1657,13 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 			failure(w, 403, "forbidden", errors.New("same-origin controls only"))
 			return true
 		}
-		var in struct {
-			Lat           float64 `json:"lat"`
-			Lon           float64 `json:"lon"`
-			RadiusM       float64 `json:"radius_m"`
-			ApprovedBytes int64   `json:"approved_bytes"`
-		}
-		if e := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); e != nil {
+		var in preparationRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil {
 			failure(w, 400, "invalid_request", errors.New("expected centre, radius and approved bytes"))
+			return true
+		}
+		if err := in.validate(); err != nil {
+			failure(w, 400, "invalid_request", err)
 			return true
 		}
 		pack := s.activePrepPack()
@@ -1759,7 +1672,10 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 			return true
 		}
 		packBin := filepath.Join(s.prepPackRoot(), pack.Dir, "bin")
-		for _, tool := range []string{"osmium", "ogr2ogr", "gdalwarp", "gdal_translate", "gdaladdo", "gdaldem", "gnss-mvt-repair"} {
+		for _, tool := range []string{"osmium", "ogr2ogr", "gdalwarp", "gdal_translate", "gdalinfo", "gdaladdo", "gdaldem", "gnss-mvt-repair"} {
+			if runtime.GOOS == "windows" {
+				tool += ".exe"
+			}
 			if _, e := os.Stat(filepath.Join(packBin, tool)); e != nil {
 				failure(w, 422, "pack_outdated", errors.New("installed preparation tools are incomplete for automated preparation — update them with Set up preparation tools"))
 				return true
@@ -1769,33 +1685,8 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 			failure(w, 409, "map_busy", errors.New("another map preparation is active"))
 			return true
 		}
-		c := mapCircle{Lat: in.Lat, Lon: in.Lon, Radius: in.RadiusM}
-		if _, err := planCircle(c); err != nil {
-			terrainPreparation.Unlock()
-			failure(w, 400, "invalid_request", err)
-			return true
-		}
-		if in.ApprovedBytes < 0 || in.ApprovedBytes > mapTransferLimit {
-			terrainPreparation.Unlock()
-			failure(w, 400, "invalid_request", errors.New("approved bytes outside supported limit"))
-			return true
-		}
-		canonical := c
-		canonical.Lon = wrapLongitude(c.Lon)
-		identity, _ := json.Marshal(canonical)
-		h := sha256.Sum256(identity)
-		jobID := "prep-" + hex.EncodeToString(h[:16])
-		// consent ledger: the operator's initial approval rides on the action.
-		// Written directly because no offline_maps row exists for the job yet —
-		// the ledger is a child table keyed by job id alone.
-		initial := mustJSON(mapTransfer{Allowance: in.ApprovedBytes})
-		marker := mustJSON(map[string]any{"type": "GNSS-preparation-job", "lat": c.Lat, "lon": c.Lon, "radius_m": c.Radius, "note": "preparation in progress — not a usable map"})
-		s.mu.Lock()
-		_, err := s.db.Exec(`INSERT OR IGNORE INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, jobID, "Preparation in progress", marker, s.Now().UTC().Format(wireTime))
-		if err == nil {
-			_, err = s.db.Exec(`INSERT INTO offline_map_transfers(map_id,data) VALUES(?,?) ON CONFLICT(map_id) DO UPDATE SET data=excluded.data`, jobID, string(initial))
-		}
-		s.mu.Unlock()
+		c := in.circle()
+		jobID, transfer, err := s.beginPreparationTransfer(in)
 		if err != nil {
 			terrainPreparation.Unlock()
 			failure(w, 500, "ledger_failed", err)
@@ -1804,17 +1695,15 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 		job := &prepJob{state: prepJobState{
 			ID: jobID, Stage: prepStageDownload, Detail: "starting preparation",
 			Started: time.Now().UTC().Format(wireTime), Updated: time.Now().UTC().Format(wireTime),
-			Circle: [2]float64{c.Lon, c.Lat}, RadiusM: c.Radius, Recoverable: true,
+			Circle: [2]float64{c.Lon, c.Lat}, RadiusM: c.Radius, Recoverable: true, Received: transfer.Received,
 		}}
 		ctx, cancel := context.WithCancel(context.Background())
 		job.cancel = cancel
-		job.running = true
 		prepJobs.Lock()
 		prepJobs.job = job
 		prepJobs.Unlock()
 		go func() {
 			defer terrainPreparation.Unlock()
-			defer func() { job.running = false }()
 			s.runPrepJob(ctx, p, job, c, filepath.Join(s.prepPackRoot(), pack.Dir))
 		}()
 		respond(w, 200, map[string]any{"started": true, "job": jobID})

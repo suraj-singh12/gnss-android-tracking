@@ -1,0 +1,285 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+const regionalHalo = 0.02
+const maxRegionalCandidates = 12
+const maxRegionalPairBytes = 64 << 20 // full reference check and geometry construction before clipping
+
+func regionalEnvelope(b [4]float64) [4]float64 {
+	return [4]float64{b[0] - regionalHalo, b[1] - regionalHalo, b[2] + regionalHalo, b[3] + regionalHalo}
+}
+
+type preparedRegion struct {
+	feature regionFeature
+	address string
+	file    string
+	bytes   int64 // zero means unknown until a validated response
+	partial int64
+	cached  *pbfCacheEntry
+	covers  bool
+}
+
+func (r preparedRegion) remaining() int64 {
+	if r.cached != nil {
+		return 0
+	}
+	return max(r.bytes-r.partial, 0)
+}
+
+func preparationRegionAddress(address, catalog string) (*url.URL, bool) {
+	u, err := url.Parse(address)
+	index, indexErr := url.Parse(catalog)
+	if err != nil || indexErr != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || !strings.HasSuffix(u.Path, ".osm.pbf") {
+		return nil, false
+	}
+	approved := u.Scheme == "https" && u.Host == "download.geofabrik.de"
+	fixture := u.Scheme == index.Scheme && u.Host == index.Host && index.Hostname() == "127.0.0.1"
+	return u, approved || fixture
+}
+
+func verifiedRegionalCache(r preparedRegion) *pbfCacheEntry {
+	raw, err := os.ReadFile(r.file + ".json")
+	var entry pbfCacheEntry
+	if err != nil || json.Unmarshal(raw, &entry) != nil || entry.Bytes <= 0 || entry.Bytes > pbfFileLimit {
+		return nil
+	}
+	if final, err := regionalRedirect(r.address, entry.URL); err != nil || final != entry.URL {
+		return nil
+	}
+	st, err := os.Stat(r.file)
+	if err != nil || !st.Mode().IsRegular() || st.Size() != entry.Bytes {
+		return nil
+	}
+	if sum, err := hashFile(r.file); err != nil || sum != entry.SHA256 {
+		return nil
+	}
+	return &entry
+}
+
+type preparationRegionPlan struct {
+	bounds     [4]float64
+	regions    []preparedRegion
+	validUntil time.Time
+}
+
+func (p *mapProvider) rememberedPreparationRegions(bounds [4]float64) []preparedRegion {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.preparationRegions.bounds == bounds && time.Now().Before(p.preparationRegions.validUntil) {
+		return p.preparationRegions.regions
+	}
+	return nil
+}
+
+func (p *mapProvider) rememberPreparationRegions(bounds [4]float64, regions []preparedRegion) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	// One normal Get a Map flow is active at a time. Keep its exact selection
+	// while tools install or an immediate retry reuses acquired sources.
+	p.preparationRegions = preparationRegionPlan{bounds, regions, time.Now().Add(30 * time.Minute)}
+}
+
+func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, bounds [4]float64) ([]preparedRegion, error) {
+	catalog := p.catalog
+	if catalog == "" {
+		catalog = "https://download.geofabrik.de/index-v1.json"
+	}
+	cache := s.path + ".map-cache"
+	data, err := loadRegionCatalog(ctx, p, cache, catalog)
+	if err != nil {
+		return nil, err
+	}
+	var root struct{ Features []regionFeature }
+	if err := json.Unmarshal(data, &root); err != nil {
+		return nil, err
+	}
+	envelope := regionalEnvelope(bounds)
+	if envelope[0] < -180 || envelope[2] > 180 || envelope[1] < -mapMercatorLimit || envelope[3] > mapMercatorLimit {
+		return nil, errors.New("regional data does not support this map and its surrounding area")
+	}
+	sort.Slice(root.Features, func(i, j int) bool {
+		a, b := areaOfRegion(root.Features[i]), areaOfRegion(root.Features[j])
+		if a != b {
+			return a < b
+		}
+		return root.Features[i].Properties.URLs["pbf"] < root.Features[j].Properties.URLs["pbf"]
+	})
+	candidates := make([]preparedRegion, 0, maxRegionalCandidates)
+	seen := map[string]bool{}
+	for _, f := range root.Features {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		address := f.Properties.URLs["pbf"]
+		u, ok := preparationRegionAddress(address, catalog)
+		if !ok || seen[address] || !footprintIntersects(f.Geometry, envelope) {
+			continue
+		}
+		seen[address] = true
+		// Keep the old publisher-derived cache path so verified inputs remain reusable.
+		id := strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(u.Path, "/"), ".osm.pbf"), "/", "-")
+		r := preparedRegion{feature: f, address: address, file: filepath.Join(cache, "pbf", id+".osm.pbf"), covers: footprintCovers(f.Geometry, envelope)}
+		r.cached = verifiedRegionalCache(r)
+		if r.cached != nil {
+			r.bytes = r.cached.Bytes
+		} else {
+			r.partial = partialBytes(r.file + ".partial")
+		}
+		candidates = append(candidates, r)
+		if len(candidates) == maxRegionalCandidates {
+			break
+		}
+	}
+	for i := range candidates {
+		r := &candidates[i]
+		if r.cached == nil {
+			r.bytes = preparationRegionSize(ctx, p, r.address)
+		}
+	}
+	return selectPreparationRegions(candidates, envelope)
+}
+
+func preparationRegionSize(ctx context.Context, p *mapProvider, address string) int64 {
+	ctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+	client := mapHTTPClient(ctx, p.client)
+	for i := 0; i < 3; i++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodHead, address, nil)
+		if err != nil {
+			return 0
+		}
+		req.Header.Set("User-Agent", "GNSS-Command/0.1 bounded regional preparation")
+		resp, err := client.Do(req)
+		if err != nil {
+			return 0
+		}
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			return max(resp.ContentLength, 0)
+		}
+		if resp.StatusCode != 301 && resp.StatusCode != 302 && resp.StatusCode != 307 && resp.StatusCode != 308 {
+			return 0
+		}
+		address, err = regionalRedirect(address, resp.Header.Get("Location"))
+		if err != nil {
+			return 0
+		}
+	}
+	return 0
+}
+
+func selectPreparationRegions(candidates []preparedRegion, envelope [4]float64) ([]preparedRegion, error) {
+	var best []preparedRegion
+	bestCost := int64(math.MaxInt64)
+	for _, r := range candidates {
+		if !r.covers || r.bytes > pbfFileLimit {
+			continue
+		}
+		cost := r.remaining()
+		if r.bytes == 0 {
+			// Unknown local sources undergo bounded admission on the response.
+			if areaOfRegion(r.feature) > 100 {
+				continue
+			}
+			cost = pbfFileLimit + 1
+		}
+		if cost < bestCost {
+			best, bestCost = []preparedRegion{r}, cost
+		}
+	}
+	single := len(best) == 1
+	for i, a := range candidates {
+		if a.bytes <= 0 || a.bytes >= maxRegionalPairBytes || a.covers {
+			continue
+		}
+		for _, b := range candidates[i+1:] {
+			if b.bytes <= 0 || b.bytes > maxRegionalPairBytes-a.bytes || b.covers || (a.file != "" && a.file == b.file) {
+				continue
+			}
+			pair := []preparedRegion{a, b}
+			cost := a.remaining() + b.remaining()
+			if cost >= bestCost || !footprintsCoverPair(a.feature.Geometry, b.feature.Geometry, envelope) {
+				continue
+			}
+			// Keep the one-region path when a cheaper pair's coherence is still
+			// unknown. Unqualified downloads can consume the fallback allowance.
+			if single {
+				if a.cached == nil || b.cached == nil {
+					continue
+				}
+				if _, err := checkRegionalSnapshot(pair); err != nil {
+					continue
+				}
+			}
+			best, bestCost = pair, cost
+		}
+	}
+	if len(best) == 0 {
+		return nil, errors.New("no bounded regional source plan covers this area and its surroundings — choose a smaller area or move away from region boundaries")
+	}
+	return best, nil
+}
+
+func (s *Store) acquirePreparationRegion(ctx context.Context, p *mapProvider, job *prepJob, r preparedRegion, limit int64) (pbfCacheEntry, error) {
+	var entry pbfCacheEntry
+	if r.cached = verifiedRegionalCache(r); r.cached != nil {
+		job.set(prepStageDownload, "reusing verified cached geographical data")
+		if r.cached.Bytes > limit {
+			return entry, errors.New("cached regional source exceeds the supported processing limit")
+		}
+		return *r.cached, nil
+	}
+	if e := os.MkdirAll(filepath.Dir(r.file), 0700); e != nil {
+		return entry, e
+	}
+	if e := mapDiskReserve(s.path, uint64(3*pbfFileLimit)); e != nil {
+		return entry, e
+	}
+	// Remove only disposable invalid inputs before replacing them, including
+	// on systems where rename cannot overwrite an existing cache file.
+	_ = os.Remove(r.file)
+	_ = os.Remove(r.file + ".json")
+	job.set(prepStageDownload, "downloading "+r.feature.Properties.Name+" geographical data")
+	partial := r.file + ".partial"
+	cleanupPartials(filepath.Dir(r.file))
+	dlCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	defer cancel()
+	client := *p.client
+	client.Timeout = 30 * time.Minute
+	address, n, err := resumableFetch(dlCtx, mapHTTPClient(dlCtx, &client), r.address, partial, limit, regionalStallTimeout, "GNSS-Command/0.1 bounded regional preparation", regionalRedirect, nil, nil)
+	if err != nil {
+		return entry, err
+	}
+	if _, err = pbfHeader(partial); err != nil {
+		discardPartial(partial)
+		return entry, fmt.Errorf("invalid geographical source extract: %w", err)
+	}
+	sum, err := hashFile(partial)
+	if err != nil {
+		return entry, err
+	}
+	if err = os.Rename(partial, r.file); err != nil {
+		return entry, err
+	}
+	_ = os.Remove(partial + ".json")
+	entry = pbfCacheEntry{URL: address, Name: r.feature.Properties.Name, SHA256: sum, Bytes: n, Acquired: time.Now().UTC().Format(time.RFC3339)}
+	raw, _ := json.Marshal(entry)
+	if err := os.WriteFile(r.file+".json", raw, 0600); err != nil {
+		return entry, err
+	}
+	return entry, nil
+}
