@@ -1,10 +1,12 @@
 # Issue #111 consolidated acceptance report
 
 - **PR:** #112 (`devX/issue-111-map-isolation` → `dev`), not merged.
-- **Head:** `14c32bc643c9df91b76c9abe577a67c2171fd8cf`. **Parent:** `dev` `8717e238eb636cbe93e69a98f785dec2030efe62` (unchanged).
+- **Final tested head:** `d94e0d24781b35c3e050191dc10dd4f14f4baa8c`. **Parent:** `dev` `8717e238eb636cbe93e69a98f785dec2030efe62` (unchanged).
+- **Accepted in principle** at `14c32bc`. `d94e0d2` adds the bounded final correction (see "Final correction" below) and nothing else.
 - **Legacy reference:** v1.1.1 `3e2d5f6`.
 - **Approved design:** `../PROPOSAL.md` and its addendum (operator approval and final decisions, 9 Dec 2026).
-- **CI on the head:** [CI 48236586557](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/48236586557) and [Native Command acceptance 48236586453](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/48236586453), all jobs green.
+- **CI on the final head:** [CI 48256428254](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/48256428254) (integrated, android-emulator-ui, dem-provider, map-software-acceptance) and [Native Command acceptance 48256428239](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/48256428239) (Linux, macOS ARM64, Windows x64 runners), all green.
+- CI on `14c32bc`: [CI 48236586557](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/48236586557) and [Native 48236586453](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/48236586453), green.
 
 ## Evidence
 
@@ -63,7 +65,7 @@ and a Retry. No byte of the extract was downloaded twice.
 |---|---|---|---|---|
 | 1 | Place search and manual coordinates | **PASS** | **PASS** | Real Nominatim, 3 results as rows (`e2e-*/02`). Coordinate formats in `getmap-flow.cjs` and `map-mode-isolation.cjs`. Coordinates never reach the provider. |
 | 2 | Geographic preview from the approved OSM source | **PASS** | **PASS** | Real OSM tiles, visible viewport only: 12 tiles for 1 km, 6 more for 2 km (`e2e-*/03`). Offline fallback states the reason (`flow-suite/*preview-offline.png`). No tile or estimate traffic while the dialog is closed (asserted). |
-| 3 | One upfront approval with the estimated total, no later prompt | **PASS** | **PASS** | `Download map · up to 238 MB` / `· 431 MB` (`e2e-*/04`). The ledger allowance is 1,000,000,000 bytes. 0 dialogs in every run. Exceeding the estimate continues without a prompt (`flow-suite/getmap-enhanced-over-estimate.png`). A lost approval response produces Retry, not a prompt (`map-acquisition-deterministic.cjs` in CI). |
+| 3 | One upfront approval with the estimated total, no later prompt | **PASS** | **PASS** | Final wording: `Download map · about 194 MB` (legacy) / `· about 316 MB` (enhanced) for Gangtok 5 km (`gangtok-*/03`). The earlier Delhi screenshots show the superseded wording `up to 238 MB` / `431 MB`. The ledger allowance is 1,000,000,000 bytes. 0 dialogs in every run. Exceeding the estimate continues without a prompt (`flow-suite/getmap-enhanced-over-estimate.png`). A lost approval response produces Retry, not a prompt (`map-acquisition-deterministic.cjs` in CI). |
 | 4 | One progress bar from real bytes, honest estimates | **PASS** | **PASS** | Segments are filled from ledger bytes: legacy per layer, enhanced per part. Retry counts the kept bytes ("41 MB kept from before"). Processing steps show no percentage. Land cover came in under its estimate (91 of 126 MB) and was shown as received. |
 | 5 | Switch to My Maps, "Map download finished", active map unchanged | **PASS** | **PASS** | `e2e-*/finished-my-maps.png`. `active_unchanged: true` in every finished run. The new row is tagged **New**. |
 | 6 | Plain failure, Retry reuses verified data without another approval | **PASS** | **PASS** | Stop and Retry resume byte-exactly (table above). A second Retry downloads 0 bytes. A Retry within the 10 s Overpass spacing waits instead of failing. Changing the area discards the Retry. |
@@ -119,6 +121,117 @@ Security, integrity, storage, resource-limit and cancellation detail:
 - **FIX-5:** The preparation-tools partial download was deleted on failure. It is now
   kept for resume.
 
+## Final correction (`d94e0d2`)
+
+### 1. Resumable transfer: invalidation and validators
+
+The review of `map_resume.go` and its callers (the legacy regional fallback, the
+enhanced regional extract and the tools download) found three defects:
+
+- **An inconsistent 206 kept the prefix.** The error said the partial download was
+  discarded, but the file and its record stayed. Every Retry then sent the same Range
+  request and failed the same way, so the map could never recover.
+- **HTTP 416 had the same effect.** It was reported as an error and the prefix was
+  kept.
+- **Weak ETags were mishandled.** A weak ETag (`W/"…"`) without Last-Modified led to
+  `If-Range: ""` being sent and the prefix being kept. Last-Modified was used without
+  checking that it is a strong validator.
+
+Corrections:
+- **Invalidation.** The partial file and its record are deleted when the publisher
+  returns a 206 that does not continue the prefix exactly (start, total,
+  Content-Length, final URL, or a different strong ETag) or an HTTP 416. The next
+  Retry downloads the object from the start. The tools download also discards its
+  partial on HTTP 416.
+- **Validators (RFC 9110 §13.1.5).**
+  - A strong ETag is used for If-Range.
+  - A weak ETag is never sent. Because the client then has an entity tag, it does not
+    fall back to the date either, so the prefix is not resumable.
+  - With no ETag, Last-Modified is used only if it is at least one second before the
+    response Date.
+  - With no usable validator, no record is written and an interrupted prefix is
+    discarded.
+- **Real publishers are unaffected.** Geofabrik sends a strong ETag
+  (`"d75ccd3-662281de216bc"`), and the GitHub release asset sends
+  `"0x8DF4DC05D9430DC"`, so resume still works for both.
+
+New regression tests:
+- `TestPartialRecordIfRangeValidator`: 10 validator cases.
+- `TestResumableFetchInconsistentRangeInvalidatesAndRetryRecovers`: wrong start,
+  wrong total, length disagreeing with the range, different ETag, malformed
+  Content-Range and 416. Each checks that both files are deleted and that the next
+  attempt recovers the exact object.
+- `TestResumableFetchValidatorRules`: weak ETag, weak ETag with Last-Modified, strong
+  Last-Modified, and Last-Modified equal to Date. It asserts the Range/If-Range of
+  the second request and that no weak tag is ever sent.
+- `TestLegacyRegionalFallbackRecoversFromInconsistentRange`: the legacy caller fails
+  twice, leaves no partial file, and Retry completes.
+- `TestPackDownloadRangeNotSatisfiableDiscardsPartial`.
+
+A mutation check confirms the tests catch the defect: removing the invalidation makes
+5 of the 6 inconsistent-range cases fail.
+
+### 2. Legacy download-size estimate
+
+**Before:** the size card said "up to N MB", computed as the larger of the Overpass
+read caps and the regional extract. That understated a real case, an Overpass attempt
+followed by the regional fallback in the same download, and called a non-guaranteed
+figure an upper bound.
+
+**Now** (`/local/map-estimate`):
+- The estimate is the **sum** of three parts:
+  - the Overpass attempt for each area not yet on this Command, at the 20 MiB per-area
+    read cap;
+  - the remainder of the regional extract that is downloaded if Overpass fails;
+  - uncached terrain tiles at their observed average.
+- The card is titled *Estimated download* and lists Overpass and the regional
+  fallback separately. It says the figure is an estimate, not a limit, and that a
+  Retry tries Overpass again. The button reads `Download map · about N MB`. A
+  non-guaranteed figure is never called an upper bound, and `getmap-flow.cjs` asserts
+  this.
+- **Single approval and hard limits are unchanged.**
+  - The single approval and the 1 GB per-map ledger, which spans all retries, stay as
+    they were.
+  - So do the 1 GB source limit and the 3 GB disk admission.
+  - A legacy estimate above 1 GB is not refused, because Overpass normally needs far
+    less. The card says the download would stop at the limit and keep the verified
+    areas.
+  - If the regional extract alone is above the source limit, the card says the map can
+    only be completed while Overpass is available.
+- The disk note now says regional processing *requires* 3 GB free. That is the
+  admission check, not an estimate.
+- `TestLegacyEstimateSumsOverpassAttemptsAndRegionalFallback` asserts the sum, the
+  parts and reuse: a cached area estimates 0 bytes.
+- The enhanced card already summed its parts. Its figure is now also labelled "about".
+
+### 3. Gangtok: place search and geographic preview, both modes
+
+Run on the final build `d94e0d2` with real Command and Chromium, live Nominatim and
+OSM tiles. No acquisition was started (`gangtok.cjs`, `gangtok-report.json`,
+`gangtok-*/`, `videos/gangtok-*.mp4`).
+
+| | Legacy | Enhanced |
+|---|---|---|
+| Search "Gangtok" (Enter) | 2 real results as rows: *Gangtok, Gangtok subdivision, Gangtok, Sikkim, 737101, India* and *Gangtok, Sikkim, India* | same |
+| Centre from the first result | 27.3290460, 88.6122673 | same |
+| Preview, 5 km | online OSM map, area drawn to scale, scale bar, attribution, "Preview only" label; 8 tiles | same |
+| Preview follows 10 km | redrawn, label "10 km radius"; 24 tiles over both views | same |
+| Size card, 5 km | *Estimated download · about 194 MB*: Overpass 4 areas 84 MB + North-Eastern Zone extract 110 MB | *Download size · about 316 MB*: tools 67 + extract 110 + terrain 13 + land cover 126 MB |
+| Acquisition requests | 0 | 0 |
+| Dialogs, page errors | 0, 0 | 0, 0 |
+
+### 4. Regressions on `d94e0d2`
+
+- **Go:** `go test -race ./...` and `go vet` pass for command and test-tools.
+- **Browser suites, all pass:** getmap-flow, map-mode-isolation, map-radius-ui,
+  map-download-ui, ui-dashboard, command-v514-workspace and
+  map-acquisition-deterministic.
+- **Node unit tests:** 13/13 pass.
+- **CI:** final runs on the final head are listed at the top of this report.
+- **Not repeated:** the real-provider acquisition runs, as instructed. Their measured
+  results stand: the engines' transfer paths for publishers with strong ETags are
+  unchanged.
+
 ### Known limitations (honest results, not defects in this PR)
 
 - **Legacy engine capacity.** The legacy crop index refuses the Northern Zone extract
@@ -127,8 +240,8 @@ Security, integrity, storage, resource-limit and cancellation detail:
   downloaded again. The enhanced engine handles the same extract. The limit is
   preserved as required.
 - **Overpass reliability.** Overpass was unreliable during testing: real HTTP 502
-  responses, and 35 s for a small query. This is why the legacy figure is shown as an
-  upper bound ("up to").
+  responses, and 35 s for a small query. This is why the legacy estimate counts an
+  Overpass attempt and the regional fallback together.
 - **Browser reload.** Reloading the page during a legacy download stops it; the client
   drives the chunk loop. After reload, Retry resumes the same job. An enhanced
   preparation continues on the server, and the page re-attaches to it.

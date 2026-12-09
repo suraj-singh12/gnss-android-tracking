@@ -1,0 +1,93 @@
+{
+  "binary_sha": "d94e0d24781b35c3e050191dc10dd4f14f4baa8c",
+  "runs": [
+    {
+      "mode": "legacy",
+      "local_calls": [
+        "/local/map-plan",
+        "/local/presentation/claim",
+        "/local/presentation/present",
+        "/local/map-search",
+        "/local/presentation/heartbeat",
+        "/local/map-plan",
+        "/local/map-estimate",
+        "/local/map-plan",
+        "/local/map-estimate",
+        "/local/presentation/heartbeat",
+        "/local/presentation/heartbeat",
+        "/local/presentation/heartbeat",
+        "/local/presentation/heartbeat",
+        "/local/presentation/heartbeat",
+        "/local/map-plan",
+        "/local/map-estimate",
+        "/local/presentation/heartbeat"
+      ],
+      "tiles": 24,
+      "dialogs": [],
+      "errors": [],
+      "results": [
+        "Gangtok\nGangtok subdivision, Gangtok, Sikkim, 737101, India",
+        "Gangtok\nSikkim, India"
+      ],
+      "status_after_search": "2 places · choose a center, then Preview.",
+      "centre": {
+        "lat": "27.3290460",
+        "lon": "88.6122673"
+      },
+      "preview": {
+        "online": true,
+        "tile_images": 8,
+        "label": "Gangtok, Gangtok subdivision, Gangtok, Sikkim, 737101, India\n5 km radius",
+        "attribution": "© OpenStreetMap contributors",
+        "area_drawn": true
+      },
+      "size_card": "Estimated download\nabout 194 MB\nMap data via Overpass4 areas · at most 21 MB read per area\n84 MB\nRegional extract if Overpass failsNorth-Eastern Zone\n110 MB\n\nThis is an estimate, not a limit. Overpass usually sends much less; the regional extract is downloaded only if Overpass fails, and a Retry tries Overpass again. Regional processing requires 3 GB of free disk; 84.1 GB free. Download map approves this once: Command never asks again and stops at the 1 GB limit per map, keeping every verified area.",
+      "button": "Download map · about 194 MB",
+      "acquisition_calls": []
+    },
+    {
+      "mode": "enhanced",
+      "local_calls": [
+        "/local/map-plan",
+        "/local/presentation/claim",
+        "/local/presentation/present",
+        "/local/map-search",
+        "/local/presentation/heartbeat",
+        "/local/map-plan",
+        "/local/map-prepare-estimate",
+        "/local/map-plan",
+        "/local/map-prepare-estimate",
+        "/local/presentation/heartbeat",
+        "/local/presentation/heartbeat",
+        "/local/presentation/heartbeat",
+        "/local/presentation/heartbeat",
+        "/local/map-plan",
+        "/local/map-prepare-estimate",
+        "/local/presentation/heartbeat",
+        "/local/presentation/heartbeat"
+      ],
+      "tiles": 24,
+      "dialogs": [],
+      "errors": [],
+      "results": [
+        "Gangtok\nGangtok subdivision, Gangtok, Sikkim, 737101, India",
+        "Gangtok\nSikkim, India"
+      ],
+      "status_after_search": "2 places · choose a center, then Preview.",
+      "centre": {
+        "lat": "27.3290460",
+        "lon": "88.6122673"
+      },
+      "preview": {
+        "online": true,
+        "tile_images": 8,
+        "label": "Gangtok, Gangtok subdivision, Gangtok, Sikkim, 737101, India\n5 km radius",
+        "attribution": "© OpenStreetMap contributors",
+        "area_drawn": true
+      },
+      "size_card": "Download size\nabout 316 MB\nPreparation toolsone-time\n67 MB\nMap dataNorth-Eastern Zone region extract\n110 MB\nTerrain & elevation1 of 1 tiles to download\n13 MB\nLand cover1 of 1 tiles to download\n126 MB\n\nNeeds about 388 MB of disk; 84 GB free. Download map approves this once: if the area needs more than estimated, Command continues without asking again, up to the 1 GB limit per map.",
+      "button": "Download map · about 316 MB",
+      "acquisition_calls": []
+    }
+  ]
+}
