@@ -3152,6 +3152,9 @@ async function previewRadius() {
       $("download-map").textContent = "Download map";
       return;
     }
+    // online tiles and the size estimate are fetched only while the operator
+    // is looking at Get a Map; opening the dialog requests them (getmap.js)
+    if (!$("map-settings").open) return;
     await GetMap.drawPreview(plan, request);
     if (revision !== preparationRevision) return;
     await GetMap.estimate(enhanced ? "enhanced" : "legacy", request, components);

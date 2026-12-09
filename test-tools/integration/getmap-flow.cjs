@@ -122,6 +122,9 @@ const ndjson = (events) => events.map((e) => JSON.stringify(e)).join("\n") + "\n
 
 async function common(page, base, mode) {
   const dialogs = [];
+  const estimates = [];
+  page.on("request", (r) => /\/local\/map-(prepare-)?estimate$/.test(new URL(r.url()).pathname) && estimates.push(r.url()));
+  tileLog.length = 0;
   page.on("dialog", (d) => {
     dialogs.push(d.message());
     d.dismiss();
@@ -140,6 +143,9 @@ async function common(page, base, mode) {
     await loadSavedMap(id);
   }, saved.id);
   assert.equal(await page.evaluate(() => activeMapID), saved.id);
+  await page.waitForTimeout(1500);
+  assert.equal(tileLog.length, 0, "no preview tiles are requested while Maps & Layers is closed");
+  assert.equal(estimates.length, 0, "no size estimate is requested while Maps & Layers is closed");
   await page.route("**/local/map-search", (route) =>
     route.fulfill({ json: [
       { display_name: "Connaught Place, New Delhi, Delhi, 110001, India", lat: "28.6317695", lon: "77.2193804" },

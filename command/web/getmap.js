@@ -827,8 +827,13 @@ const GetMap = (() => {
     }, 450);
   }
 
-  return { syncResults, watchResults, schedulePreview, drawPreview, clearPreview, estimate, start, stop, reset, restore, keyOf, get busy() { return !!state.run; }, get failed() { return state.failed; }, get armed() { return !!(state.estimate?.data || state.failed); }, mb };
+  return { syncResults, watchResults, schedulePreview, drawPreview, clearPreview, estimate, start, stop, reset, restore, keyOf, get busy() { return !!state.run; }, get runId() { return state.run?.id || state.failed?.id || null; }, get last() { return state.lastFinished || null; }, get failed() { return state.failed; }, get armed() { return !!(state.estimate?.data || state.failed); }, mb };
 })();
 globalThis.GetMap = GetMap;
 GetMap.watchResults();
+// Opening Maps & Layers shows the preview and size for the current selection.
+new MutationObserver(() => {
+  const d = $("map-settings");
+  if (d.open && !GetMap.busy && !GetMap.failed && !document.querySelector(".getmap-tiles img, .getmap-offline")) GetMap.schedulePreview();
+}).observe($("map-settings"), { attributes: true, attributeFilter: ["open"] });
 GetMap.restore().catch(() => {});
