@@ -231,8 +231,10 @@ async function legacy(context) {
     } else if (layer === "vector" && !s.spaced) {
       s.spaced = true; // Retry right after a provider attempt meets the local spacing
       events = [{ stage: "failed", error: "provider cooldown active; wait before another request" }];
-    } else if (layer === "vector") events = [{ stage: "receiving", received_bytes: 44e6 }, { stage: "complete" }];
-    else events = [{ stage: "receiving", received_bytes: (s.attempt ? 56e6 : 42e6) }, { stage: "complete" }];
+    } else if (layer === "vector") events = [{ stage: "receiving", received_bytes: 52e6 }, { stage: "complete" }]; // resumes the kept 30 MB: +10 MB
+    else events = [{ stage: "receiving", received_bytes: 42e6 }, { stage: "complete" }];
+    // the job ledger is cumulative across attempts, as in Command
+    for (const e of events) if (e.received_bytes) s.manifest.transfer.received_bytes = Math.max(s.manifest.transfer.received_bytes, e.received_bytes);
     if (events.at(-1).stage === "complete") {
       c[layer].status = "complete";
       if (layer === "terrain") c.terrain.dem_metadata = { components: s.manifest.components };
@@ -271,6 +273,7 @@ async function legacy(context) {
   s.attempt = 1;
   await page.locator("#download-map").click();
   await page.waitForFunction(() => /request spacing/.test(document.querySelector("#getmap-status")?.textContent || ""), null, { timeout: 15000 });
+  assert.match(await page.locator("#getmap-status").innerText(), /30 MB kept from before/, "Retry counts the kept part of the interrupted transfer");
   await finishedInMyMaps(page, activeID, "legacy");
   assert.equal(s.jobs, 1, "Retry continues the same map job");
   assert.deepEqual(s.approvals, [1e9, 1e9], "the one approval is the per-map ceiling; Retry reuses it");
@@ -349,6 +352,20 @@ async function enhanced(context) {
   assert.match(failed, /connection to the map data provider was lost/);
   assert.match(failed, /stopped at 131 MB/);
   await page.screenshot({ path: path.join(shots, "getmap-enhanced-failed.png") });
+  // bounded rendering: phone width and Night appearance, no horizontal overflow
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.documentElement.setAttribute("data-appearance", "night"));
+  await page.waitForTimeout(300);
+  const overflow = await page.evaluate(() => {
+    const body = document.querySelector("#map-settings .map-modal-body");
+    const bad = [...document.querySelectorAll("#getmap-status, #getmap-status *, .getmap-overlay *")].filter((e) => e.getBoundingClientRect().right > body.getBoundingClientRect().right + 1 && getComputedStyle(e).position !== "absolute");
+    return { scroll: body.scrollWidth > body.clientWidth + 1, bad: bad.slice(0, 3).map((e) => e.className || e.tagName) };
+  });
+  assert.deepEqual(overflow, { scroll: false, bad: [] }, "Get a Map cards fit a 390 px dialog");
+  await page.locator("#getmap-status").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(shots, "getmap-enhanced-failed-narrow-night.png") });
+  await page.evaluate(() => document.documentElement.removeAttribute("data-appearance"));
+  await page.setViewportSize({ width: 1280, height: 860 });
   s.attempt = 1;
   await page.locator("#download-map").click();
   await page.waitForFunction(() => /estimate was/.test(document.querySelector("#getmap-status")?.textContent || ""), null, { timeout: 20000 });

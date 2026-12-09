@@ -244,10 +244,12 @@ func TestLegacyEstimateReportsUpperFigureAndReuse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if est["region"] != "fixture region" || est["vector_bytes"].(int64) != int64(len(data)) || est["dem_tiles"].(int) != 1 || est["terrain_bytes"].(int64) != demTileEstimateBytes {
+	// Overpass is tried first: the upper figure is the larger of its 20 MB
+	// request cap and the (tiny) fixture extract
+	if est["region"] != "fixture region" || est["region_bytes"].(int64) != int64(len(data)) || est["vector_bytes"].(int64) != 20_000_000 || est["dem_tiles"].(int) != 1 || est["terrain_bytes"].(int64) != demTileEstimateBytes {
 		t.Fatalf("estimate %+v", est)
 	}
-	if est["estimated_download_bytes"].(int64) != int64(len(data))+demTileEstimateBytes {
+	if est["estimated_download_bytes"].(int64) != 20_000_000+demTileEstimateBytes {
 		t.Fatal("total is not the sum of its parts", est)
 	}
 	m, _ := s.createMapJob(c, nil, true)

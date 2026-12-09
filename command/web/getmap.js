@@ -299,9 +299,11 @@ const GetMap = (() => {
 
   // ---- progress -----------------------------------------------------------
   function renderProgress(parts, steps, opts = {}) {
+    // got = bytes on disk for the part: kept from an earlier attempt plus this one
+    const got = (p) => (p.kept || 0) + (p.received || 0);
     const expected = parts.reduce((n, p) => n + (p.expected || 0), 0);
-    const received = parts.reduce((n, p) => n + (p.received || 0), 0);
-    const doneWeight = parts.reduce((n, p) => n + (["done", "reused", "absent"].includes(p.state) ? p.expected || 0 : Math.min(p.received || 0, p.expected || 0)), 0);
+    const received = parts.reduce((n, p) => n + got(p), 0);
+    const doneWeight = parts.reduce((n, p) => n + (["done", "reused", "absent"].includes(p.state) ? p.expected || 0 : Math.min(got(p), p.expected || 0)), 0);
     const downloading = parts.some((p) => p.state === "active");
     const stepActive = steps.find((s) => s.state === "active");
     const first = !$("getmap-status")?.querySelector(".getmap-bar");
@@ -319,7 +321,7 @@ const GetMap = (() => {
       seg.style.flex = `${Math.max(p.expected || 0, expected * 0.04, 1)} 1 0`;
       if (p.state === "active" || p.state === "failed") {
         const fill = node("i");
-        fill.style.width = `${Math.min(100, p.expected ? ((p.received || 0) / p.expected) * 100 : 0).toFixed(1)}%`;
+        fill.style.width = `${Math.min(100, p.expected ? (got(p) / p.expected) * 100 : 0).toFixed(1)}%`;
         seg.append(fill);
       }
       bar.append(seg);
@@ -329,13 +331,11 @@ const GetMap = (() => {
           : p.state === "absent"
             ? "no source data for this area"
             : p.state === "done"
-              ? mb(p.received)
+              ? mb(got(p))
               : p.state === "active"
-                ? p.received > p.expected
-                  ? `${mb(p.received)} · estimate was ${mb(p.expected)}`
-                  : `${mb(p.received)} of ${mb(p.expected)}`
+                ? (got(p) > p.expected ? `${mb(got(p))} · estimate was ${mb(p.expected)}` : `${mb(got(p))} of ${mb(p.expected)}`) + (p.kept ? ` · ${mb(p.kept)} kept from before` : "")
                 : p.state === "failed"
-                  ? `stopped at ${mb(p.received)}`
+                  ? `stopped at ${mb(got(p))}`
                   : `waiting · ${mb(p.expected)}`;
       const li = node("li", p.state);
       li.append(node("span", undefined, p.label), node("em", undefined, right));
@@ -361,7 +361,7 @@ const GetMap = (() => {
       right = `${pct}%`;
     }
     c.append(head(title, right), bar, legend);
-    const over = parts.find((p) => p.state === "active" && p.received > p.expected);
+    const over = parts.find((p) => p.state === "active" && got(p) > p.expected);
     if (over && !opts.failed)
       c.append(node("p", "getmap-note getmap-strong", `This area needs more than estimated. Command continues without asking again; the map stays within the ${mb(LIMIT)} limit.`));
     if (opts.detail) c.append(node("p", "getmap-note", opts.detail));
@@ -373,6 +373,17 @@ const GetMap = (() => {
     for (const e of document.querySelectorAll("#map-search, #search-map, #map-settings .map-radius-presets button, #map-search-results, #include-map-terrain, #prep-use-legacy"))
       e.disabled = on;
     $("map-settings").dataset.getmapBusy = String(on);
+    for (const id of ["prep-legacy-fold", "map-preparation-status"]) {
+      const e = $(id);
+      if (!e) continue;
+      if (on) {
+        e.dataset.getmapHidden = String(e.hidden);
+        e.hidden = true;
+      } else if (e.dataset.getmapHidden !== undefined) {
+        e.hidden = e.dataset.getmapHidden === "true";
+        delete e.dataset.getmapHidden;
+      }
+    }
   }
   function persist() {
     const record = state.failed ? { failed: state.failed } : state.run ? { running: { mode: state.run.mode, key: state.run.key, request: state.run.request, id: state.run.id, components: state.run.components } } : null;
@@ -392,7 +403,7 @@ const GetMap = (() => {
     // Retry of the unchanged acquisition reuses it and asks nothing.
     state.approved.add(job.key);
     state.failed = null;
-    const run = { mode: job.mode, key: job.key, request: job.request, components: job.components, id: retry?.id, estimate: job.data || {}, abort: new AbortController() };
+    const run = { mode: job.mode, key: job.key, request: job.request, components: job.components, id: retry?.id, estimate: job.data || {}, prior: retry?.parts || [], abort: new AbortController() };
     state.run = run;
     persist();
     lock(true);
@@ -407,6 +418,7 @@ const GetMap = (() => {
     } catch (e) {
       state.run = null;
       lock(false);
+      for (const p of [...(run.parts || []), ...(run.steps || [])]) if (p.state === "active") p.state = "failed";
       state.failed = { mode: run.mode, key: run.key, request: run.request, components: run.components, id: run.id, data: run.estimate, message: run.abort.signal.aborted ? null : e.message, parts: run.parts, steps: run.steps, stopped: run.abort.signal.aborted };
       persist();
       showFailure();
@@ -454,6 +466,15 @@ const GetMap = (() => {
     return "The map could not be completed.";
   }
 
+  // Bytes an interrupted part already holds on disk (a resumable transfer)
+  // count towards that part on Retry; the new attempt adds only the rest.
+  function carry(run, parts) {
+    for (const p of parts) {
+      const before = run.prior.find((x) => x.key === p.key);
+      if (before && before.state === "failed" && p.key !== "tools") p.kept = (before.kept || 0) + (before.received || 0);
+    }
+  }
+
   // ---- legacy pipeline (Format 1, chunked) --------------------------------
   async function runLegacy(run) {
     const signal = run.abort.signal;
@@ -469,6 +490,7 @@ const GetMap = (() => {
     const est = run.estimate || {};
     const parts = [{ key: "vector", label: "Map data", expected: est.vector_bytes || 0, received: 0, state: "waiting" }];
     if (terrainWanted) parts.push({ key: "terrain", label: "Terrain & elevation", expected: est.terrain_bytes || 0, received: 0, state: "waiting" });
+    carry(run, parts);
     run.parts = parts;
     run.steps = [];
     const draw = (detail) => renderProgress(parts, [], { detail });
@@ -554,7 +576,8 @@ const GetMap = (() => {
             });
           }
         }
-        part.state = "done";
+        // nothing received over the network: served from verified local data
+        part.state = part.received ? "done" : "reused";
       } catch (e) {
         part.state = "failed";
         failure = failure || e;
@@ -598,6 +621,10 @@ const GetMap = (() => {
       { key: "features", label: "Processing map features", state: "waiting" },
       { key: "quality", label: "Checking map quality", state: "waiting" },
     ];
+    // tools installed by an earlier attempt stay part of this acquisition
+    const priorTools = run.prior.find((p) => p.key === "tools" && (p.state === "done" || p.received));
+    if (!toolsNeeded && priorTools) parts.unshift({ ...priorTools, state: "done", kept: 0 });
+    carry(run, parts);
     run.parts = parts;
     run.steps = steps;
     const draw = () => renderProgress(parts, steps);

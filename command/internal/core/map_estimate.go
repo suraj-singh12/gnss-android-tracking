@@ -143,7 +143,9 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 			out["region_bytes"] = g.Bytes
 			out["region_partial_bytes"] = partial
 			if g.Bytes > 0 {
-				vector = max(g.Bytes-partial, 0)
+				// Overpass is tried first, so the upper figure is the larger of
+				// the Overpass request caps and the extract still to download
+				vector = max(g.Bytes-partial, vector)
 			}
 		} else {
 			out["region_error"] = e.Error()
