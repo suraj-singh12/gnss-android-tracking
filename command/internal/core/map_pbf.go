@@ -130,22 +130,24 @@ func readPBFBlock(r io.Reader) (string, []byte, error) {
 	}
 	return head.GetType(), data, nil
 }
-func readPBFHeader(path string) (pb.HeaderBlock, error) {
-	var h pb.HeaderBlock
+func readPBFHeader(path string) (*pb.HeaderBlock, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return h, err
+		return nil, err
 	}
 	defer f.Close()
 	typ, b, err := readPBFBlock(f)
 	if err != nil {
-		return h, err
+		return nil, err
 	}
 	if typ != "OSMHeader" {
-		return h, errors.New("PBF requires OSMHeader")
+		return nil, errors.New("PBF requires OSMHeader")
 	}
-	err = proto.Unmarshal(b, &h)
-	return h, err
+	h := new(pb.HeaderBlock)
+	if err := proto.Unmarshal(b, h); err != nil {
+		return nil, err
+	}
+	return h, nil
 }
 
 func pbfHeader(path string) (osmSource, error) {
