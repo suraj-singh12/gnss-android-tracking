@@ -122,7 +122,7 @@ func footprintsCoverAvailablePair(first, second json.RawMessage, b [4]float64, a
 					edges = append(edges, edge)
 					if segmentIntersectsBox(a, c, b) {
 						local = append(local, edge)
-						for _, y := range []float64{b[1], b[3], valid[1], valid[3]} {
+						for _, y := range []float64{b[1], b[3], available[0][1], available[0][3], available[1][1], available[1][3]} {
 							if min(a[1], c[1]) < y && y < max(a[1], c[1]) {
 								addX(a[0] + (c[0]-a[0])*((y-a[1])/(c[1]-a[1])))
 							}

@@ -195,6 +195,11 @@ func TestPreparationRegionUnion(t *testing.T) {
 	if footprintsCoverAvailablePair(left, right, b, [2][4]float64{{-1, -1, -0.01, 1}, {0, -1, 1, 1}}) {
 		t.Fatal("acquired PBF bounds cannot leave a gap through catalogue coverage")
 	}
+	full := json.RawMessage(`{"type":"Polygon","coordinates":[[[-2,-2],[2,-2],[2,2],[-2,2],[-2,-2]]]}`)
+	diagonal := json.RawMessage(`{"type":"Polygon","coordinates":[[[-2,-1],[2,1],[2,2],[-2,2],[-2,-1]]]}`)
+	if footprintsCoverAvailablePair(full, diagonal, b, [2][4]float64{{-1, -1, 1, 0}, {-1, -1, 1, 1}}) {
+		t.Fatal("a diagonal crossing another source's header bounds leaves an uncovered wedge")
+	}
 	if footprintsCoverPair(left, hole, b) || footprintsCoverPair(left, gap, b) {
 		t.Fatal("claimed complete coverage through a hole or gap")
 	}
