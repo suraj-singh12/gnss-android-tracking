@@ -1,5 +1,33 @@
 # UI acceptance evidence
 
+## Issue #111 — Get a Map in both map modes (9 December 2026)
+
+Parent `dev` `8717e238eb636cbe93e69a98f785dec2030efe62`. Approved design and final
+decisions: `evidence/issue-111-design/PROPOSAL.md` and its addendum. The acceptance
+evidence and report are in the `evidence/issue-111-design/acceptance/` folder on the
+`evidence/issue-111-design` branch.
+
+- **Real running application:** real Command and Chromium, Delhi (Connaught Place),
+  live Nominatim, OSM tiles, Overpass, Geofabrik, Skadi, ESA WorldCover and the
+  official preparation-tool release, with videos. Three runs: legacy, legacy with
+  Overpass refused by a local proxy, and enhanced. This was a Linux sandbox on a
+  shared link of about 0.6 MB/s; macOS, Windows and field networks were not tested.
+- **Resume (measured):** after Stop and Retry, the Northern Zone extract took
+  225,823,955 bytes in total in both engines, so no byte was downloaded twice. A
+  second Retry while Overpass was still down transferred 0 bytes. A nearby 2 km map
+  after the enhanced map transferred 0 bytes.
+- **Deterministic gates:**
+  - `test-tools/integration/getmap-flow.cjs` covers all six improvements in both modes.
+  - `map-mode-isolation.cjs` covers the default and enhanced launches and restarts.
+  - Updated `map-radius-ui.cjs` and `ui-dashboard.cjs`.
+  - Go tests for resume, estimate, preview policy and part progress.
+- **Legacy differential against v1.1.1 `3e2d5f6`:** Import, import completion,
+  My Maps and Display are pixel-identical. Get a Map differs only where the approved
+  changes apply.
+- **Known limitation:** the legacy engine refuses the Northern Zone extract on its
+  512 MiB crop-index budget. With Overpass down, legacy Delhi maps therefore wait for
+  Overpass. The UI says so, and the kept extract is not downloaded again.
+
 ## Issue #90 — Command access evidence and rejection reasons in v3 language (2 December 2026, E90-series)
 
 Parent `5116b847194cab08bf001ca76370a5eda2d8eff2` (`dev`). Operator instruction to start

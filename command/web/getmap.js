@@ -251,7 +251,7 @@ const GetMap = (() => {
       ].filter(Boolean);
       if (reused.length) list.push(["Already on this Command", reused.join(", "), "reused"]);
       disk = `Needs about ${mb(data.estimated_storage_bytes)} of disk${data.free_disk_bytes ? `; ${mb(data.free_disk_bytes)} free` : ""}.`;
-      c.append(head("Download size", "≈ " + mb(total)));
+      c.append(head("Download size", "about " + mb(total)));
     } else {
       total = data.estimated_download_bytes || 0;
       const regional = data.region ? `${data.region} extract if Overpass is unavailable` : "OpenStreetMap via Overpass";
