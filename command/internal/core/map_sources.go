@@ -153,7 +153,10 @@ func (s *Store) acquireVector(ctx context.Context, p *mapProvider, id string, c 
 	// a ledger URL is never used as an arbitrary download address.
 	transfer, _ := s.transferState(id)
 	previousURL, _ := url.Parse(transfer.Source)
-	resumeRegional := transfer.Allowance > mapConsentBytes && previousURL != nil && strings.HasSuffix(previousURL.Path, ".osm.pbf")
+	// When the kept regional extract was complete but refused by this engine's
+	// resource budget, Retry tries Overpass again first (#111): a provider
+	// recovery is used instead of repeating a fallback that cannot complete.
+	resumeRegional := transfer.Allowance > mapConsentBytes && previousURL != nil && strings.HasSuffix(previousURL.Path, ".osm.pbf") && !refusedRegionalKept(s.path+".map-cache")
 	var b []byte
 	var overpassErr error
 	if resumeRegional {
@@ -350,75 +353,60 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 		}
 		return mapDiskReserve(s.path, uint64(3*pbfFileLimit))
 	})
-	downloadCtx, cancelDownload := context.WithTimeout(ctx, 5*time.Minute)
+	// Resumable transfer (#111): an interrupted extract keeps its verified-size
+	// prefix, so Retry continues instead of downloading the region again. The
+	// whole transfer stays bounded by the caller's request context, a stall
+	// watchdog and a 55-minute ceiling.
+	downloadCtx, cancelDownload := context.WithTimeout(ctx, 55*time.Minute)
 	defer cancelDownload()
 	client := *p.client
-	client.Timeout = 5 * time.Minute
-	var resp *http.Response
-	for hop := 0; hop < 3; hop++ {
-		req, err := http.NewRequestWithContext(downloadCtx, "GET", address, nil)
-		if err != nil {
-			return osmSource{}, err
-		}
-		req.Header.Set("User-Agent", "GNSS-Command/0.1 bounded regional preparation")
-		resp, e = mapHTTPClient(downloadCtx, &client).Do(req)
-		if e != nil {
-			return osmSource{}, e
-		}
-		if resp.StatusCode != 301 && resp.StatusCode != 302 && resp.StatusCode != 303 && resp.StatusCode != 307 && resp.StatusCode != 308 {
-			break
-		}
-		next, err := regionalRedirect(address, resp.Header.Get("Location"))
-		resp.Body.Close()
-		if err != nil {
-			return osmSource{}, err
-		}
-		if hop == 2 {
-			return osmSource{}, errors.New("regional redirect limit exceeded (2)")
-		}
-		address = next
-	}
-	defer resp.Body.Close()
-	pause := time.Minute
-	if value := resp.Header.Get("Retry-After"); value != "" {
-		if duration, e := time.ParseDuration(value + "s"); e == nil {
-			pause = max(pause, duration)
-		} else if at, e := http.ParseTime(value); e == nil {
-			pause = max(pause, time.Until(at))
-		} else {
-			pause = 24 * time.Hour
-		}
-	}
-	p.mu.Lock()
-	p.nextRegion = time.Now().Add(pause)
-	p.mu.Unlock()
-	if resp.StatusCode != 200 {
-		return osmSource{}, fmt.Errorf("regional source HTTP %d; explicit retry required", resp.StatusCode)
-	}
-	if resp.ContentLength > pbfFileLimit {
-		return osmSource{}, errors.New("regional source exceeds 1 GB processing limit")
-	}
+	client.Timeout = 55 * time.Minute
+	pu, _ := url.Parse(address)
+	partialID := strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(pu.Path, "/"), ".osm.pbf"), "/", "-")
+	partial := filepath.Join(cache, "regional-"+partialID+".partial")
+	cleanupPartials(cache)
 	if e = mapDiskReserve(s.path, uint64(3*pbfFileLimit)); e != nil {
 		return osmSource{}, e
 	}
-	f, e := os.CreateTemp(cache, "regional-*.tmp")
-	if e != nil {
-		return osmSource{}, e
-	}
-	path := f.Name()
-	defer os.Remove(path)
 	emitDEM(emit, DEMProgress{Stage: "receiving regional PBF; cumulative consent enforced"})
-	n, e := io.Copy(f, io.LimitReader(resp.Body, pbfFileLimit+1))
-	closeErr := f.Close()
-	if e == nil {
-		e = closeErr
-	}
+	finalURL, n, e := resumableFetch(downloadCtx, mapHTTPClient(downloadCtx, &client), address, partial, pbfFileLimit, regionalStallTimeout, "GNSS-Command/0.1 bounded regional preparation", regionalRedirect, func(resp *http.Response) {
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			return
+		}
+		pause := time.Minute
+		if value := resp.Header.Get("Retry-After"); value != "" {
+			if duration, e := time.ParseDuration(value + "s"); e == nil {
+				pause = max(pause, duration)
+			} else if at, e := http.ParseTime(value); e == nil {
+				pause = max(pause, time.Until(at))
+			} else {
+				pause = 24 * time.Hour
+			}
+		}
+		p.mu.Lock()
+		p.nextRegion = time.Now().Add(pause)
+		p.mu.Unlock()
+	}, nil)
 	if e != nil {
 		return osmSource{}, e
 	}
 	if n > pbfFileLimit {
+		discardPartial(partial)
 		return osmSource{}, errors.New("PBF exceeds 1 GB")
 	}
+	address = finalURL
+	path := partial
+	// The complete file is discarded once indexed or proven invalid; an
+	// interruption while indexing keeps it so Retry needs no new transfer.
+	var indexErr error
+	defer func() {
+		// keep a complete, valid extract this engine refused on a resource
+		// budget: Retry then needs no new transfer (removed after 7 days)
+		budget := indexErr != nil && regexpBudget.MatchString(indexErr.Error())
+		if ctx.Err() == nil && !budget {
+			discardPartial(partial)
+		}
+	}()
 	crop := b
 	if len(desired) > 0 && footprintCovers(candidate.Geometry, desired[0]) {
 		crop = desired[0]
@@ -434,6 +422,7 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 		crop = expanded
 	}
 	src, e := s.indexPBF(ctx, path, osmSource{Name: candidate.Properties.Name, URL: address, Footprint: candidate.Geometry}, emit, crop)
+	indexErr = e
 	return src, e
 }
 func admitPBFPlan(src osmSource, mode string, c mapCircle) (mapPlan, error) {

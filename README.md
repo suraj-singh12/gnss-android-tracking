@@ -91,7 +91,8 @@ Verify downloads with `sha256sum -c SHA256SUMS` (or `shasum -a 256 -c` on macOS)
 
 1. **Command:** run the binary for your laptop (on macOS/Linux, `chmod +x` it first). Open
    `http://127.0.0.1:8081` in a browser on the laptop. Allow inbound TCP port 8080 in the
-   laptop firewall on the trusted field LAN.
+   laptop firewall on the trusted field LAN (macOS steps and connection checks:
+   "macOS: letting phones reach Command" in [command/README.md](command/README.md)).
 2. **Android:** install the APK, then in **Settings** set the party ID/name and the Command
    base URL, e.g. `http://192.168.1.10:8080` (the laptop's LAN address). Grant precise
    location and notifications, then tap **Start Tracking**.

@@ -541,8 +541,11 @@ func (s *Store) mapJobRequest(w http.ResponseWriter, r *http.Request, p *mapProv
 	}
 	defer terrainPreparation.Unlock()
 	controller := http.NewResponseController(w)
-	_ = controller.SetWriteDeadline(time.Now().Add(10*time.Minute + 30*time.Second))
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	// A regional fallback extract can take longer than ten minutes on a slow
+	// link (#111); the transfer itself is stall-guarded and resumable, and the
+	// operator's Stop cancels this request at any time.
+	_ = controller.SetWriteDeadline(time.Now().Add(60*time.Minute + 30*time.Second))
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Minute)
 	defer cancel()
 	stream := strings.Contains(r.Header.Get("Accept"), "application/x-ndjson")
 	emit := func(progress DEMProgress) {

@@ -111,13 +111,18 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 		return
 	}
 	partial := filepath.Join(staging, target+".partial")
-	defer os.Remove(partial)
+	// The partial file is kept on failure or cancel so Retry resumes it (#111);
+	// it is removed only after installation or a fingerprint mismatch.
 	h := sha256.New()
 	var total int64
 	// resume from a retained partial download when the server supports ranges
 	var existing int64
 	if st, e := os.Stat(partial); e == nil {
 		existing = st.Size()
+		if rel.Bytes > 0 && existing > rel.Bytes {
+			_ = os.Remove(partial) // larger than the official artifact: not resumable
+			existing = 0
+		}
 	}
 	writeMode := os.O_CREATE | os.O_WRONLY
 	if existing > 0 {
@@ -139,7 +144,9 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 		return
 	}
 	url := packDownloadURL(rel)
-	for attempt := 0; attempt < 3; attempt++ {
+	total = existing
+	packDownloadSet(func(st *packDownloadState) { st.Received = existing })
+	for attempt := 0; attempt < 3 && !(rel.Bytes > 0 && existing == rel.Bytes); attempt++ {
 		if ctx.Err() != nil {
 			f.Close()
 			packDownloadSet(func(st *packDownloadState) { st.Stage = "cancelled" })
@@ -178,6 +185,16 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 				return
 			}
 		}
+		if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+			// the retained part cannot be continued: discard it so Retry starts clean
+			resp.Body.Close()
+			f.Close()
+			_ = os.Remove(partial)
+			packDownloadSet(func(st *packDownloadState) {
+				st.Stage, st.Error = "failed", "the download server could not continue the partial download (HTTP 416) — it was discarded; retry downloads it again"
+			})
+			return
+		}
 		if resp.StatusCode != 200 && resp.StatusCode != 206 {
 			resp.Body.Close()
 			f.Close()
@@ -185,6 +202,17 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 				st.Stage, st.Error = "failed", fmt.Sprintf("download server returned HTTP %d — the official release may not be published yet; use offline import instead", resp.StatusCode)
 			})
 			return
+		}
+		if resp.StatusCode == 206 {
+			if start, _, ok := parseContentRange(resp.Header.Get("Content-Range")); !ok || start != existing {
+				resp.Body.Close()
+				f.Close()
+				_ = os.Remove(partial)
+				packDownloadSet(func(st *packDownloadState) {
+					st.Stage, st.Error = "failed", "the download server returned an inconsistent resumed range — the partial download was discarded; retry downloads it again"
+				})
+				return
+			}
 		}
 		expected := int64(0)
 		if rel, ok := prepPackReleases[prepPackTarget()]; ok {
@@ -203,7 +231,9 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 					// consumes disk, regardless of what the mirror claims.
 					resp.Body.Close()
 					f.Close()
-					packDownloadSet(func(st *packDownloadState) { st.Stage, st.Error = "failed", "download exceeds the official package size — the source is not serving the authentic artifact" })
+					packDownloadSet(func(st *packDownloadState) {
+						st.Stage, st.Error = "failed", "download exceeds the official package size — the source is not serving the authentic artifact"
+					})
 					return
 				}
 				if _, werr := f.Write(buf[:n]); werr != nil {
@@ -243,7 +273,9 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 		// interrupted: retain the partial file for the next resume attempt
 		if attempt == 2 {
 			f.Close()
-			packDownloadSet(func(st *packDownloadState) { st.Stage, st.Error = "failed", "download interrupted repeatedly — check the connection and retry; partial download is retained" })
+			packDownloadSet(func(st *packDownloadState) {
+				st.Stage, st.Error = "failed", "download interrupted repeatedly — check the connection and retry; partial download is retained"
+			})
 			return
 		}
 		time.Sleep(2 * time.Second)
@@ -273,6 +305,7 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 		packDownloadSet(func(st *packDownloadState) { st.Stage, st.Error = "failed", err.Error() })
 		return
 	}
+	_ = os.Remove(partial)
 	packDownloadSet(func(st *packDownloadState) {
 		st.Stage = "complete"
 		st.Error = ""
@@ -302,6 +335,9 @@ func (s *Store) prepPackDownloadHTTP(w http.ResponseWriter, r *http.Request) boo
 		respond(w, 200, out)
 		return true
 	case "/local/preparation-pack-download":
+		if s.enhancedOnly(w) {
+			return true
+		}
 		if r.Method != "POST" {
 			failure(w, 405, "method_not_allowed", errors.New("use POST"))
 			return true
@@ -364,4 +400,3 @@ func (s *Store) prepPackDownloadHTTP(w http.ResponseWriter, r *http.Request) boo
 	}
 	return false
 }
-

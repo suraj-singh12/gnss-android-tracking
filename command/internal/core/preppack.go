@@ -50,11 +50,11 @@ const (
 )
 
 type prepPackManifest struct {
-	Format     int               `json:"format"`
-	Pack       string            `json:"pack"`
-	Version    string            `json:"version"`
-	Target     string            `json:"target"`
-	Files      map[string]string `json:"files"`
+	Format      int               `json:"format"`
+	Pack        string            `json:"pack"`
+	Version     string            `json:"version"`
+	Target      string            `json:"target"`
+	Files       map[string]string `json:"files"`
 	EnvContract map[string]string `json:"env_contract"`
 }
 
@@ -494,20 +494,20 @@ func admitPrepPackArchive(src io.Reader, archiveSize int64, staging string) erro
 			}
 		}
 		// the tar end-of-archive marker arrives before the gzip trailer:
-	// drain the decompressor to EOF so a corrupt gzip checksum is a rejection,
-	// not silent acceptance.
-	// bounded: trailing garbage after the tar end marker is never legitimate
-	// beyond padding. Draining through a plain LimitReader would mistake the
-	// limit for clean gzip completion — instead detect whether anything
-	// remains past the budget and treat it as corruption.
-	lr := &io.LimitedReader{R: gz, N: 1 << 20}
-	if _, err := io.Copy(io.Discard, lr); err != nil {
-		return errors.New("corrupt gzip archive")
-	}
-	if lr.N == 0 {
-		return errors.New("corrupt gzip archive: excessive trailing data")
-	}
-	return nil
+		// drain the decompressor to EOF so a corrupt gzip checksum is a rejection,
+		// not silent acceptance.
+		// bounded: trailing garbage after the tar end marker is never legitimate
+		// beyond padding. Draining through a plain LimitReader would mistake the
+		// limit for clean gzip completion — instead detect whether anything
+		// remains past the budget and treat it as corruption.
+		lr := &io.LimitedReader{R: gz, N: 1 << 20}
+		if _, err := io.Copy(io.Discard, lr); err != nil {
+			return errors.New("corrupt gzip archive")
+		}
+		if lr.N == 0 {
+			return errors.New("corrupt gzip archive: excessive trailing data")
+		}
+		return nil
 	}
 	return errors.New("unrecognized archive format — expected .tar.gz or .zip")
 }
@@ -665,6 +665,9 @@ func (s *Store) prepPackHTTP(w http.ResponseWriter, r *http.Request) bool {
 		})
 		return true
 	case "/local/preparation-pack-import":
+		if s.enhancedOnly(w) {
+			return true
+		}
 		if r.Method != "POST" {
 			failure(w, 405, "method_not_allowed", errors.New("unsupported method"))
 			return true
@@ -704,6 +707,9 @@ func (s *Store) prepPackHTTP(w http.ResponseWriter, r *http.Request) bool {
 		respond(w, 200, info)
 		return true
 	case "/local/preparation-pack-select":
+		if s.enhancedOnly(w) {
+			return true
+		}
 		if r.Method != "POST" {
 			failure(w, 405, "method_not_allowed", errors.New("unsupported method"))
 			return true

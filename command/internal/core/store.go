@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
@@ -164,6 +165,9 @@ type Store struct {
 	projectionByteBudget int
 	projections          map[string]*ProjectionCache
 	enhancedMap          bool
+	// previewTiles is read on every dashboard response (CSP), so it must
+	// never wait on the ingestion mutex.
+	previewTiles atomic.Value // string
 }
 
 // SetEnhancedMapEnabled records the operator's launch-time opt-in to enhanced

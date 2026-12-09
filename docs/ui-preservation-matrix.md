@@ -408,10 +408,10 @@ historical Figma prerequisite; no populated Figma artifact is claimed.
 | Current map, `map-mode` | Current-map status / My Maps display tools | Selection and preferences |
 | Search/results, WGS84 coordinates, centre picker | Get a Map location | Existing search and geographic plan |
 | Radius, m/km, legacy rectangle and dimensions | Get a Map coverage / advanced | Existing plan controls |
-| Preview, coverage/resource details, acknowledgement, download | Get a Map preview / primary action | Existing map job and consent |
+| Preview, coverage/resource details, acknowledgement, download | Get a Map geographic preview, Download size card, single primary approval (#111) | Existing map job; ledger allowance set once to the 1 GB ceiling |
 | Download hillshade/contours/elevation | Get a Map optional terrain | Independent terrain acquisition |
-| Progress, cancel, retry, Save & Use | Active task / recovery | Existing durable job and validated partial assets |
-| Additional transfer approval | Active task approval | Existing cumulative transfer ledger |
+| Progress, cancel, retry, Save & Use | Get a Map progress / failure card with Retry; completion in My Maps; partial maps usable from My Maps (#111) | Existing durable job and validated partial assets |
+| Additional transfer approval | Not needed from the dashboard: the single approval covers the 1 GB ceiling (#111); the API escalation remains for other clients | Existing cumulative transfer ledger |
 | Saved list/select, export, confirmed delete | My Maps library/contextual tools | Existing SQLite library |
 | Source manifest, attribution, coverage | My Maps source details | Existing evidence/manifest |
 | HGT/.gterrain, terrain products and export | My Maps terrain tools | Existing terrain preparation |

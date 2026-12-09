@@ -93,7 +93,7 @@ func (s *Store) LocalHandler(assets http.Handler) http.Handler {
 	maps := newMapProvider()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", s.dashboardCSP())
 		if !strings.HasPrefix(r.URL.Path, "/local/") {
 			assets.ServeHTTP(w, r)
 			return
@@ -101,6 +101,10 @@ func (s *Store) LocalHandler(assets http.Handler) http.Handler {
 
 		if r.URL.Path == "/local/runtime-diagnostics" && r.Method == "GET" {
 			respond(w, 200, s.runtimeReport())
+			return
+		}
+		if r.URL.Path == "/local/map-preview-config" && r.Method == "GET" {
+			respond(w, 200, s.previewConfig())
 			return
 		}
 		if r.URL.Path == "/local/enhanced-map-capability" && r.Method == "GET" {

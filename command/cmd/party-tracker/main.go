@@ -31,6 +31,7 @@ func run() error {
 	local := flag.String("dashboard-listen", "127.0.0.1:8081", "local dashboard/control address")
 	batchBytes := flag.Int("history-batch-bytes", 65536, "negotiated history ceiling: 65536/131072/262144/524288/1048576/2097152; default preserves priority latency")
 	enhancedMap := flag.Bool("enhanced-map", false, "controlled review opt-in: enable enhanced (Format 2) offline map rendering in the LIVE dashboard; default off preserves the legacy experience")
+	previewTiles := flag.String("map-preview-tiles", core.DefaultPreviewTiles, "Get a Map geographic preview tiles (interactive viewing only, never stored); empty disables the online preview")
 	flag.Parse()
 	store, err := core.OpenWithBatchLimit(*database, *batchBytes)
 	if err != nil {
@@ -38,6 +39,9 @@ func run() error {
 	}
 	defer store.Close()
 	store.SetEnhancedMapEnabled(*enhancedMap)
+	if err := store.SetPreviewTiles(*previewTiles); err != nil {
+		return err
+	}
 	// Optional native preparation pack detection (#97): absence disables only
 	// enhanced preparation; map viewing/import and every operational path are
 	// unaffected. Corrupt or foreign-target packs are reported, never fatal.

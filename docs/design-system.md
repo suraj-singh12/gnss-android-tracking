@@ -475,6 +475,34 @@ while approval amounts and missing coverage remain visible. Retry Missing,
 Save & Use and Cancel preserve verified data. The toolbar Layers dialog remains
 independent and distinguishes available/hidden/visible/processing failure.
 
+### Get a Map, both map modes — Issue #111, operator approval 9 December 2026
+
+Approved design: `evidence/issue-111-design/PROPOSAL.md` (branch
+`evidence/issue-111-design`), with the operator's final decision to apply all six
+improvements to the legacy default and the `-enhanced-map` launch alike. One flow,
+two pipelines (`command/web/getmap.js` presents both; formats and engines stay apart):
+
+- **Location:** one search field (Enter or Search); results are rows with name and
+  wrapped context; typed coordinates set the centre directly.
+- **Preview:** the planned geodesic boundary to scale on OSM Standard tiles for the
+  visible viewport only (launch option `-map-preview-tiles`), labelled *Preview only ·
+  online map, not part of the download*, attribution bottom-right, scale bar. Offline or
+  disabled: the boundary stays on the grid with a one-line reason. Never an empty box.
+- **Download size card:** one total with its parts and what is already on this Command;
+  the primary button carries the size (`Download map · about 412 MB`). Legacy is titled
+  *Estimated download* and lists Overpass and the regional fallback separately; an
+  estimate is never called an upper bound.
+  That press is the only approval; the allowance is the 1 GB per-map ceiling.
+- **Progress card:** one segmented bar (green done, orange active filled by real bytes,
+  grey waiting; striped step for processing without a byte count) and a legend row per
+  part. Over-estimate says so without prompting. Footer primary becomes *Stop download*.
+- **Completion:** switch to My Maps, green *Map download finished* banner above the list,
+  new row outlined and tagged *New*; the active map is unchanged.
+- **Failure:** stays on Get a Map; red card with the plain cause, what was kept and folded
+  technical details; footer primary *Retry* (no new approval while the area is unchanged).
+- The terrain toggle is legacy-only. The former enhanced setup box, approval escalation
+  and *Use this map now* are retired.
+
 ## Issue #39 native Android redesign
 
 The operator supplied **GNSS-Tracker-Review-V3-native.pdf** (44 vector frames,

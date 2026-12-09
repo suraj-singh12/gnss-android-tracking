@@ -147,80 +147,39 @@ async function wait(f) {
     path: path.join(out, "real-dem-area-preview.png"),
     fullPage: true,
   });
-  await page.locator("#download-map").click();
+  // #111: Download map is the single approval. No confirmation dialog may
+  // appear at any point, including after a lost approval response.
+  const prompts = [];
+  page.on("dialog", (d) => {
+    prompts.push(d.message());
+    d.dismiss();
+  });
   if (process.env.GNSS_ACCEPTANCE_LOCAL) {
-    await page
-      .locator("#approve-transfer")
-      .waitFor({ state: "visible", timeout: 30000 });
-    await page.waitForFunction(() => !downloadAbort);
-    const id = await page.evaluate(() => activeMapID);
-    const before = await json(local, `maps/${id}/manifest`);
-    assert.equal(before.transfer.approved_bytes, 5000000);
-    assert.ok(before.transfer.approval_required_bytes > 5000000);
-    // Refuse the actual native confirmation; it must neither resume nor approve.
-    page.once("dialog", (d) => d.dismiss());
-    await page.locator("#approve-transfer").click();
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    assert.deepEqual(
-      (await json(local, `maps/${id}/manifest`)).transfer,
-      before.transfer,
-    );
-    report.ui_approval_refused_without_transfer = true;
-    await page.screenshot({
-      path: path.join(out, "transfer-approval-refused.png"),
-      fullPage: true,
-    });
-    // Leaving a pending approval preserves the map; re-opening resumes same job.
-    await page.locator(".map-approval-defer").click();
-    assert.deepEqual(
-      (await json(local, `maps/${id}/manifest`)).transfer,
-      before.transfer,
-    );
-    await menuAction(page, "open-map");
-    await page.locator("#tab-map-preparation").click();
-    report.pending_approval_save_use_preserves_map = true;
-    const approvalRoute = `**/local/maps/${id}/approve-transfer`;
+    // the approval reaches Command but its response is lost
     await page.route(
-      approvalRoute,
+      "**/local/maps/*/approve-transfer",
       async (route) => {
         await route.fetch();
         await route.abort("failed");
       },
       { times: 1 },
     );
-    page.once("dialog", (d) => d.accept());
-    await page.locator("#approve-transfer").click();
-    await page.waitForFunction(() => !transferApprovalPending);
+  }
+  await page.locator("#download-map").click();
+  if (process.env.GNSS_ACCEPTANCE_LOCAL) {
+    await page.waitForFunction(() => document.querySelector("#download-map").textContent === "Retry", null, { timeout: 60000 });
+    const id = await page.evaluate(() => GetMap.runId);
     const committed = await json(local, `maps/${id}/manifest`);
-    assert.equal(
-      committed.transfer.approved_bytes,
-      before.transfer.approval_required_bytes,
-    );
+    assert.equal(committed.transfer.approved_bytes, 1000000000, "the single approval is the per-map ceiling");
     assert.equal(committed.transfer.approval_required_bytes || 0, 0);
-    let duplicatePrompts = 0;
-    const duplicate = (d) => {
-      duplicatePrompts++;
-      d.dismiss();
-    };
-    page.on("dialog", duplicate);
-    await page.locator("#approve-transfer").click();
-    await page.waitForFunction(
-      () =>
-        !transferApprovalPending &&
-        !downloadAbort &&
-        radiusManifest?.chunks.every((c) => c.terrain.status === "complete"),
-      null,
-      { timeout: 120000 },
-    );
-    page.off("dialog", duplicate);
-    assert.equal(
-      duplicatePrompts,
-      0,
-      "lost approval response must not prompt again for the committed allowance",
-    );
-    report.ui_lost_approval_response_no_duplicate_prompt = true;
+    assert.equal(committed.transfer.received_bytes || 0, 0, "nothing transferred before the approval was confirmed");
+    report.ui_lost_approval_response_committed_once = true;
+    await page.screenshot({ path: path.join(out, "approval-response-lost-retry.png"), fullPage: true });
+    await page.locator("#download-map").click(); // Retry: same job, same approval
   }
   const acquired = await waitForAcquisition(page, local, report);
+  assert.deepEqual(prompts, [], "no approval prompt after Download map");
+  report.ui_single_approval_no_prompt = true;
   const id = acquired.id,
     manifest = acquired.manifest;
   assert.equal(manifest.plan.request.radius_m, radius);
@@ -408,6 +367,7 @@ async function wait(f) {
   await context.route("**/*", (r) => {
     if (r.request().url().startsWith(local)) return r.continue();
     externalBrowserRequests++;
+    (report.external_browser_urls ||= []).push(r.request().url().slice(0, 160));
     return r.abort();
   });
   // Completed work is a no-network no-op, including after process interruption.
@@ -451,7 +411,7 @@ async function wait(f) {
   const offline = await alignment();
   assert.equal(offline.elevation, aligned.elevation);
   assert.ok(offline.pixelAligned && offline.contourAligned);
-  assert.equal(externalBrowserRequests, 0);
+  assert.equal(externalBrowserRequests, 0, JSON.stringify(report.external_browser_urls));
   report.checks.offline_restart_verified = "PASS";
   await page.mouse.move(offline.cursor.x, offline.cursor.y);
   assert.match(
