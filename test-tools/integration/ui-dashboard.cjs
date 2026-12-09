@@ -489,7 +489,11 @@ async function wait(check) {
   await page.waitForFunction(
     () => document.querySelector("#map-search-results").options.length === 2,
   );
-  await page.locator("#map-search-results").selectOption({ index: 1 });
+  // a single result is applied directly; re-choose it as an operator would (#111)
+  await page.locator("#map-search-results").evaluate((e) => {
+    e.selectedIndex = 1;
+    e.dispatchEvent(new Event("change"));
+  });
   assert.equal(await page.locator("#map-lat").inputValue(), "28.617");
   for (const size of ["500", "1000", "custom"]) {
     await setHidden(page, "#map-shape", "rectangle");
@@ -513,7 +517,11 @@ async function wait(check) {
       [1500, 300],
     ],
   );
-  await page.locator("#map-search-results").selectOption({ index: 1 });
+  // a single result is applied directly; re-choose it as an operator would (#111)
+  await page.locator("#map-search-results").evaluate((e) => {
+    e.selectedIndex = 1;
+    e.dispatchEvent(new Event("change"));
+  });
   assert.equal(
     await page.evaluate(() => preparedMap === undefined),
     true,

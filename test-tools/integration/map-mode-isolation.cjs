@@ -143,7 +143,10 @@ async function openGetMap(page) {
   ] }]);
   assert.equal(made.length, 1, "Enter runs the search");
   assert.equal(await page.locator("#map-search-results").evaluate((e) => e.options.length), 3);
-  await page.locator("#map-search-results").selectOption({ index: 1 });
+  // results are readable rows; the first row is Delhi, India
+  assert.equal(await page.locator("#map-search-list button").count(), 2);
+  await page.locator("#map-search-list button").first().click();
+  assert.equal(await page.locator("#map-search-list").isVisible(), false, "choosing a place closes the list");
   assert.equal(await page.locator("#map-lat").inputValue(), "28.6517", "selection populates coordinates");
 
   const cooldown = { status: 502, json: { error: "map_search_unavailable", message: "provider cooldown active; wait before another request" } };

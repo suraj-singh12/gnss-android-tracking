@@ -62,7 +62,21 @@ type prepJobState struct {
 	Circle      [2]float64 `json:"centre"`
 	RadiusM     float64    `json:"radius_m"`
 	Recoverable bool       `json:"recoverable,omitempty"`
+	// Products is the per-part progress for the unified progress bar (#111):
+	// network bytes received for each download part in this attempt, and the
+	// state of every part. A part completed with zero network bytes was served
+	// from the verified local cache.
+	Products map[string]prepProduct `json:"products,omitempty"`
 }
+
+type prepProduct struct {
+	State    string `json:"state"` // waiting, active, done, absent
+	Received int64  `json:"received_bytes"`
+	base     int64
+}
+
+// prepParts lists the job's parts; downloads first, then processing steps.
+var prepParts = []string{"map_data", "terrain", "landcover", "features", "quality"}
 
 type prepJob struct {
 	mu      sync.Mutex
@@ -74,7 +88,49 @@ type prepJob struct {
 func (j *prepJob) snapshot() prepJobState {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return j.state
+	st := j.state
+	if j.state.Products != nil {
+		st.Products = map[string]prepProduct{}
+		for k, v := range j.state.Products {
+			if v.State == "active" {
+				v.Received = max(j.state.Received-v.base, 0)
+			}
+			st.Products[k] = v
+		}
+	}
+	return st
+}
+
+// part marks key active (closing any other active part as done).
+func (j *prepJob) part(key string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.closeActiveLocked("done")
+	p := j.state.Products[key]
+	p.State, p.base = "active", j.state.Received
+	j.state.Products[key] = p
+}
+
+// partAbsent records that the source has no data for key in this area.
+func (j *prepJob) partAbsent(key string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	p := j.state.Products[key]
+	if p.State == "active" {
+		p.Received = max(j.state.Received-p.base, 0)
+	}
+	p.State = "absent"
+	j.state.Products[key] = p
+}
+
+func (j *prepJob) closeActiveLocked(state string) {
+	for k, v := range j.state.Products {
+		if v.State == "active" {
+			v.Received = max(j.state.Received-v.base, 0)
+			v.State = state
+			j.state.Products[k] = v
+		}
+	}
 }
 
 func (j *prepJob) set(stage, detail string) {
@@ -87,6 +143,7 @@ func (j *prepJob) set(stage, detail string) {
 
 func (j *prepJob) fail(err error) {
 	j.mu.Lock()
+	j.closeActiveLocked("failed")
 	j.state.Error = err.Error()
 	if j.state.Stage != prepStageConsent {
 		j.state.Stage = prepStageFailed
@@ -296,84 +353,37 @@ func (s *Store) acquireRegionalPBF(ctx context.Context, p *mapProvider, job *pre
 		return "", nil, e
 	}
 	job.set(prepStageDownload, "downloading "+candidate.Properties.Name+" geographical data")
-	tmp := filePath + ".tmp"
-	defer os.Remove(tmp)
-	f, e := os.Create(tmp)
-	if e != nil {
-		return "", nil, e
-	}
+	// Resumable (#111): an interrupted extract keeps its received prefix and
+	// Retry continues from it; nothing partial is used before full verification.
+	partial := filePath + ".partial"
+	cleanupPartials(filepath.Join(cache, "pbf"))
 	dlCtx, cancelDl := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancelDl()
-	req, e := http.NewRequestWithContext(dlCtx, "GET", address, nil)
-	if e != nil {
-		f.Close()
-		return "", nil, e
-	}
-	req.Header.Set("User-Agent", "GNSS-Command/0.1 bounded regional preparation")
 	client := *p.client
 	client.Timeout = 30 * time.Minute
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	var resp *http.Response
-	for hop := 0; hop < 3; hop++ {
-		req, e = http.NewRequestWithContext(dlCtx, "GET", address, nil)
-		if e != nil {
-			f.Close()
-			return "", nil, e
-		}
-		req.Header.Set("User-Agent", "GNSS-Command/0.1 bounded regional preparation")
-		resp, e = mapHTTPClient(dlCtx, &client).Do(req)
-		if e != nil {
-			f.Close()
-			return "", nil, e
-		}
-		if resp.StatusCode != 301 && resp.StatusCode != 302 && resp.StatusCode != 303 && resp.StatusCode != 307 && resp.StatusCode != 308 {
-			break
-		}
-		next, rerr := regionalRedirect(address, resp.Header.Get("Location"))
-		resp.Body.Close()
-		if rerr != nil {
-			f.Close()
-			return "", nil, rerr
-		}
-		if hop == 2 {
-			f.Close()
-			return "", nil, errors.New("regional redirect limit exceeded")
-		}
-		address = next
-	}
+	finalURL, n, e := resumableFetch(dlCtx, mapHTTPClient(dlCtx, &client), address, partial, pbfFileLimit, regionalStallTimeout, "GNSS-Command/0.1 bounded regional preparation", regionalRedirect, nil, nil)
 	if e != nil {
-		f.Close()
+		if strings.Contains(e.Error(), "exceeds 1 GB") {
+			return "", nil, errors.New("regional source exceeds the 1 GB preparation limit — choose a smaller area")
+		}
 		return "", nil, e
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		f.Close()
-		return "", nil, fmt.Errorf("regional source HTTP %d — try again later", resp.StatusCode)
-	}
-	if resp.ContentLength > pbfFileLimit {
-		f.Close()
-		return "", nil, errors.New("regional source exceeds the 1 GB preparation limit — choose a smaller area")
-	}
-	h := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, pbfFileLimit+1))
-	closeErr := f.Close()
-	if copyErr == nil {
-		copyErr = closeErr
-	}
-	if copyErr != nil {
-		return "", nil, copyErr
-	}
-	if n > pbfFileLimit {
-		return "", nil, errors.New("regional source exceeds the 1 GB preparation limit — choose a smaller area")
-	}
+	address = finalURL
 	// structural verification: the header must parse and cover the request
-	if _, e := pbfHeader(tmp); e != nil {
+	if _, e := pbfHeader(partial); e != nil {
+		discardPartial(partial)
 		return "", nil, fmt.Errorf("downloaded geographical data is not a valid regional extract: %v", e)
 	}
-	if e := os.Rename(tmp, filePath); e != nil {
+	sum, e := hashFile(partial)
+	if e != nil {
 		return "", nil, e
 	}
-	entry = pbfCacheEntry{URL: address, Name: candidate.Properties.Name, SHA256: hex.EncodeToString(h.Sum(nil)), Bytes: n, Acquired: time.Now().UTC().Format(time.RFC3339)}
+	if e := os.Rename(partial, filePath); e != nil {
+		return "", nil, e
+	}
+	_ = os.Remove(partial + ".json")
+	h := sum
+	entry = pbfCacheEntry{URL: address, Name: candidate.Properties.Name, SHA256: h, Bytes: n, Acquired: time.Now().UTC().Format(time.RFC3339)}
 	raw, _ := json.Marshal(entry)
 	_ = os.WriteFile(entryPath, raw, 0600)
 	return filePath, &entry, nil
@@ -1280,7 +1290,7 @@ func (s *Store) runPrepJob(ctx context.Context, p *mapProvider, job *prepJob, c 
 	emit := func(detail string) {
 		transfer, _ := s.transferState(job.snapshot().ID)
 		job.mu.Lock()
-		job.state.Received = transfer.Received
+		job.state.Received = max(job.state.Received, transfer.Received)
 		job.mu.Unlock()
 		job.set(job.snapshot().Stage, detail)
 	}
@@ -1298,6 +1308,7 @@ func (s *Store) runPrepJob(ctx context.Context, p *mapProvider, job *prepJob, c 
 		}
 		if ctx.Err() != nil {
 			job.mu.Lock()
+			job.closeActiveLocked("failed")
 			job.state.Stage = prepStageCancelled
 			job.state.Error = "preparation cancelled — partial data was kept in the reusable cache, nothing published"
 			job.state.Updated = time.Now().UTC().Format(wireTime)
@@ -1319,6 +1330,7 @@ func (s *Store) runPrepJob(ctx context.Context, p *mapProvider, job *prepJob, c 
 			select {
 			case <-ctx.Done():
 				job.mu.Lock()
+				job.closeActiveLocked("failed")
 				job.state.Stage = prepStageCancelled
 				job.state.Error = "preparation cancelled — partial data was kept in the reusable cache, nothing published"
 				job.mu.Unlock()
@@ -1349,7 +1361,7 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	budget := &mapBudget{s: s, id: id, emit: func(ev DEMProgress) {
 		if ev.Bytes > 0 {
 			job.mu.Lock()
-			job.state.Received = ev.Bytes
+			job.state.Received = max(job.state.Received, ev.Bytes)
 			job.mu.Unlock()
 		}
 	}}
@@ -1357,13 +1369,21 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	ctx = context.WithValue(ctx, mapBudgetKey{}, budget)
 
 	// 1. OSM acquisition (cache-first)
+	job.mu.Lock()
+	job.state.Products = map[string]prepProduct{}
+	for _, k := range prepParts {
+		job.state.Products[k] = prepProduct{State: "waiting"}
+	}
+	job.mu.Unlock()
 	job.set(prepStageDownload, "locating geographical data for your area")
+	job.part("map_data")
 	pbfPath, pbfEntry, err := s.acquireRegionalPBF(ctx, p, job, plan.Bounds)
 	if err != nil {
 		return err
 	}
 
 	// 2. vector pipeline
+	job.part("features")
 	job.set(prepStageFeatures, "reading geographical features")
 	if err := osmiumToGeoJSONSeq(ctx, packDir, pbfPath, plan.Bounds, work, func(d string) { job.set(prepStageFeatures, d) }); err != nil {
 		return err
@@ -1387,16 +1407,19 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	products := map[string]*admittedProduct{productVector: vector}
 	missing := []string{}
 	var gterr []byte
+	job.part("terrain")
 	job.set(prepStageTerrain, "acquiring elevation data")
 	hgtPaths, err := s.acquireDEMTiles(ctx, p, plan.Bounds, func(ev DEMProgress) {
-		if ev.Bytes > 0 {
+		// the job ledger is the single byte authority for every part
+		if t, e := s.transferState(id); e == nil {
 			job.mu.Lock()
-			job.state.Received = ev.Bytes
+			job.state.Received = max(job.state.Received, t.Received)
 			job.mu.Unlock()
 		}
 	})
 	if err != nil {
 		if errors.Is(err, errDEMNoData) {
+			job.partAbsent("terrain")
 			missing = append(missing, productDEM, productGterr)
 		} else {
 			return err
@@ -1419,10 +1442,12 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	}
 
 	// 4. land cover (honestly optional)
+	job.part("landcover")
 	job.set(prepStageTerrain, "acquiring land cover data")
 	wcPaths, wcErr := s.acquireWorldCover(ctx, p, plan.Bounds, func(d string) { job.set(prepStageTerrain, d) })
 	if wcErr != nil {
 		if errors.Is(wcErr, errWorldCoverNoData) {
+			job.partAbsent("landcover")
 			missing = append(missing, productLandcover)
 		} else {
 			return wcErr
@@ -1436,6 +1461,7 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	}
 
 	// 5. validation + atomic publication
+	job.part("quality")
 	job.set(prepStageQuality, "checking map quality")
 	if len(vector.tiles) == 0 {
 		return errors.New("no map tiles produced — nothing published")
@@ -1467,6 +1493,7 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		return err
 	}
 	job.mu.Lock()
+	job.closeActiveLocked("done")
 	job.state.Stage = prepStageComplete
 	job.state.MapID = m.ID
 	job.state.Missing = missing
@@ -1568,6 +1595,7 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 		cached = true
 		cacheBytes = st.Size()
 	}
+	partialRegion := partialBytes(filepath.Join(cache, "pbf", id+".osm.pbf.partial"))
 	// HEAD probe for the exact object size (skipped when the verified cache exists)
 	var regionBytes int64
 	if cached {
@@ -1617,7 +1645,8 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	if !cached && regionBytes > maxRegionBytes {
 		return nil, errors.New("only a continent-scale source covers this area, which is unreasonable for a local map — choose an area away from region boundaries")
 	}
-	download := regionBytes + int64(demTiles-demCached)*demTileAvg + int64(wcTiles-wcCached)*wcTileAvg
+	regionRemaining := max(regionBytes-partialRegion, 0)
+	download := regionRemaining + int64(demTiles-demCached)*demTileAvg + int64(wcTiles-wcCached)*wcTileAvg
 	// storage: compressed source retained in cache plus finished map products;
 	// the products scale with density — conservative fixed class estimates
 	storage := cacheBytes + regionBytes + int64(demTiles)*demRawSize + 240<<20
@@ -1633,6 +1662,30 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	out["landcover_tiles"] = wcTiles
 	out["landcover_cached"] = wcCached
 	out["estimate_note"] = "estimates are approximate — actual download depends on geographical density"
+	// per-product figures for the single approval and the unified progress (#111)
+	out["region_bytes"] = regionBytes
+	out["region_partial_bytes"] = partialRegion
+	out["region_download_bytes"] = regionRemaining
+	out["dem_download_bytes"] = int64(demTiles-demCached) * demTileAvg
+	out["landcover_download_bytes"] = int64(wcTiles-wcCached) * wcTileAvg
+	out["transfer_limit_bytes"] = mapTransferLimit
+	// one approval covers the one-time preparation tools too
+	tools := int64(0)
+	if s.activePrepPack() == nil {
+		if rel, ok := prepPackReleases[prepPackTarget()]; ok {
+			tools = rel.Bytes
+			if st, e := os.Stat(filepath.Join(s.prepPackRoot(), "download", prepPackTarget()+".partial")); e == nil && st.Size() <= rel.Bytes {
+				tools -= st.Size()
+			}
+			out["tools_version"] = rel.Version
+		}
+		out["tools_required"] = true
+	}
+	out["tools_download_bytes"] = tools
+	out["estimated_download_bytes"] = download + tools
+	if free, e := mapDiskFree(s.path); e == nil {
+		out["free_disk_bytes"] = free
+	}
 	return out, nil
 }
 

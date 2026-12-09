@@ -425,6 +425,9 @@ func (s *Store) mapRequest(w http.ResponseWriter, r *http.Request, p *mapProvide
 	if s.mapPackageRequest(w, r) || s.mapSourceRequest(w, r, p) || s.mapTileRequest(w, r) || s.enhancedMapPinRequest(w, r) || s.enhancedRevisionRequest(w, r) {
 		return true
 	}
+	if s.mapEstimateRequest(w, r, p) {
+		return true
+	}
 	if s.mapJobRequest(w, r, p) {
 		return true
 	}
