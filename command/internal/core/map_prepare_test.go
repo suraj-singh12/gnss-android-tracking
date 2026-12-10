@@ -384,6 +384,10 @@ func TestPreparationCoverCancellationAndDiskError(t *testing.T) {
 // repeatable without acquiring production data. The target uses native class
 // bytes, with a nodata class and hard edges inside the retained window.
 func makeWorldCoverFixture(t *testing.T, ctx context.Context, pack, dir string) string {
+	return makeWorldCoverTileFixture(t, ctx, pack, dir, 87, 30, 12, 12)
+}
+
+func makeWorldCoverTileFixture(t *testing.T, ctx context.Context, pack, dir string, west, north, column, row int) string {
 	t.Helper()
 	rng := rand.New(rand.NewSource(113))
 	p := []byte("P5\n512 512\n255\n")
@@ -396,9 +400,9 @@ func makeWorldCoverFixture(t *testing.T, ctx context.Context, pack, dir string) 
 		t.Fatal(err)
 	}
 	var xml strings.Builder
-	xml.WriteString(`<VRTDataset rasterXSize="36000" rasterYSize="36000"><SRS>EPSG:4326</SRS><GeoTransform>87,0.00008333333333333333,0,30,0,-0.00008333333333333333</GeoTransform><VRTRasterBand dataType="Byte" band="1"><NoDataValue>0</NoDataValue>`)
-	for y := 12; y < 20; y++ {
-		for x := 12; x < 20; x++ {
+	fmt.Fprintf(&xml, `<VRTDataset rasterXSize="36000" rasterYSize="36000"><SRS>EPSG:4326</SRS><GeoTransform>%d,0.00008333333333333333,0,%d,0,-0.00008333333333333333</GeoTransform><VRTRasterBand dataType="Byte" band="1"><NoDataValue>0</NoDataValue>`, west, north)
+	for y := row; y < row+8; y++ {
+		for x := column; x < column+8; x++ {
 			fmt.Fprintf(&xml, `<SimpleSource><SourceFilename relativeToVRT="1">classes.pgm</SourceFilename><SourceBand>1</SourceBand><SrcRect xOff="0" yOff="0" xSize="512" ySize="512"/><DstRect xOff="%d" yOff="%d" xSize="512" ySize="512"/></SimpleSource>`, x*512, y*512)
 		}
 	}
