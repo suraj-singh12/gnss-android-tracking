@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -69,12 +70,12 @@ func (r partialRecord) ifRange() string {
 // partialBytes reports how many bytes of a retained partial transfer exist.
 func partialBytes(partial string) int64 {
 	var rec partialRecord
-	raw, err := os.ReadFile(partial + ".json")
+	raw, err := readPreparationCacheRecord(partial + ".json")
 	if err != nil || json.Unmarshal(raw, &rec) != nil {
 		return 0
 	}
-	st, err := os.Stat(partial)
-	if err != nil || st.Size() > rec.Total {
+	st, err := os.Lstat(partial)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > rec.Total {
 		return 0
 	}
 	return st.Size()
@@ -105,7 +106,7 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 	var rec partialRecord
 	existing := partialBytes(partial)
 	if existing > 0 {
-		raw, _ := os.ReadFile(partial + ".json")
+		raw, _ := readPreparationCacheRecord(partial + ".json")
 		_ = json.Unmarshal(raw, &rec)
 		if rec.ifRange() == "" {
 			existing = 0 // no usable validator: a resumed prefix could splice two snapshots
@@ -212,8 +213,8 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 		}
 	}
 	// stall watchdog: any received byte re-arms it
-	stalled := false
-	timer := time.AfterFunc(stall, func() { stalled = true; cancel() })
+	var stalled atomic.Bool
+	timer := time.AfterFunc(stall, func() { stalled.Store(true); cancel() })
 	defer timer.Stop()
 	buf := make([]byte, 64<<10)
 	received := existing
@@ -257,7 +258,7 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 			return "", 0, fmt.Errorf("regional source transfer interrupted after %d of %d bytes (%v); the publisher offers no strong validator to resume safely, so Retry downloads it again", received, total, copyErr)
 		}
 		reason := copyErr.Error()
-		if stalled {
+		if stalled.Load() {
 			reason = fmt.Sprintf("no data for %s", stall)
 		}
 		return "", 0, fmt.Errorf("regional source transfer interrupted after %d of %d bytes (%s); the received part is kept and Retry continues from it", received, total, reason)

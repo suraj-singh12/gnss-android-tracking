@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
@@ -10,6 +11,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ncruces/go-sqlite3"
+	"github.com/ncruces/go-sqlite3/driver"
 )
 
 func claimPresentation(t *testing.T, s *Store) presentationRequest {
@@ -300,11 +304,22 @@ func TestPresentationSaveAllowsConcurrentReceiptAndFreezesReadBoundary(t *testin
 	done := make(chan error, 1)
 	go func() { _, e := s.presentationOperation("save", r); done <- e }()
 	deadline := time.Now().Add(15 * time.Second)
+	saveFinished := false
 	for {
 		var n int
-		_ = s.db.QueryRow(`SELECT COUNT(*) FROM saved_originals`).Scan(&n)
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM saved_originals`).Scan(&n); err != nil {
+			t.Fatalf("Unable to observe Save staging: %v", err)
+		}
 		if n > 0 {
 			break
+		}
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("Save returned before staging was observed: %v", err)
+			}
+			saveFinished = true
+		default:
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("Save did not begin staging")
@@ -314,8 +329,10 @@ func TestPresentationSaveAllowsConcurrentReceiptAndFreezesReadBoundary(t *testin
 	started := time.Now()
 	ingest(t, s, message(t, 601, 601, 601, 0, 1))
 	latency := time.Since(started)
-	if e := <-done; e != nil {
-		t.Fatal(e)
+	if !saveFinished {
+		if e := <-done; e != nil {
+			t.Fatal(e)
+		}
 	}
 	var n int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM saved_originals`).Scan(&n)
@@ -323,6 +340,51 @@ func TestPresentationSaveAllowsConcurrentReceiptAndFreezesReadBoundary(t *testin
 		t.Fatal("late arrival expanded sealed read boundary", n)
 	}
 	t.Logf("receipt while Save staged 600 originals: %s", latency)
+}
+
+func TestPresentationIdleCleanupLeavesSaveAdmissionAvailable(t *testing.T) {
+	s, now, _ := open(t)
+	r := claimPresentation(t, s)
+	action(t, s, "start")
+	ingest(t, s, message(t, 1, 0, 0, 0, 1))
+	r = confirmPresentation(t, s, r, 1, *now)
+	r.Name = "Save during idle cleanup"
+	r.Included = []string{device}
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	var enterOnce, releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
+	conn, err := s.db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = conn.Raw(func(c any) error {
+		return c.(driver.Conn).Raw().SetAuthorizer(func(action sqlite3.AuthorizerActionCode, table, column, schema, inner string) sqlite3.AuthorizerReturnCode {
+			if action == sqlite3.AUTH_READ && table == "saved_library" && column == "deleted" {
+				enterOnce.Do(func() { close(entered); <-release })
+			}
+			return sqlite3.AUTH_OK
+		})
+	})
+	conn.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("idle cleanup did not reach the tombstone lookup")
+	}
+	if !s.saveMu.TryLock() {
+		_, err := s.presentationOperation("save", r)
+		t.Fatalf("idle tombstone lookup reserved Save admission: %v", err)
+	}
+	s.saveMu.Unlock()
+	unblock()
+	if _, err := s.presentationOperation("save", r); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestPresentationExactStartAndResumeBoundaryProof(t *testing.T) {

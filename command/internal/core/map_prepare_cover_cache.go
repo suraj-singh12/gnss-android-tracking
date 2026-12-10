@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 var errCoverBlockUnavailable = errors.New("verified land cover cache does not contain all requested blocks")
@@ -21,9 +22,13 @@ type coverCache struct {
 }
 
 type cachedCoverObject struct {
-	Address string `json:"address"`
-	ETag    string `json:"etag"`
-	Size    int64  `json:"size"`
+	Address string     `json:"address"`
+	ETag    string     `json:"etag"`
+	Size    int64      `json:"size"`
+	Pack    string     `json:"pack,omitempty"`
+	Bounds  [4]float64 `json:"bounds,omitempty"`
+	Blocks  []int64    `json:"blocks,omitempty"`
+	Proof   string     `json:"proof_sha256,omitempty"`
 }
 
 func worldCoverCache(root string, tile [2]int) coverCache {
@@ -35,34 +40,92 @@ func (c coverCache) blocks() string   { return filepath.Join(c.root, "worldcover
 func (c coverCache) identity() string { return filepath.Join(c.blocks(), c.name+".json") }
 func (c coverCache) legacy() string   { return filepath.Join(c.root, "worldcover", c.name) }
 
-func readCoverRecord(path string) ([]byte, error) {
+func readPreparationCacheRecord(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 4096 {
+		return nil, errors.New("preparation cache record is not a bounded regular file")
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return nil, errors.New("preparation cache record changed during validation")
+	}
 	return io.ReadAll(io.LimitReader(f, 4097))
 }
 
 func (c coverCache) saveObject(object coverObject) error {
-	data, err := json.Marshal(cachedCoverObject{object.address, object.etag, object.size})
+	return c.saveRecord(cachedCoverObject{Address: object.address, ETag: object.etag, Size: object.size})
+}
+
+func (c coverCache) saveWindow(r *coverWindowReader, pack string, bounds [4]float64) error {
+	record := cachedCoverObject{Address: r.object.address, ETag: r.object.etag, Size: r.object.size, Pack: filepath.Base(pack), Bounds: bounds}
+	for offset := range r.blocks {
+		record.Blocks = append(record.Blocks, offset)
+	}
+	slices.Sort(record.Blocks)
+	record.Proof = record.proofDigest()
+	return c.saveRecord(record)
+}
+
+func (r cachedCoverObject) proofDigest() string {
+	r.Proof = ""
+	return shaMap(mustJSON(r))
+}
+
+func (c coverCache) saveRecord(record cachedCoverObject) error {
+	data, err := json.Marshal(record)
 	if err != nil {
 		return err
 	}
-	return storeCoverBlock(c.blocks(), c.identity(), data)
+	return writePreparationCacheFile(c.blocks(), c.identity(), data)
 }
 
 func (c coverCache) loadObject() (coverObject, error) {
+	record, err := c.loadRecord()
+	return coverObject{record.Address, record.ETag, record.Size}, err
+}
+
+func (c coverCache) loadRecord() (cachedCoverObject, error) {
 	var record cachedCoverObject
-	data, err := readCoverRecord(c.identity())
+	if err := checkPreparationDir(c.blocks()); err != nil {
+		return record, err
+	}
+	data, err := readPreparationCacheRecord(c.identity())
 	if err != nil {
-		return coverObject{}, err
+		return record, err
 	}
 	if len(data) > 4096 || json.Unmarshal(data, &record) != nil || record.Address != c.address() ||
 		record.Size <= 0 || record.Size > worldCoverObjectLimit || (partialRecord{ETag: record.ETag}).ifRange() == "" {
-		return coverObject{}, errors.New("invalid cached land cover source identity")
+		return cachedCoverObject{}, errors.New("invalid cached land cover source identity")
 	}
-	return coverObject{record.Address, record.ETag, record.Size}, nil
+	return record, nil
+}
+
+// An exact warm estimate can check the recorded blocks without starting GDAL.
+// Actual acquisition still decodes the current inputs. Unknown windows, older
+// identities and damaged proof files fall through to native verification.
+func (c coverCache) verifiedWindow(ctx context.Context, pack string, bounds [4]float64) bool {
+	r, err := c.loadRecord()
+	if err != nil || r.Pack != filepath.Base(pack) || r.Bounds != bounds || len(r.Blocks) == 0 || r.Blocks[0] != 0 || len(r.Blocks) > worldCoverWindowLimit/worldCoverBlockSize || r.Proof != r.proofDigest() {
+		return false
+	}
+	reader := coverWindowReader{ctx: ctx, object: coverObject{r.Address, r.ETag, r.Size}, cache: c.blocks(), blocks: map[int64]bool{}}
+	for i, offset := range r.Blocks {
+		if offset < 0 || offset >= r.Size || offset%worldCoverBlockSize != 0 || (i > 0 && r.Blocks[i-1] >= offset) {
+			return false
+		}
+		if _, err := reader.block(offset); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func (c coverCache) crop(ctx context.Context, pack, output string, bounds [4]float64, tile [2]int) (string, error) {
@@ -71,6 +134,7 @@ func (c coverCache) crop(ctx context.Context, pack, output string, bounds [4]flo
 		reader := coverWindowReader{ctx: ctx, object: object, cache: c.blocks(), blocks: map[int64]bool{}}
 		rangeErr = reader.crop(pack, output, bounds, tile)
 		if rangeErr == nil {
+			_ = c.saveWindow(&reader, pack, bounds) // proof is an estimate acceleration only
 			return coverObjectDescription(object), nil
 		}
 		_ = os.Remove(output)
@@ -90,6 +154,9 @@ func (c coverCache) crop(ctx context.Context, pack, output string, bounds [4]flo
 
 func (c coverCache) cropLegacy(ctx context.Context, pack, output string, bounds [4]float64, tile [2]int) (string, error) {
 	path := c.legacy()
+	if err := checkPreparationDir(filepath.Dir(path)); err != nil {
+		return "", err
+	}
 	st, err := os.Lstat(path)
 	if err != nil {
 		return "", err
@@ -102,7 +169,7 @@ func (c coverCache) cropLegacy(ctx context.Context, pack, output string, bounds 
 		return "", err
 	}
 	checksumPath := path + ".sha256"
-	previous, err := readCoverRecord(checksumPath)
+	previous, err := readPreparationCacheRecord(checksumPath)
 	if err == nil && string(previous) != sum {
 		return "", errors.New("previously validated legacy land cover file has changed")
 	}
@@ -124,7 +191,7 @@ func (c coverCache) cropLegacy(ctx context.Context, pack, output string, bounds 
 		if json.Unmarshal(b, &info) != nil || len(info.Bands) != 1 || info.Bands[0].Checksum == nil || *info.Bands[0].Checksum < 0 {
 			return "", errors.New("legacy land cover band failed full decode")
 		}
-		if err := storeCoverBlock(filepath.Dir(path), checksumPath, []byte(sum)); err != nil {
+		if err := writePreparationCacheFile(filepath.Dir(path), checksumPath, []byte(sum)); err != nil {
 			return "", err
 		}
 	}
@@ -156,6 +223,11 @@ func (s *Store) estimateWorldCover(ctx context.Context, client *http.Client, pac
 		c := worldCoverCache(root, tile)
 		var cacheErr error
 		if pack != "" {
+			if c.verifiedWindow(ctx, pack, bounds) {
+				tiles++
+				cached++
+				continue
+			}
 			_, idErr := os.Stat(c.identity())
 			_, legacyErr := os.Stat(c.legacy())
 			if idErr == nil || legacyErr == nil {

@@ -372,8 +372,10 @@ async function wait(f) {
   });
   // Completed work is a no-network no-op, including after process interruption.
   await json(local, `maps/${id}/chunks/${key}`, { layer: "terrain" });
+  // A regional fallback can legitimately reuse the enclosing cached grid
+  // cell for another nearby request. Probe well outside that retained area.
   const missing = await json(local, "map-jobs", {
-    lat: lat + 0.02,
+    lat: lat >= 0 ? lat - 1 : lat + 1,
     lon,
     radius_m: 373,
     confirmed: true,

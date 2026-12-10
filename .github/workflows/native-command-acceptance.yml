@@ -60,7 +60,7 @@ jobs:
           export GNSS_ISSUE113_PACK="$GITHUB_WORKSPACE/native-smoke-work/packs/$active"
           test -d "$GNSS_ISSUE113_PACK/bin"
           (cd command && go test -json ./internal/core -count=1 \
-            -run 'TestPreparation(Regional|RegionUnion|Cover|Numeric|Approval)') \
+            -run 'TestPreparation(Regional|RegionUnion|Cover|Numeric|Approval|NativeCancellation|SourceRetention|Equivalent|LockedCache)') \
             | tee native-smoke-work/map-preparation.jsonl
       - name: Qualify live map providers for issue 113
         if: ${{ inputs.live_providers }}

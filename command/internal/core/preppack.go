@@ -99,9 +99,24 @@ func (s *Store) prepPackRoot() string {
 // Error strings are operator-facing honesty, never internal detail.
 func validatePrepPack(dir string) (prepPackManifest, error) {
 	var m prepPackManifest
-	raw, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return m, err
+	}
+	defer root.Close()
+	manifest, err := root.Open("manifest.json")
 	if err != nil {
 		return m, errors.New("manifest.json missing or unreadable")
+	}
+	info, err := manifest.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 4<<20 {
+		_ = manifest.Close()
+		return m, errors.New("manifest exceeds bounded size or is not a regular file")
+	}
+	raw, err := io.ReadAll(io.LimitReader(manifest, (4<<20)+1))
+	_ = manifest.Close()
+	if err != nil {
+		return m, errors.New("manifest.json unreadable")
 	}
 	if len(raw) > 4<<20 {
 		return m, errors.New("manifest exceeds bounded size")
@@ -126,6 +141,7 @@ func validatePrepPack(dir string) (prepPackManifest, error) {
 	if m.Target == "windows-x64" {
 		suffix = ".exe"
 	}
+	var verifiedBytes int64
 	for rel, want := range m.Files {
 		if strings.Contains(rel, "\\") || strings.HasPrefix(rel, "/") || strings.Contains(rel, "..") {
 			return m, fmt.Errorf("manifest path %q is unsafe", rel)
@@ -136,15 +152,24 @@ func validatePrepPack(dir string) (prepPackManifest, error) {
 				exe[base] = true
 			}
 		}
-		f, err := os.Open(filepath.Join(dir, filepath.FromSlash(rel)))
+		f, err := root.Open(filepath.FromSlash(rel))
 		if err != nil {
 			return m, fmt.Errorf("missing file %s", rel)
 		}
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() || info.Size() > prepPackMaxFile {
+			_ = f.Close()
+			return m, fmt.Errorf("unbounded or nonregular pack file %s", rel)
+		}
 		h := sha256.New()
-		_, copyErr := io.Copy(h, f)
+		n, copyErr := io.Copy(h, io.LimitReader(f, info.Size()+1))
 		_ = f.Close()
-		if copyErr != nil {
+		if copyErr != nil || n != info.Size() {
 			return m, fmt.Errorf("unreadable file %s", rel)
+		}
+		verifiedBytes += n
+		if verifiedBytes > prepPackMaxExpanded {
+			return m, errors.New("pack validation exceeds the installed size limit")
 		}
 		if hex.EncodeToString(h.Sum(nil)) != want {
 			return m, fmt.Errorf("checksum mismatch for %s — pack is corrupt or tampered", rel)

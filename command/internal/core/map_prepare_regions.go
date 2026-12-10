@@ -2,22 +2,28 @@ package core
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	pb "github.com/qedus/osmpbf/OSMPBF"
 )
 
 const regionalHalo = 0.02
 const maxRegionalCandidates = 12
 const maxRegionalPairBytes = 64 << 20 // full reference check and geometry construction before clipping
+const preparationRegionFreshness = 24 * time.Hour
 
 func regionalEnvelope(b [4]float64) [4]float64 {
 	return [4]float64{b[0] - regionalHalo, b[1] - regionalHalo, b[2] + regionalHalo, b[3] + regionalHalo}
@@ -31,13 +37,21 @@ type preparedRegion struct {
 	partial int64
 	cached  *pbfCacheEntry
 	covers  bool
+	refresh bool
 }
 
 func (r preparedRegion) remaining() int64 {
-	if r.cached != nil {
+	if r.cached != nil && !r.refresh {
 		return 0
 	}
 	return max(r.bytes-r.partial, 0)
+}
+
+func (r preparedRegion) sourcePath() string {
+	if r.cached != nil && r.cached.Snapshot {
+		return strings.TrimSuffix(r.file, ".osm.pbf") + ".snapshot-" + r.cached.SHA256 + ".osm.pbf"
+	}
+	return r.file
 }
 
 func preparationRegionAddress(address, catalog string) (*url.URL, bool) {
@@ -52,19 +66,27 @@ func preparationRegionAddress(address, catalog string) (*url.URL, bool) {
 }
 
 func verifiedRegionalCache(r preparedRegion) *pbfCacheEntry {
-	raw, err := os.ReadFile(r.file + ".json")
+	if checkPreparationDir(filepath.Dir(r.file)) != nil {
+		return nil
+	}
+	raw, err := readPreparationCacheRecord(r.file + ".json")
 	var entry pbfCacheEntry
-	if err != nil || json.Unmarshal(raw, &entry) != nil || entry.Bytes <= 0 || entry.Bytes > pbfFileLimit {
+	if err != nil || len(raw) > 4096 || json.Unmarshal(raw, &entry) != nil || entry.Bytes <= 0 || entry.Bytes > pbfFileLimit {
+		return nil
+	}
+	if hash, err := hex.DecodeString(entry.SHA256); err != nil || len(hash) != 32 {
 		return nil
 	}
 	if final, err := regionalRedirect(r.address, entry.URL); err != nil || final != entry.URL {
 		return nil
 	}
-	st, err := os.Stat(r.file)
+	r.cached = &entry
+	path := r.sourcePath()
+	st, err := os.Lstat(path)
 	if err != nil || !st.Mode().IsRegular() || st.Size() != entry.Bytes {
 		return nil
 	}
-	if sum, err := hashFile(r.file); err != nil || sum != entry.SHA256 {
+	if sum, err := hashFile(path); err != nil || sum != entry.SHA256 {
 		return nil
 	}
 	return &entry
@@ -80,7 +102,7 @@ func (p *mapProvider) rememberedPreparationRegions(bounds [4]float64) []prepared
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.preparationRegions.bounds == bounds && time.Now().Before(p.preparationRegions.validUntil) {
-		return p.preparationRegions.regions
+		return slices.Clone(p.preparationRegions.regions)
 	}
 	return nil
 }
@@ -90,7 +112,7 @@ func (p *mapProvider) rememberPreparationRegions(bounds [4]float64, regions []pr
 	defer p.mu.Unlock()
 	// One normal Get a Map flow is active at a time. Keep its exact selection
 	// while tools install or an immediate retry reuses acquired sources.
-	p.preparationRegions = preparationRegionPlan{bounds, regions, time.Now().Add(30 * time.Minute)}
+	p.preparationRegions = preparationRegionPlan{bounds, slices.Clone(regions), time.Now().Add(30 * time.Minute)}
 }
 
 func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, bounds [4]float64) ([]preparedRegion, error) {
@@ -99,6 +121,9 @@ func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, boun
 		catalog = "https://download.geofabrik.de/index-v1.json"
 	}
 	cache := s.path + ".map-cache"
+	if err := checkPreparationDir(cache); err != nil {
+		return nil, err
+	}
 	data, err := loadRegionCatalog(ctx, p, cache, catalog)
 	if err != nil {
 		return nil, err
@@ -132,6 +157,9 @@ func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, boun
 		seen[address] = true
 		// Keep the old publisher-derived cache path so verified inputs remain reusable.
 		id := strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(u.Path, "/"), ".osm.pbf"), "/", "-")
+		if id == "" || strings.ContainsAny(id, `\:<>"|?*`) {
+			continue
+		}
 		r := preparedRegion{feature: f, address: address, file: filepath.Join(cache, "pbf", id+".osm.pbf"), covers: footprintCovers(f.Geometry, envelope)}
 		r.cached = verifiedRegionalCache(r)
 		if r.cached != nil {
@@ -150,7 +178,74 @@ func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, boun
 			r.bytes = preparationRegionSize(ctx, p, r.address)
 		}
 	}
-	return selectPreparationRegions(candidates, envelope)
+	selected, err := selectPreparationRegions(candidates, envelope)
+	if err == nil && len(selected) == 1 {
+		s.revalidatePreparationRegion(ctx, p, &selected[0])
+	}
+	return selected, err
+}
+
+// A selected moving single-source archive gets one bounded, explicit-action
+// revalidation. Provider failure keeps the verified offline candidate and its
+// original dates. A changed publication enters the normal consent ledger.
+func (s *Store) revalidatePreparationRegion(ctx context.Context, p *mapProvider, r *preparedRegion) {
+	if r.cached == nil || !strings.HasSuffix(r.address, "-latest.osm.pbf") {
+		return
+	}
+	date := r.cached.Checked
+	if date == "" {
+		date = r.cached.Acquired
+	}
+	now := s.Now().UTC()
+	if at, err := time.Parse(time.RFC3339, date); err == nil && !at.After(now) && now.Sub(at) < preparationRegionFreshness {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	defer cancel()
+	client := mapHTTPClient(ctx, p.client)
+	address := r.address
+	for range 3 {
+		req, err := http.NewRequestWithContext(ctx, http.MethodHead, address, nil)
+		if err != nil {
+			return
+		}
+		if address == r.cached.URL && r.cached.ETag != "" {
+			req.Header.Set("If-None-Match", r.cached.ETag)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return
+		}
+		resp.Body.Close()
+		switch resp.StatusCode {
+		case 301, 302, 307, 308:
+			address, err = regionalRedirect(address, resp.Header.Get("Location"))
+			if err != nil {
+				return
+			}
+			continue
+		case http.StatusNotModified:
+			if req.Header.Get("If-None-Match") == "" {
+				return
+			}
+		case http.StatusOK:
+			tag := (partialRecord{ETag: resp.Header.Get("ETag")}).ifRange()
+			if address != r.cached.URL || tag == "" || tag != r.cached.ETag || resp.ContentLength != r.cached.Bytes {
+				if resp.ContentLength > 0 && resp.ContentLength <= pbfFileLimit {
+					r.bytes, r.refresh = resp.ContentLength, true
+				}
+				return
+			}
+		default:
+			return
+		}
+		entry := *r.cached
+		entry.Checked = now.Format(time.RFC3339)
+		if err := writePreparationCacheFile(filepath.Dir(r.file), r.file+".json", mustJSON(entry)); err == nil {
+			r.cached = &entry
+		}
+		return
+	}
 }
 
 func preparationRegionSize(ctx context.Context, p *mapProvider, address string) int64 {
@@ -236,31 +331,29 @@ func selectPreparationRegions(candidates []preparedRegion, envelope [4]float64) 
 
 func (s *Store) acquirePreparationRegion(ctx context.Context, p *mapProvider, job *prepJob, r preparedRegion, limit int64) (pbfCacheEntry, error) {
 	var entry pbfCacheEntry
-	if r.cached = verifiedRegionalCache(r); r.cached != nil {
+	if r.cached = verifiedRegionalCache(r); r.cached != nil && !r.refresh {
 		job.set(prepStageDownload, "reusing verified cached geographical data")
 		if r.cached.Bytes > limit {
 			return entry, errors.New("cached regional source exceeds the supported processing limit")
 		}
 		return *r.cached, nil
 	}
-	if e := os.MkdirAll(filepath.Dir(r.file), 0700); e != nil {
+	if e := ownedPreparationDir(filepath.Dir(r.file)); e != nil {
 		return entry, e
 	}
 	if e := mapDiskReserve(s.path, uint64(3*pbfFileLimit)); e != nil {
 		return entry, e
 	}
-	// Remove only disposable invalid inputs before replacing them, including
-	// on systems where rename cannot overwrite an existing cache file.
-	_ = os.Remove(r.file)
-	_ = os.Remove(r.file + ".json")
 	job.set(prepStageDownload, "downloading "+r.feature.Properties.Name+" geographical data")
 	partial := r.file + ".partial"
-	cleanupPartials(filepath.Dir(r.file))
 	dlCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 	client := *p.client
 	client.Timeout = 30 * time.Minute
-	address, n, err := resumableFetch(dlCtx, mapHTTPClient(dlCtx, &client), r.address, partial, limit, regionalStallTimeout, "GNSS-Command/0.1 bounded regional preparation", regionalRedirect, nil, nil)
+	var tag string
+	address, n, err := resumableFetch(dlCtx, mapHTTPClient(dlCtx, &client), r.address, partial, limit, regionalStallTimeout, "GNSS-Command/0.1 bounded regional preparation", regionalRedirect, func(resp *http.Response) {
+		tag = (partialRecord{ETag: resp.Header.Get("ETag")}).ifRange()
+	}, nil)
 	if err != nil {
 		return entry, err
 	}
@@ -268,18 +361,89 @@ func (s *Store) acquirePreparationRegion(ctx context.Context, p *mapProvider, jo
 		discardPartial(partial)
 		return entry, fmt.Errorf("invalid geographical source extract: %w", err)
 	}
+	if err = scanPBF(dlCtx, partial, func(*pb.PrimitiveBlock) error { return nil }); err != nil {
+		if dlCtx.Err() == nil {
+			discardPartial(partial)
+		}
+		return entry, fmt.Errorf("validate geographical source blocks: %w", err)
+	}
 	sum, err := hashFile(partial)
 	if err != nil {
 		return entry, err
 	}
-	if err = os.Rename(partial, r.file); err != nil {
+	if tag == "" {
+		if raw, err := readPreparationCacheRecord(partial + ".json"); err == nil {
+			var rec partialRecord
+			if json.Unmarshal(raw, &rec) == nil && rec.URL == address && rec.Total == n {
+				tag = (partialRecord{ETag: rec.ETag}).ifRange()
+			}
+		}
+	}
+	if r.cached != nil && r.cached.SHA256 == sum && r.cached.URL == address {
+		entry = *r.cached
+		entry.ETag = tag
+		entry.Checked = s.Now().UTC().Format(time.RFC3339)
+		if err := writePreparationCacheFile(filepath.Dir(r.file), r.file+".json", mustJSON(entry)); err != nil {
+			return entry, err
+		}
+		discardPartial(partial)
+		return entry, nil
+	}
+	entry = pbfCacheEntry{URL: address, Name: r.feature.Properties.Name, SHA256: sum, Bytes: n, Acquired: s.Now().UTC().Format(time.RFC3339), ETag: tag, Snapshot: true}
+	file, err := os.OpenFile(partial, os.O_RDWR, 0)
+	if err != nil {
 		return entry, err
 	}
-	_ = os.Remove(partial + ".json")
-	entry = pbfCacheEntry{URL: address, Name: r.feature.Properties.Name, SHA256: sum, Bytes: n, Acquired: time.Now().UTC().Format(time.RFC3339)}
-	raw, _ := json.Marshal(entry)
-	if err := os.WriteFile(r.file+".json", raw, 0600); err != nil {
+	if err = errors.Join(file.Sync(), file.Close()); err != nil {
 		return entry, err
+	}
+	// Keep the complete retained partial until the pointer commits. A retry
+	// can finish a publication without transferring the same bytes again.
+	next := r
+	next.cached = &entry
+	if err := publishRegionalSnapshot(partial, next.sourcePath(), sum); err != nil {
+		return entry, err
+	}
+	if err := writePreparationCacheFile(filepath.Dir(r.file), r.file+".json", mustJSON(entry)); err != nil {
+		return entry, err
+	}
+	discardPartial(partial)
+	if old := r.sourcePath(); old != next.sourcePath() && old != r.file {
+		_ = os.Remove(old)
 	}
 	return entry, nil
+}
+
+func publishRegionalSnapshot(partial, target, sum string) error {
+	if err := os.Link(partial, target); err == nil {
+		return nil
+	}
+	if info, err := os.Lstat(target); err == nil && info.Mode().IsRegular() {
+		if actual, err := hashFile(target); err == nil && actual == sum {
+			return nil
+		}
+	}
+	// Filesystems without hard links stage a bounded stream before replacing
+	// the target. A locked file or failed pointer can never consume the partial.
+	input, err := os.Open(partial)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	file, err := os.CreateTemp(filepath.Dir(target), "snapshot-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	size, copyErr := io.Copy(file, io.LimitReader(input, pbfFileLimit+1))
+	if err := errors.Join(copyErr, file.Sync(), file.Close()); err != nil {
+		return err
+	}
+	if size > pbfFileLimit {
+		return errors.New("regional snapshot exceeds its file limit")
+	}
+	if actual, err := hashFile(file.Name()); err != nil || actual != sum {
+		return errors.New("regional snapshot changed during local publication")
+	}
+	return os.Rename(file.Name(), target)
 }

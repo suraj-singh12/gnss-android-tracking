@@ -373,6 +373,12 @@ async function wait(check) {
   await page.locator("#tab-map-display").click();
   await page.locator("#dots").fill("40");
   await page.locator("#dots").blur();
+  // Start from Beginning rebuilds qualified history asynchronously. Compare
+  // the view toggle against a settled projection of Charlie's three fixes.
+  await wait(async () => {
+    const snapshot = await state();
+    return snapshot.projection_pending === false && snapshot.devices[partyIds[2]]?.total_m > 0;
+  });
   const qualifiedBeforeRaw = (await state()).devices[partyIds[2]].total_m;
   await page.locator("#all-observations").check();
   assert.equal(await page.locator("#all-observations").isChecked(), true);
