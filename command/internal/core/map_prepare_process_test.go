@@ -64,7 +64,9 @@ func TestPreparationNativeCancellationAndOutput(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		worker += ".exe"
 	}
-	if err := os.Link(exe, worker); err != nil {
+	// Windows locks the image of the running parent test executable. A hard
+	// link shares that lock even after the spawned workers have all exited.
+	if runtime.GOOS == "windows" || os.Link(exe, worker) != nil {
 		data, err := os.ReadFile(exe)
 		if err != nil {
 			t.Fatal(err)
