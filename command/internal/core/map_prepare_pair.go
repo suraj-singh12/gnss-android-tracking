@@ -18,11 +18,11 @@ import (
 const maxRegionalOPL = 512 << 20
 
 func checkRegionalSnapshot(regions []preparedRegion) (string, error) {
-	first, err := readPBFHeader(regions[0].file)
+	first, err := readPBFHeader(regions[0].sourcePath())
 	if err != nil {
 		return "", err
 	}
-	second, err := readPBFHeader(regions[1].file)
+	second, err := readPBFHeader(regions[1].sourcePath())
 	if err != nil {
 		return "", err
 	}
@@ -151,7 +151,7 @@ func prepareRegionalPair(ctx context.Context, packDir string, regions []prepared
 	}()
 	emit("combining compatible regional geographical data")
 	for _, r := range regions {
-		file, err := filepath.Abs(r.file)
+		file, err := filepath.Abs(r.sourcePath())
 		if err != nil {
 			return err
 		}

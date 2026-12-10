@@ -384,12 +384,38 @@ classifier and GDAL MVT pipeline with `SIMPLIFICATION=4` and the independent
 publication. See [#113 evidence](../evidence/issue-113/REPORT.md) for the boundary
 fixture and the limit of publisher qualification.
 
+The preparation guard also serializes estimate-time native verification with
+active preparation. The pack runner caps output and worker settings, checks
+the native memory and scratch budgets, and owns the subprocess group. Windows
+uses a Job Object, and macOS and Linux use a dedicated process group. A job
+deadline, Stop or Command shutdown cancels the group before the database
+closes. Source-cache writes and native processing stay outside the receiver
+lock. One publication transaction replaces staging and records the completed
+operation in the existing field evidence journal.
+
 WorldCover uses version-bound, checksummed range blocks. GDAL receives a private
 loopback input which exposes one approved object through the same Go transfer
 ledger. The native pixel windows are locally materialized before mosaic and
 rendering. The class band uses categorical resampling before the existing
 palette is applied. A supported full-object fallback is admitted and counted
 against the same bounds. A prepared map renders without provider traffic.
+
+A successful range crop records the exact window and source blocks verified by
+the installed pack. An equivalent estimate checks those checksummed blocks
+directly. A new window or damaged record uses the existing bounded verification
+path. A warm Skadi source can be linked into staging after digest validation,
+which avoids another allocation while protecting the job from cache unlinking.
+After a successful commit, bounded source-cache cleanup may retire old owned
+blocks with no outstanding preparation approvals. Published maps and recording
+pins remain under SQLite ownership.
+
+A selected stale Geofabrik `-latest` archive is eligible for one bounded
+conditional check during the requested acquisition flow. An unavailable
+publisher leaves the previously verified archive and acquisition date intact.
+An admitted changed archive is verified in staging, then a pointer publishes
+the snapshot and its provenance together. Refresh bytes count against the
+original approval. The regional pair continues to require the shared snapshot
+and resource checks described above.
 
 Skadi remains the elevation source. Its signed metre, EGM96 native samples fill
 GTERR001 through row reads, within the existing total cell and byte bounds.
@@ -398,6 +424,9 @@ response path. Legacy JSON grid responses and prior pins remain readable. The
 existing provenance and missing-product disclosures describe sources and genuine
 coverage gaps. Format 2 publication still uses immutable `offline_map_tiles`
 and `offline_terrain` rows, with saved maps and recording pins retained.
+Prepared numeric elevation records its source identities. Completion time and
+transfer totals live in operation evidence, so preparing the same inputs again
+can return the existing immutable map ID. [#114 acceptance](../evidence/issue-114/REPORT.md)
 
 an `offline_maps` library table to the existing Command SQLite file. The PR #17
 extension adds an associated `offline_terrain` table in that same file: bounded

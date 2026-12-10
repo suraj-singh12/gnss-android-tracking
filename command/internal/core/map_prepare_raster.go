@@ -108,8 +108,8 @@ func (r *coverWindowReader) block(start int64) ([]byte, error) {
 	}
 	key := shaMap([]byte(fmt.Sprintf("%s\n%s\n%d\n%d", r.object.address, r.object.etag, r.object.size, start)))
 	path := filepath.Join(r.cache, key)
-	if st, err := os.Stat(path); err == nil && st.Size() == sha256.Size+length {
-		if data, err := os.ReadFile(path); err == nil && int64(len(data)) == sha256.Size+length {
+	if st, err := os.Lstat(path); err == nil && st.Mode().IsRegular() && st.Size() == sha256.Size+length {
+		if data, err := readCoverBlockFile(path, st, sha256.Size+length); err == nil && int64(len(data)) == sha256.Size+length {
 			sum := sha256.Sum256(data[sha256.Size:])
 			if subtle.ConstantTimeCompare(sum[:], data[:sha256.Size]) == 1 {
 				if first {
@@ -148,25 +148,37 @@ func (r *coverWindowReader) block(start int64) ([]byte, error) {
 	}
 	sum := sha256.Sum256(data[sha256.Size:])
 	copy(data, sum[:])
-	if err := storeCoverBlock(r.cache, path, data); err != nil {
+	if err := writePreparationCacheFile(r.cache, path, data); err != nil {
 		return nil, err
 	}
 	return data[sha256.Size:], nil
 }
 
-func storeCoverBlock(dir, path string, data []byte) error {
+func readCoverBlockFile(path string, expected os.FileInfo, limit int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(expected, actual) {
+		return nil, errCoverBlockUnavailable
+	}
+	return io.ReadAll(io.LimitReader(f, limit+1))
+}
+
+func writePreparationCacheFile(dir, path string, data []byte) error {
 	f, err := os.CreateTemp(dir, "block-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
 	_, writeErr := f.Write(data)
+	syncErr := f.Sync()
 	closeErr := f.Close()
-	if err := errors.Join(writeErr, closeErr); err != nil {
+	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return err
 	}
-	// A corrupt block must be replaceable on Windows as well as POSIX.
-	_ = os.Remove(path)
 	return os.Rename(f.Name(), path)
 }
 

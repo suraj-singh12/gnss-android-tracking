@@ -462,6 +462,7 @@ func Open(path string) (*Store, error) {
 func (s *Store) Close() error {
 	s.closeOnce.Do(func() {
 		close(s.stop)
+		s.stopPreparation()
 		<-s.done
 		<-s.presentationDone
 		if s.viewDB != nil {

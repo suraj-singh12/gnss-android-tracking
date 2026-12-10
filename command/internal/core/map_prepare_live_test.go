@@ -432,8 +432,9 @@ func qualifyLiveRegionProduct(t *testing.T, ctx context.Context, s *Store, p *ma
 			t.Fatal(err)
 		}
 		entries = append(entries, entry)
+		regions[i].cached = &entry
 		limit -= entry.Bytes
-		material, err := pbfHeader(r.file)
+		material, err := pbfHeader(regions[i].sourcePath())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -448,7 +449,7 @@ func qualifyLiveRegionProduct(t *testing.T, ctx context.Context, s *Store, p *ma
 			t.Fatal(err)
 		}
 	} else {
-		if err := osmiumToGeoJSONSeq(ctx, pack, regions[0].file, bounds, work, func(string) {}); err != nil {
+		if err := osmiumToGeoJSONSeq(ctx, pack, regions[0].sourcePath(), bounds, work, func(string) {}); err != nil {
 			t.Fatal(err)
 		}
 	}

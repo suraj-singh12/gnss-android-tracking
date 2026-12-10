@@ -613,6 +613,15 @@ verified publisher version. Incomplete or corrupted cache coverage requires
 bounded publisher acquisition. Provider sizes that cannot be estimated use the
 existing unknown-estimate experience.
 
+Enhanced preparation and estimate-time native validation share a single heavy
+work slot. Native tools run with bounded diagnostics, memory and scratch space.
+Stop and clean shutdown release the native process tree before the database
+closes. A selected moving regional source is conditionally checked after 24
+hours during the requested map action. Verified cached data remains reusable
+when the check is unavailable. Equivalent preparations return the existing
+saved map and record each successful operation in field evidence. See the
+operational, cache and compatibility results. [Preparation reliability report](../evidence/issue-114/REPORT.md)
+
 GTERR001 still stores a signed 16-bit integer metre per native one-arcsecond
 sample, with `−32768` marking a void. The maximum remains 4,194,304 samples and
 the same file-byte limit, including the one-sample numeric halo. A rectangular
