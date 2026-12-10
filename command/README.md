@@ -590,7 +590,7 @@ Enhanced preparation keeps Mapzen Skadi's composite EGM96 data. The bounded
 GLO-30 qualification verified native access to EGM2008 surface heights and matched
 96 source samples with an independent decoder. The sampled coverage, processing
 and quality metadata did not establish a benefit that justifies changing the datum
-and elevation path. [Provider qualification](../evidence/issue-113/REPORT.md#a-b--impact-and-provider-qualification)
+and elevation path. [Provider qualification](../evidence/issue-113/REPORT.md)
 
 The enhanced planner compares verified reusable Geofabrik sources and tests the footprint
 against the map rectangle with a 0.02° halo. Two bounded extracts can be used
