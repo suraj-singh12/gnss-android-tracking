@@ -15,6 +15,10 @@ on:
         description: Run only the bounded independent GLO-30 decoder and mask checks
         type: boolean
         default: false
+      integrated_only:
+        description: Run the integrated job when the other standard jobs already passed
+        type: boolean
+        default: false
 concurrency:
   group: gnss-integrated-v2-${{ github.ref }}
   cancel-in-progress: true
@@ -51,7 +55,7 @@ jobs:
           name: GLO30-independent-qualification
           path: ${{ runner.temp }}/glo30-independent.jsonl
   map-software-acceptance:
-    if: ${{ !inputs.qualification_only }}
+    if: ${{ !inputs.qualification_only && !inputs.integrated_only }}
     # Required software gate: no dependency on public-provider uptime.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -96,7 +100,7 @@ jobs:
           path: ${{ runner.temp }}/map-software-evidence
           if-no-files-found: error
   dem-provider:
-    if: ${{ !inputs.qualification_only }}
+    if: ${{ !inputs.qualification_only && !inputs.integrated_only }}
     # Live public providers (AWS Terrain Tiles, Geofabrik, Overpass) are outside our control.
     # Their failures are reported as warnings, not errors; map-software-acceptance is the
     # required map gate. Evidence is still uploaded.
@@ -447,7 +451,7 @@ jobs:
             android/app/build/test-results
             ${{ runner.temp }}/gnss-assets/visual-evidence
   android-emulator-ui:
-    if: ${{ !inputs.qualification_only }}
+    if: ${{ !inputs.qualification_only && !inputs.integrated_only }}
     # Live rendering of the actual debug APK on an Android emulator (not a physical device).
     # Captures every destination in Day/Night and at 1.0/1.5 font scale with UI Automator
     # bounds, using android/tools/ui-inspect.sh. See android/UI-DEVELOPMENT.md.
