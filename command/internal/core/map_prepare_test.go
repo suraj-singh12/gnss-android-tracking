@@ -375,7 +375,7 @@ func TestPreparationCoverCancellationAndDiskError(t *testing.T) {
 	if err := os.WriteFile(invalid, []byte("existing"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := storeCoverBlock(invalid, filepath.Join(invalid, "block"), []byte("retained")); err == nil {
+	if err := writePreparationCacheFile(invalid, filepath.Join(invalid, "block"), []byte("retained")); err == nil {
 		t.Fatal("range accepted without writable block storage")
 	}
 }
