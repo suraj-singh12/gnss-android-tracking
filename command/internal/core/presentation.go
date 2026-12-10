@@ -1063,16 +1063,19 @@ func (s *Store) presentationRuntime() {
 			return
 		case <-ticker.C:
 			_, _ = s.db.Exec(`UPDATE presentation_runtime SET last_alive=? WHERE id=1`, time.Now().UTC().Format(time.RFC3339Nano))
-			// Retry only authorized tombstones, yielding to Save and durable receipt.
+			// Discover cleanup work before taking the guard that can reject Save.
+			var sid string
+			if e := s.db.QueryRow(`SELECT id FROM saved_library WHERE deleted=1 AND id>? AND NOT EXISTS(SELECT 1 FROM saved_gc_done WHERE snapshot=id) ORDER BY id LIMIT 1`, gcCursor).Scan(&sid); e != nil {
+				gcCursor = ""
+				continue
+			}
 			if s.saveMu.TryLock() {
-				var sid string
-				e := s.db.QueryRow(`SELECT id FROM saved_library WHERE deleted=1 AND id>? AND NOT EXISTS(SELECT 1 FROM saved_gc_done WHERE snapshot=id) ORDER BY id LIMIT 1`, gcCursor).Scan(&sid)
-				if e == nil {
-					gcCursor = sid
+				// Inline Delete or another library operation could have resolved it.
+				var pending bool
+				if e := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM saved_library WHERE id=? AND deleted=1 AND NOT EXISTS(SELECT 1 FROM saved_gc_done WHERE snapshot=id))`, sid).Scan(&pending); e == nil && pending {
 					_ = s.reclaimSnapshot(sid)
-				} else {
-					gcCursor = ""
 				}
+				gcCursor = sid
 				s.saveMu.Unlock()
 			}
 		}
