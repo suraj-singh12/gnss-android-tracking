@@ -1,6 +1,31 @@
 /* DEM processing only. Geographic placement uses the existing GeoMap renderer. */
 "use strict";
 const Terrain = (() => {
+  function isGTerr(buffer) {
+    return buffer.byteLength >= 12 &&
+      new TextDecoder().decode(new Uint8Array(buffer, 0, 8)) === "GTERR001";
+  }
+  function decodeGTerr(buffer) {
+    if (!isGTerr(buffer)) throw Error("Invalid saved terrain format");
+    const view = new DataView(buffer);
+    const metadataLength = view.getUint32(8);
+    const offset = 12 + metadataLength;
+    if (metadataLength > 8192 || offset > view.byteLength)
+      throw Error("Invalid saved terrain metadata");
+    const grid = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 12, metadataLength)));
+    const count = grid.rows * grid.columns;
+    if (!Number.isInteger(grid.rows) || !Number.isInteger(grid.columns) ||
+        grid.rows < 2 || grid.columns < 2 || count > 2048 * 2048 ||
+        offset + count * 2 !== view.byteLength)
+      throw Error("Invalid saved terrain dimensions");
+    const samples = new Int16Array(count);
+    for (let i = 0; i < count; i++) samples[i] = view.getInt16(offset + i * 2);
+    return { ...grid, samples };
+  }
+  function sampleAt(g, index) {
+    const value = g.samples[index];
+    return value === -32768 ? null : value;
+  }
   function elevation(g, lon, lat) {
     // The display viewport may use unwrapped Mercator longitudes at the dateline.
     if (lon > 180 || lon < -180)
@@ -36,7 +61,7 @@ const Terrain = (() => {
       ];
     let result = 0;
     for (let k = 0; k < 4; k++) {
-      const v = g.samples[indices[k]];
+      const v = sampleAt(g, indices[k]);
       if (weights[k] > 1e-10) {
         if (v === null) return null;
         result += v * weights[k];
@@ -47,7 +72,7 @@ const Terrain = (() => {
   function hillshade(g, neighbors = []) {
     function sample(x, y) {
       if (x >= 0 && x < g.columns && y >= 0 && y < g.rows)
-        return g.samples[y * g.columns + x];
+        return sampleAt(g, y * g.columns + x);
       // Native samples across an adjacent crop/dateline, never interpolated or invented.
       const step = g.arc_seconds / 3600;
       let lon = g.bounds[0] + x * step;
@@ -71,7 +96,7 @@ const Terrain = (() => {
           iy >= 0 &&
           iy < other.rows
         ) {
-          const value = other.samples[iy * other.columns + ix];
+          const value = sampleAt(other, iy * other.columns + ix);
           if (value !== null) return value;
         }
       }
@@ -101,10 +126,10 @@ const Terrain = (() => {
     return values;
   }
   function contours(g, chosenInterval) {
-    const valid = g.samples.filter((v) => v !== null);
     let low = Infinity,
       high = -Infinity;
-    for (const v of valid) {
+    for (const v of g.samples) {
+      if (v === null || v === -32768) continue;
       low = Math.min(low, v);
       high = Math.max(high, v);
     }
@@ -127,10 +152,10 @@ const Terrain = (() => {
       for (let y = 0; y < g.rows - 1; y++)
         for (let x = 0; x < g.columns - 1; x++) {
           const v = [
-            g.samples[y * g.columns + x],
-            g.samples[y * g.columns + x + 1],
-            g.samples[(y + 1) * g.columns + x + 1],
-            g.samples[(y + 1) * g.columns + x],
+            sampleAt(g, y * g.columns + x),
+            sampleAt(g, y * g.columns + x + 1),
+            sampleAt(g, (y + 1) * g.columns + x + 1),
+            sampleAt(g, (y + 1) * g.columns + x),
           ];
           if (v.some((a) => a === null)) continue;
           const corners = [
@@ -170,16 +195,18 @@ const Terrain = (() => {
     let contour = null,
       contour_error = null;
     let validCells = 0;
-    for (let y = 0; y < g.rows - 1; y++)
-      for (let x = 0; x < g.columns - 1; x++) {
-        const i = y * g.columns + x;
-        if (
-          [i, i + 1, i + g.columns, i + g.columns + 1].every(
-            (k) => g.samples[k] !== null,
+    if (g.components.contours) {
+      for (let y = 0; y < g.rows - 1; y++)
+        for (let x = 0; x < g.columns - 1; x++) {
+          const i = y * g.columns + x;
+          if (
+            [i, i + 1, i + g.columns, i + g.columns + 1].every(
+              (k) => sampleAt(g, k) !== null,
+            )
           )
-        )
-          validCells++;
-      }
+            validCells++;
+        }
+    }
     if (g.components.contours && !validCells)
       contour_error =
         "Source has no valid four-corner DEM cells; contours unavailable.";
@@ -204,6 +231,6 @@ const Terrain = (() => {
       contour_error,
     };
   }
-  return { elevation, hillshade, contours, prepare };
+  return { elevation, hillshade, contours, prepare, isGTerr, decodeGTerr };
 })();
 if (typeof module !== "undefined") module.exports = Terrain;

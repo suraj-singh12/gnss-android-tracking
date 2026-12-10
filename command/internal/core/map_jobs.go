@@ -110,7 +110,7 @@ func (s *Store) createMapJob(c mapCircle, components map[string]bool, confirmed 
 	}
 	defer tx.Rollback()
 	var count int
-	err = tx.QueryRow(`SELECT count(*) FROM offline_maps WHERE id<>?`, mapID).Scan(&count)
+	err = tx.QueryRow(`SELECT count(*) FROM offline_maps WHERE id<>? AND id NOT LIKE 'prep-%'`, mapID).Scan(&count)
 	if err != nil {
 		return m, err
 	}

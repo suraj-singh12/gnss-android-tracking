@@ -1,0 +1,153 @@
+{
+  "tested_revision": "33bcc5b066387bc3408502b8eb40eeed77471268",
+  "time_utc": "2026-12-09T19:03:11Z",
+  "host": {
+    "architecture": "x86_64",
+    "system": "Linux",
+    "kernel_release": "6.18.64",
+    "cpu_count": 5
+  },
+  "pack": {
+    "version": "1.1.0",
+    "archive_sha256": "28d9f63c912c5b651174c02ea42dbbdefd05f496032365289a65ebd18ab3958d",
+    "gdalinfo_sha256": "97f5228069d2af7385f60197012b126cf46c29874a11a4b4365ca6d7e7c68eea",
+    "osmium_sha256": "349004e32fb8881524eb38a3fb123b235a36e9e9446bd1c3dc3c97aae9ee24ab"
+  },
+  "command_sha256": "79842b7571d20faf60e11f3c39bb72feba7156c72279641a718ab4c7c3a67b28",
+  "test_executable_sha256": "9bdf7ca058c8272ea32af1d74b4825b9ff48ca9ae39cafa3106c4fb703814779",
+  "measurement": {
+    "source": "local deterministic fixtures",
+    "rss": "Linux wait4 ru_maxrss in KiB, maximum RSS of one observed process, not sum or platform memory budget",
+    "disk": "sum of allocated 512-byte st_blocks under fixture scratch, sampled approximately 50 ms",
+    "transfer": "Go ledger response-body bytes"
+  },
+  "runs": [
+    {
+      "case": "TestPreparationCoverWindowPack",
+      "exit": 0,
+      "elapsed_ms": 7175,
+      "max_rss_kib": 106856,
+      "peak_fixture_allocated_bytes": 14790656,
+      "detail": [
+        {
+          "case": "cold",
+          "application_body_bytes": 1310720,
+          "reused_cached_block_bytes": 0,
+          "source_block_bytes_required": 1310720,
+          "output_bytes": 45146,
+          "full_source_bytes": 9266898,
+          "window_elapsed_ms": 604
+        },
+        {
+          "case": "warm",
+          "application_body_bytes": 0,
+          "reused_cached_block_bytes": 1310720,
+          "source_block_bytes_required": 1310720,
+          "output_bytes": 45146,
+          "full_source_bytes": 9266898,
+          "window_elapsed_ms": 187
+        },
+        {
+          "case": "nearby",
+          "application_body_bytes": 0,
+          "reused_cached_block_bytes": 1310720,
+          "source_block_bytes_required": 1310720,
+          "output_bytes": 45163,
+          "full_source_bytes": 9266898,
+          "window_elapsed_ms": 227
+        },
+        {
+          "case": "resumed",
+          "application_body_bytes": 1048576,
+          "reused_cached_block_bytes": 262144,
+          "source_block_bytes_required": 1310720,
+          "output_bytes": 45146,
+          "full_source_bytes": 9266898,
+          "window_elapsed_ms": 294
+        },
+        {
+          "interrupted_body_bytes": 262144,
+          "resumed_body_bytes": 1048576
+        }
+      ],
+      "fixture_log": [
+        "=== RUN   TestPreparationCoverWindowPack",
+        "    map_prepare_test.go:518: {\"case\":\"cold\",\"application_body_bytes\":1310720,\"reused_cached_block_bytes\":0,\"source_block_bytes_required\":1310720,\"output_bytes\":45146,\"full_source_bytes\":9266898,\"window_elapsed_ms\":604}",
+        "    map_prepare_test.go:518: land-cover tile set c9984c4f795762877d24eb45bb063ff3548a295eeef0fb42d4c2e0e2661f3206 (2 tiles)",
+        "    map_prepare_test.go:522: {\"case\":\"warm\",\"application_body_bytes\":0,\"reused_cached_block_bytes\":1310720,\"source_block_bytes_required\":1310720,\"output_bytes\":45146,\"full_source_bytes\":9266898,\"window_elapsed_ms\":187}",
+        "    map_prepare_test.go:528: {\"case\":\"nearby\",\"application_body_bytes\":0,\"reused_cached_block_bytes\":1310720,\"source_block_bytes_required\":1310720,\"output_bytes\":45163,\"full_source_bytes\":9266898,\"window_elapsed_ms\":227}",
+        "    map_prepare_test.go:536: {\"case\":\"resumed\",\"application_body_bytes\":1048576,\"reused_cached_block_bytes\":262144,\"source_block_bytes_required\":1310720,\"output_bytes\":45146,\"full_source_bytes\":9266898,\"window_elapsed_ms\":294}",
+        "    map_prepare_test.go:537: {\"interrupted_body_bytes\":262144,\"resumed_body_bytes\":1048576}",
+        "--- PASS: TestPreparationCoverWindowPack (7.15s)",
+        "PASS"
+      ]
+    },
+    {
+      "case": "TestPreparationNumericNativeEnvelope",
+      "exit": 0,
+      "elapsed_ms": 6053,
+      "max_rss_kib": 112652,
+      "peak_fixture_allocated_bytes": 94765056,
+      "detail": [
+        {
+          "radius_m": 1000,
+          "columns": 131,
+          "rows": 69,
+          "native_int16_bytes": 18078,
+          "gterr_bytes": 18340,
+          "datum": "EGM96"
+        },
+        {
+          "radius_m": 5000,
+          "columns": 639,
+          "rows": 327,
+          "native_int16_bytes": 417906,
+          "gterr_bytes": 418169,
+          "datum": "EGM96"
+        },
+        {
+          "radius_m": 10000,
+          "columns": 1275,
+          "rows": 651,
+          "native_int16_bytes": 1660050,
+          "gterr_bytes": 1660314,
+          "datum": "EGM96"
+        },
+        {
+          "radius_m": 20000,
+          "columns": 2547,
+          "rows": 1297,
+          "native_int16_bytes": 6606918,
+          "gterr_bytes": 6607157,
+          "datum": "EGM96"
+        }
+      ],
+      "fixture_log": [
+        "=== RUN   TestPreparationNumericNativeEnvelope",
+        "    map_prepare_test.go:602: {\"radius_m\":1000,\"columns\":131,\"rows\":69,\"native_int16_bytes\":18078,\"gterr_bytes\":18340,\"datum\":\"EGM96\"}",
+        "    map_prepare_test.go:602: {\"radius_m\":5000,\"columns\":639,\"rows\":327,\"native_int16_bytes\":417906,\"gterr_bytes\":418169,\"datum\":\"EGM96\"}",
+        "    map_prepare_test.go:602: {\"radius_m\":10000,\"columns\":1275,\"rows\":651,\"native_int16_bytes\":1660050,\"gterr_bytes\":1660314,\"datum\":\"EGM96\"}",
+        "    map_prepare_test.go:602: {\"radius_m\":20000,\"columns\":2547,\"rows\":1297,\"native_int16_bytes\":6606918,\"gterr_bytes\":6607157,\"datum\":\"EGM96\"}",
+        "--- PASS: TestPreparationNumericNativeEnvelope (6.00s)",
+        "PASS"
+      ]
+    },
+    {
+      "case": "TestPreparationRegionalBoundaryPack",
+      "exit": 0,
+      "elapsed_ms": 2385,
+      "max_rss_kib": 53692,
+      "peak_fixture_allocated_bytes": 1970176,
+      "detail": [],
+      "fixture_log": [
+        "=== RUN   TestPreparationRegionalBoundaryPack",
+        "    map_prepare_test.go:291: complete boundary geometry, 220 validated tiles: ",
+        "{\"type\":\"Feature\",\"properties\":{\"highway\":\"primary\"},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[[-0.22,0.0],[0.22,0.0]]}}",
+        "        ",
+        "{\"type\":\"Feature\",\"properties\":{\"natural\":\"water\"},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[-0.1,0.1],[-0.1,-0.1],[0.1,-0.1],[0.1,0.1],[-0.1,0.1]]]}}",
+        "--- PASS: TestPreparationRegionalBoundaryPack (2.31s)",
+        "PASS"
+      ]
+    }
+  ]
+}

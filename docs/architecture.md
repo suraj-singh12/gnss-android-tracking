@@ -365,33 +365,40 @@ See `preparation/README.md`.
 
 Tracked in [#98](https://github.com/suraj-singh12/gnss-android-tracking/issues/98).
 
-Get a Map prepares a complete enhanced offline map in one consent-carrying
-action when a validated pack is active; the legacy chunked downloader remains
-available behind the Advanced fold. Managed pack acquisition downloads the
-operator-published archive from the official release location compiled into
-Command and authenticates it against the compiled-in per-target sha256 before
-extraction — independent of any bytes inside the download — so tool download
-consent and geographical-data consent stay separate and explicit. The pipeline
-runs inside one bounded job registry entry at a time (never concurrent with
-terrain preparation), isolated from ingestion, recording, SOS and ACK handling:
-catalog discovery reuses the legacy regional-source machinery with validated
-redirects, the smallest covering extract is preferred and continent-scale
-sources are refused as unreasonable for a local map; osmium crops with a small
-halo, the POC classifier port (parity-tested) assigns zoom-dependent bands,
-GDAL assembles MVT with the qualified SIMPLIFICATION=4 configuration and
-`gnss-mvt-repair` enforces the deterministic zero-invalid gate; Skadi DEM warps
-to EPSG:3857 and encodes as Terrarium PNG plus the numeric GTERR001 grid;
-WorldCover landcover renders through the soft color-relief palette. Downloads
-ride the existing consent ledger (initial operator approval, honest escalation
-pauses), verified caches under `<db>.map-cache` make repeat preparation of the
-same area fully offline, and interruption/cancellation keeps every validated
-byte for resume. Publication is one atomic transaction that replaces the
-in-progress job row: tiles land in immutable `offline_map_tiles` storage exactly
-as imported Format 2 packages do, identical content deduplicates naturally, and
-a failed or cancelled job publishes nothing and leaves existing maps untouched.
-Missing products (no DEM or landcover coverage) degrade honestly into the
-descriptor's `missing` list, which the operator sees before activating the map.
-Preparation in-progress rows orphaned by a crash are swept at startup.
+Get a Map uses one durable per-area transfer ledger for enhanced preparation,
+including a managed preparation-pack download started by that acquisition. The
+official pack still requires the independently compiled archive SHA-256 before
+installation. Retry and restart retain the body bytes charged to the original
+approval. Local processing shows a stage and publication replaces hidden staging
+state transactionally. Legacy mode remains the default.
+
+The estimate and preparation use the same regional planner. It tests the
+publisher footprint against the requested rectangle and 0.02° processing halo,
+then compares verified cached inputs and remaining transfer. A bounded pair can
+cover an area without a suitable single extract when its polygon union and PBF
+bounds cover the entire envelope. Both PBFs must identify one replication stream,
+sequence and timestamp. Preparation checks duplicate objects and references,
+constructs complete geometry before spatial clipping, then applies the existing
+classifier and GDAL MVT pipeline with `SIMPLIFICATION=4` and the independent
+`gnss-mvt-repair` gate. An incompatible or incomplete pair fails before
+publication. See [#113 evidence](../evidence/issue-113/REPORT.md) for the boundary
+fixture and the limit of publisher qualification.
+
+WorldCover uses version-bound, checksummed range blocks. GDAL receives a private
+loopback input which exposes one approved object through the same Go transfer
+ledger. The native pixel windows are locally materialized before mosaic and
+rendering. The class band uses categorical resampling before the existing
+palette is applied. A supported full-object fallback is admitted and counted
+against the same bounds. A prepared map renders without provider traffic.
+
+Skadi remains the elevation source. Its signed metre, EGM96 native samples fill
+GTERR001 through row reads, within the existing total cell and byte bounds.
+Enhanced inspection loads that same binary asset through the existing pinned
+response path. Legacy JSON grid responses and prior pins remain readable. The
+existing provenance and missing-product disclosures describe sources and genuine
+coverage gaps. Format 2 publication still uses immutable `offline_map_tiles`
+and `offline_terrain` rows, with saved maps and recording pins retained.
+
 an `offline_maps` library table to the existing Command SQLite file. The PR #17
 extension adds an associated `offline_terrain` table in that same file: bounded
 binary DEM crops, not GeoJSON raster samples. One source grid supports the selected

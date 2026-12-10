@@ -1003,7 +1003,9 @@
         );
       let data;
       try {
-        data = JSON.parse(new TextDecoder().decode(bytes));
+        data = Terrain.isGTerr(bytes)
+          ? Terrain.decodeGTerr(bytes)
+          : JSON.parse(new TextDecoder().decode(bytes));
       } catch {
         continue;
       }

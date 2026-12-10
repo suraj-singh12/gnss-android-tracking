@@ -42,6 +42,7 @@ type mapSourceAttempt struct {
 }
 type mapBudget struct {
 	attempts []mapSourceAttempt
+	fixed    bool
 	s        *Store
 	id       string
 	emit     demObserver
@@ -121,10 +122,17 @@ type mapBudgetTransport struct {
 }
 
 func (t mapBudgetTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodHead {
+		// HEAD's Content-Length describes the GET representation, not a body.
+		return t.base.RoundTrip(r)
+	}
 	_, err := t.budget.s.changeTransfer(t.budget.id, func(s *mapTransfer) error {
 		s.Source = r.URL.String()
 		s.Required = 0
 		if s.Charged >= s.Allowance {
+			if t.budget.fixed {
+				return errors.New("approved map transfer limit reached; existing assets retained")
+			}
 			if s.Allowance >= mapTransferLimit {
 				return errors.New("cumulative 1 GB transfer limit reached; existing assets retained")
 			}
@@ -164,6 +172,9 @@ func (t mapBudgetTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 			return errors.New("source would exceed the cumulative 1 GB transfer limit")
 		}
 		if resp.ContentLength > s.Allowance-s.Charged {
+			if t.budget.fixed {
+				return errors.New("source would exceed the approved map transfer limit; verified data retained")
+			}
 			s.Required = s.Charged + resp.ContentLength
 			return fmt.Errorf("%w: %s requires cumulative %d bytes", errMapConsent, r.URL.Host, s.Required)
 		}
@@ -194,6 +205,10 @@ func (b *mapBudgetBody) Read(dst []byte) (int, error) {
 	_, err := b.budget.s.changeTransfer(b.budget.id, func(s *mapTransfer) error {
 		n = min(n, int(s.Allowance-s.Charged))
 		if n <= 0 {
+			if b.budget.fixed {
+				s.Required = 0
+				return errors.New("approved map transfer limit reached; existing assets retained")
+			}
 			if s.Allowance >= mapTransferLimit {
 				s.Required = 0
 				return errors.New("cumulative 1 GB transfer limit reached; existing assets retained")

@@ -490,7 +490,7 @@ func (s *Store) importMapPackageV2(ctx context.Context, p *mapPackageV2, files m
 			if len(b) > mapLimit {
 				return fail(errors.New("terrain product oversized"))
 			}
-			if _, e = decodeTerrain(b); e != nil {
+			if _, _, e = decodeTerrainPayload(b); e != nil {
 				return fail(errors.New("invalid GTERR001 terrain product"))
 			}
 			gp := d.Products[productGterr]
@@ -559,7 +559,7 @@ func (s *Store) importMapPackageV2(ctx context.Context, p *mapPackageV2, files m
 		return m, nil
 	}
 	var count, total int
-	if e = tx.QueryRow(`SELECT count(*),coalesce(sum(length(data)),0)+(SELECT coalesce(sum(coalesce(length(vector),0)+coalesce(length(terrain),0)),0) FROM offline_map_chunks)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles) FROM offline_maps`).Scan(&count, &total); e != nil {
+	if e = tx.QueryRow(`SELECT count(*),coalesce(sum(length(data)),0)+(SELECT coalesce(sum(coalesce(length(vector),0)+coalesce(length(terrain),0)),0) FROM offline_map_chunks)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&count, &total); e != nil {
 		return fail(e)
 	}
 	var incoming int64 = int64(len(doc)) + int64(len(gterr))

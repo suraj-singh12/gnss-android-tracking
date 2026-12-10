@@ -1411,7 +1411,7 @@ function updateLayers() {
 }
 async function loadTerrain(id) {
   const r = await mapAssetFetch(
-    `/local/maps/${encodeURIComponent(id)}/terrain`,
+    `/local/maps/${encodeURIComponent(id)}/terrain${enhancedMap ? "?format=gterrain" : ""}`,
   );
   if (activeMapID !== id) return;
   if (r.status === 404) {
@@ -1421,7 +1421,7 @@ async function loadTerrain(id) {
     return;
   }
   if (!r.ok) throw Error("Saved terrain unavailable; vector map retained.");
-  const grid = await r.json();
+  const grid = enhancedMap ? Terrain.decodeGTerr(await r.arrayBuffer()) : await r.json();
   if (activeMapID !== id) return;
   const generationStart = performance.now();
   try {

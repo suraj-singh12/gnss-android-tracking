@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -162,7 +163,19 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 		if existing > 0 {
 			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", existing))
 		}
-		client := &http.Client{Timeout: 20 * time.Minute}
+		client := mapHTTPClient(ctx, &http.Client{Timeout: 20 * time.Minute})
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) > 3 || req.URL.User != nil {
+				return errors.New("unapproved preparation pack redirect")
+			}
+			original := via[0].URL
+			sameOrigin := req.URL.Host == original.Host && req.URL.Scheme == original.Scheme
+			githubAsset := original.Scheme == "https" && original.Host == "github.com" && req.URL.Scheme == "https" && req.URL.Host == "release-assets.githubusercontent.com"
+			if !sameOrigin && !githubAsset {
+				return errors.New("unapproved preparation pack redirect")
+			}
+			return nil
+		}
 		resp, e := client.Do(req)
 		if e != nil {
 			if attempt == 2 {
@@ -357,14 +370,38 @@ func (s *Store) prepPackDownloadHTTP(w http.ResponseWriter, r *http.Request) boo
 			failure(w, 409, "download_active", errors.New("a tools download is already in progress"))
 			return true
 		}
+		// Get a Map attaches the pack to its already approved logical map. The
+		// existing standalone pack setup path still accepts an empty POST.
+		ctx, cancel := context.WithCancel(context.Background())
+		if r.ContentLength != 0 {
+			var in preparationRequest
+			err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
+			if err == nil {
+				err = in.validate()
+			}
+			if err != nil {
+				cancel()
+				packDownload.Unlock()
+				failure(w, 400, "invalid_request", err)
+				return true
+			}
+			jobID, _, err := s.beginPreparationTransfer(in)
+			if err != nil {
+				cancel()
+				packDownload.Unlock()
+				failure(w, 500, "ledger_failed", err)
+				return true
+			}
+			ctx = context.WithValue(ctx, mapBudgetKey{}, &mapBudget{s: s, id: jobID, fixed: true})
+		}
 		packDownload.active = true
 		packDownload.state = packDownloadState{Stage: "downloading", Updated: time.Now().UTC().Format(wireTime)}
 		packDownload.Unlock()
-		ctx, cancel := context.WithCancel(context.Background())
 		packDownload.Lock()
 		packDownload.cancel = cancel
 		packDownload.Unlock()
 		go func() {
+			defer cancel()
 			defer func() {
 				packDownload.Lock()
 				packDownload.active = false

@@ -1,0 +1,25 @@
+{
+    "file": {
+        "name": "command/internal/core/testdata/maps/delaware-latest.osm.pbf",
+        "format": "PBF",
+        "compression": "none",
+        "size": 7812234
+    },
+    "header": {
+        "boxes": [
+            [
+                -75.78974,
+                38.45043,
+                -74.96121,
+                40.03221
+            ]
+        ],
+        "with_history": false,
+        "option": {
+            "generator": "Osmium (http://wiki.openstreetmap.org/wiki/Osmium)",
+            "osmosis_replication_timestamp": "2016-08-10T19:28:03Z",
+            "pbf_dense_nodes": "true",
+            "timestamp": "2016-08-10T19:28:03Z"
+        }
+    }
+}
