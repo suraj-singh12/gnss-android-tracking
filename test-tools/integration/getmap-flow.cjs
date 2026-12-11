@@ -222,6 +222,7 @@ async function legacy(context) {
   });
   await page.route("**/local/maps/fixture-legacy/approve-transfer", (route) => {
     s.approvals.push(route.request().postDataJSON().approved_bytes);
+    s.manifest.transfer.approved_bytes = s.approvals.at(-1);
     route.fulfill({ json: { approved: true } });
   });
   await page.route("**/local/maps/fixture-legacy/manifest", (route) => route.fulfill({ json: s.manifest }));
@@ -276,17 +277,20 @@ async function legacy(context) {
   const failed = await page.locator("#getmap-status").innerText();
   assert.match(failed, /Map download did not finish/);
   assert.match(failed, /connection to the map data provider was lost/);
-  assert.match(failed, /Retry continues from there without asking for approval again/);
+  assert.match(failed, /with the original approval/);
+  assert.match(failed, /30 MB transferred this attempt/);
   assert.equal(await page.locator(".getmap-seg.failed").count(), 1);
   assert.equal(await page.evaluate(() => activeMapID), activeID);
   await page.screenshot({ path: path.join(shots, "getmap-legacy-failed.png") });
   s.attempt = 1;
   await page.locator("#download-map").click();
   await page.waitForFunction(() => /request spacing/.test(document.querySelector("#getmap-status")?.textContent || ""), null, { timeout: 15000 });
-  assert.match(await page.locator("#getmap-status").innerText(), /30 MB kept from before/, "Retry counts the kept part of the interrupted transfer");
+  const resumed = await page.locator("#getmap-status").innerText();
+  assert.match(resumed, /Transferred for this map across attempts: 42 MB/, "Retry shows the authoritative cumulative ledger separately");
+  assert.doesNotMatch(resumed, /30 MB kept/, "transferred bytes alone do not establish a retained source");
   await finishedInMyMaps(page, activeID, "legacy");
   assert.equal(s.jobs, 1, "Retry continues the same map job");
-  assert.deepEqual(s.approvals, [1e9, 1e9], "the one approval is the per-map ceiling; Retry reuses it");
+  assert.deepEqual(s.approvals, [1e9], "the one approval is the per-map ceiling; Retry reuses it without writing it again");
   assert.deepEqual(s.chunks, ["0:vector:a", "0:vector:b", "0:terrain:a", "0:terrain:b", "1:vector:b", "1:vector:b"], "Retry acquires only the missing area, waiting out the provider spacing once instead of failing");
   assert.deepEqual(dialogs, [], "no approval prompt at any point");
   assert.deepEqual(errors, []);
@@ -329,11 +333,11 @@ async function enhanced(context) {
   await page.route("**/local/map-prepare-status", (route) => {
     s.polls++;
     const P = (map_data, terrain, landcover, features, quality) => ({ map_data, terrain, landcover, features, quality });
-    const part = (state, received_bytes = 0) => ({ state, received_bytes });
+    const part = (state, received_bytes = 0, retained_bytes = 0) => ({ state, received_bytes, retained_bytes });
     let st;
     if (s.attempt === 0) {
       st = s.polls < 3 ? { stage: "Downloading geographical data", products: P(part("active", s.polls * 60e6), part("waiting"), part("waiting"), part("waiting"), part("waiting")) }
-        : { stage: "failed", error: "regional source transfer interrupted after 131000000 of 226000000 bytes (no data for 1m30s); the received part is kept and Retry continues from it", products: P(part("failed", 131e6), part("waiting"), part("waiting"), part("waiting"), part("waiting")) };
+        : { stage: "failed", error: "DEM provider transfer interrupted after 6000000 of 12000000 bytes (no data for 1m30s); the received part is kept and Retry continues from it", products: P(part("done", 131e6), part("failed", 8e6, 6e6), part("waiting"), part("waiting"), part("waiting")) };
     } else {
       const steps = [
         { stage: "Downloading geographical data", products: P(part("active", 95e6), part("waiting"), part("waiting"), part("waiting"), part("waiting")) },
@@ -360,7 +364,7 @@ async function enhanced(context) {
   await page.waitForFunction(() => document.querySelector("#download-map").textContent === "Retry", null, { timeout: 20000 });
   const failed = await page.locator("#getmap-status").innerText();
   assert.match(failed, /connection to the map data provider was lost/);
-  assert.match(failed, /stopped at 131 MB/);
+  assert.match(failed, /8\.0 MB transferred this attempt · 6\.0 MB partial source, unverified/);
   await page.screenshot({ path: path.join(shots, "getmap-enhanced-failed.png") });
   // bounded rendering: phone width and Night appearance, no horizontal overflow
   await page.setViewportSize({ width: 390, height: 844 });

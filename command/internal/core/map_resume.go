@@ -35,8 +35,9 @@ type partialRecord struct {
 	LastModified string `json:"last_modified,omitempty"`
 	// Date is the response Date header; it decides whether Last-Modified is
 	// a strong validator (RFC 9110 §8.8.2.2).
-	Date  string `json:"date,omitempty"`
-	Total int64  `json:"total"`
+	Date     string `json:"date,omitempty"`
+	Total    int64  `json:"total"`
+	Encoding string `json:"encoding,omitempty"`
 }
 
 // ifRange returns the validator a resumed request may send in If-Range, or ""
@@ -69,16 +70,21 @@ func (r partialRecord) ifRange() string {
 
 // partialBytes reports how many bytes of a retained partial transfer exist.
 func partialBytes(partial string) int64 {
+	_, size := readSourcePartial(partial)
+	return size
+}
+
+func readSourcePartial(partial string) (partialRecord, int64) {
 	var rec partialRecord
 	raw, err := readPreparationCacheRecord(partial + ".json")
 	if err != nil || json.Unmarshal(raw, &rec) != nil {
-		return 0
+		return partialRecord{}, 0
 	}
 	st, err := os.Lstat(partial)
 	if err != nil || !st.Mode().IsRegular() || st.Size() > rec.Total {
-		return 0
+		return partialRecord{}, 0
 	}
-	return st.Size()
+	return rec, st.Size()
 }
 
 func discardPartial(partial string) {
@@ -103,14 +109,22 @@ func cleanupPartials(dir string) {
 // a transfer that receives nothing for that long; the caller's context still
 // bounds the whole operation and carries operator cancellation.
 func resumableFetch(ctx context.Context, client *http.Client, address, partial string, limit int64, stall time.Duration, userAgent string, redirect func(from, location string) (string, error), onResponse func(*http.Response), progress func(received, total int64)) (string, int64, error) {
-	var rec partialRecord
-	existing := partialBytes(partial)
-	if existing > 0 {
-		raw, _ := readPreparationCacheRecord(partial + ".json")
-		_ = json.Unmarshal(raw, &rec)
-		if rec.ifRange() == "" {
-			existing = 0 // no usable validator: a resumed prefix could splice two snapshots
-		}
+	return fetchSourcePartial(ctx, client, address, partial, sourceTransfer{limit: limit, stall: stall, userAgent: userAgent, redirect: redirect, name: "regional source", sizeLimit: "1 GB"}, onResponse, nil, progress)
+}
+
+type sourceTransfer struct {
+	limit           int64
+	stall           time.Duration
+	headers         time.Duration
+	userAgent       string
+	redirect        func(from, location string) (string, error) // nil refuses redirects and requires exact publisher metadata
+	name, sizeLimit string
+}
+
+func fetchSourcePartial(ctx context.Context, client *http.Client, address, partial string, policy sourceTransfer, onResponse func(*http.Response), onRead func(int), progress func(received, total int64)) (string, int64, error) {
+	rec, existing := readSourcePartial(partial)
+	if rec.ifRange() == "" || rec.Total > policy.limit || (policy.redirect == nil && rec.URL != address) {
+		existing = 0
 	}
 	if existing == 0 {
 		discardPartial(partial)
@@ -121,6 +135,12 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var headersExpired atomic.Bool
+	var headerTimer *time.Timer
+	if policy.headers > 0 {
+		headerTimer = time.AfterFunc(policy.headers, func() { headersExpired.Store(true); cancel() })
+		defer headerTimer.Stop()
+	}
 	var resp *http.Response
 	current := address
 	for hop := 0; hop < 3; hop++ {
@@ -128,20 +148,28 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 		if err != nil {
 			return "", 0, err
 		}
-		req.Header.Set("User-Agent", userAgent)
+		req.Header.Set("User-Agent", policy.userAgent)
+		req.Header.Set("Accept-Encoding", "identity")
 		if existing > 0 && existing < rec.Total {
 			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", existing))
 			req.Header.Set("If-Range", rec.ifRange())
 		}
 		resp, err = client.Do(req)
 		if err != nil {
+			if headersExpired.Load() {
+				return "", 0, context.DeadlineExceeded
+			}
 			return "", 0, err
 		}
 		if resp.StatusCode < 300 || resp.StatusCode >= 400 {
 			break
 		}
-		next, rerr := redirect(current, resp.Header.Get("Location"))
+		location := resp.Header.Get("Location")
 		resp.Body.Close()
+		if policy.redirect == nil {
+			return "", 0, fmt.Errorf("%s publisher redirect refused (HTTP %d)", policy.name, resp.StatusCode)
+		}
+		next, rerr := policy.redirect(current, location)
 		if rerr != nil {
 			return "", 0, rerr
 		}
@@ -150,9 +178,19 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 		}
 		current = next
 	}
+	if headerTimer != nil {
+		headerTimer.Stop()
+	}
 	defer resp.Body.Close()
 	if onResponse != nil {
 		onResponse(resp)
+	}
+	responseRecord := partialRecord{URL: current, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified"), Date: resp.Header.Get("Date")}
+	if encoding := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding"))); encoding != "identity" {
+		responseRecord.Encoding = encoding
+	}
+	if policy.redirect == nil && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent) && (resp.Uncompressed || responseRecord.Encoding != "" && responseRecord.Encoding != "gzip") {
+		return "", 0, fmt.Errorf("%s publisher returned an unsupported content encoding", policy.name)
 	}
 	if existing > 0 && existing == rec.Total && rec.URL == current {
 		return current, existing, nil // already complete; caller verifies
@@ -165,33 +203,45 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 		// publisher repeats it) the same strong entity tag. Anything else
 		// cannot be appended, so the prefix is invalidated and the next
 		// Retry downloads the object from the start.
-		start, total, ok := parseContentRange(resp.Header.Get("Content-Range"))
+		start, end, total, ok := contentRangeBounds(resp.Header.Get("Content-Range"))
 		tag := resp.Header.Get("ETag")
-		if !ok || existing == 0 || start != existing || total != rec.Total || rec.URL != current ||
+		if !ok || existing == 0 || start != existing || end != total-1 || total != rec.Total || rec.URL != current ||
 			(resp.ContentLength >= 0 && resp.ContentLength != total-start) ||
-			(rec.ETag != "" && tag != "" && tag != rec.ETag) {
+			(rec.ETag != "" && tag != "" && tag != rec.ETag) ||
+			(policy.redirect == nil && (responseRecord.ifRange() != rec.ifRange() || responseRecord.Encoding != rec.Encoding)) {
 			discardPartial(partial)
-			return "", 0, errors.New("regional source returned an inconsistent resumed range; the retained partial download was discarded — Retry downloads it again")
+			return "", 0, fmt.Errorf("%s returned an inconsistent resumed range; the retained partial download was discarded — Retry downloads it again", policy.name)
 		}
 		resumed = true
 	case http.StatusOK:
+		if policy.redirect == nil && existing > 0 {
+			discardPartial(partial)
+			if progress != nil {
+				progress(0, resp.ContentLength)
+			}
+		}
 		existing = 0 // new or changed object: restart
 	case http.StatusRequestedRangeNotSatisfiable:
 		// the publisher no longer has the bytes the prefix expects
 		discardPartial(partial)
-		return "", 0, errors.New("regional source could not continue the retained partial download (HTTP 416); it was discarded — Retry downloads it again")
+		return "", 0, fmt.Errorf("%s could not continue the retained partial download (HTTP 416); it was discarded — Retry downloads it again", policy.name)
 	default:
-		return "", 0, fmt.Errorf("regional source HTTP %d; explicit retry required", resp.StatusCode)
+		return "", 0, fmt.Errorf("%s returned HTTP %d", policy.name, resp.StatusCode)
 	}
 	total := existing + resp.ContentLength
 	if resp.ContentLength < 0 {
 		total = -1
 	}
-	if total > limit {
-		return "", 0, errors.New("regional source exceeds 1 GB processing limit")
+	if resumed {
+		total = rec.Total
+	}
+	tooLarge := fmt.Errorf("%s exceeds %s processing limit", policy.name, policy.sizeLimit)
+	if total > policy.limit {
+		return "", 0, tooLarge
 	}
 	if !resumed {
-		rec = partialRecord{URL: current, ETag: resp.Header.Get("ETag"), LastModified: resp.Header.Get("Last-Modified"), Date: resp.Header.Get("Date"), Total: total}
+		rec = responseRecord
+		rec.Total = total
 	}
 	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
 	if resumed {
@@ -205,26 +255,29 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 	if !resumable {
 		_ = os.Remove(partial + ".json") // a stale record must not vouch for new bytes
 	}
-	if resumable {
+	if resumable && !resumed {
 		raw, _ := json.Marshal(rec)
-		if err := os.WriteFile(partial+".json", raw, 0600); err != nil {
+		if err := writePreparationCacheFile(filepath.Dir(partial), partial+".json", raw); err != nil {
 			f.Close()
+			discardPartial(partial)
 			return "", 0, err
 		}
 	}
 	// stall watchdog: any received byte re-arms it
 	var stalled atomic.Bool
-	timer := time.AfterFunc(stall, func() { stalled.Store(true); cancel() })
+	timer := time.AfterFunc(policy.stall, func() { stalled.Store(true); cancel() })
 	defer timer.Stop()
 	buf := make([]byte, 64<<10)
 	received := existing
 	var copyErr error
-	tooLarge := errors.New("regional source exceeds 1 GB processing limit")
 	for {
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
-			timer.Reset(stall)
-			if received+int64(n) > limit {
+			timer.Reset(policy.stall)
+			if onRead != nil {
+				onRead(n)
+			}
+			if received+int64(n) > policy.limit || (total >= 0 && received+int64(n) > total) {
 				copyErr = tooLarge
 				break
 			}
@@ -245,51 +298,62 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 			break
 		}
 	}
+	if policy.redirect == nil && resumable {
+		if syncErr := f.Sync(); syncErr != nil {
+			f.Close()
+			discardPartial(partial)
+			return "", 0, fmt.Errorf("%s could not save the partial to disk: %w", policy.name, syncErr)
+		}
+	}
 	closeErr := f.Close()
 	if copyErr == nil {
 		copyErr = closeErr
 	}
+	if copyErr == nil && total >= 0 && received != total {
+		copyErr = io.ErrUnexpectedEOF
+	}
 	if copyErr != nil {
+		if stalled.Load() {
+			copyErr = fmt.Errorf("no data for %s: %w", policy.stall, context.DeadlineExceeded)
+		}
 		if copyErr == tooLarge || !resumable {
 			discardPartial(partial)
 			if copyErr == tooLarge {
 				return "", 0, copyErr
 			}
-			return "", 0, fmt.Errorf("regional source transfer interrupted after %d of %d bytes (%v); the publisher offers no strong validator to resume safely, so Retry downloads it again", received, total, copyErr)
+			return "", 0, fmt.Errorf("%s transfer interrupted after %d of %d bytes (%w); the publisher offers no strong validator to resume safely, so Retry downloads it again", policy.name, received, total, copyErr)
 		}
-		reason := copyErr.Error()
-		if stalled.Load() {
-			reason = fmt.Sprintf("no data for %s", stall)
-		}
-		return "", 0, fmt.Errorf("regional source transfer interrupted after %d of %d bytes (%s); the received part is kept and Retry continues from it", received, total, reason)
-	}
-	if total >= 0 && received != total {
-		return "", 0, fmt.Errorf("regional source transfer incomplete: %d of %d bytes; Retry continues from the received part", received, total)
+		return "", 0, fmt.Errorf("%s transfer interrupted after %d of %d bytes (%w); the received part is kept and Retry continues from it", policy.name, received, total, copyErr)
 	}
 	return current, received, nil
 }
 
 func parseContentRange(v string) (start, total int64, ok bool) {
+	start, _, total, ok = contentRangeBounds(v)
+	return
+}
+
+func contentRangeBounds(v string) (start, end, total int64, ok bool) {
 	// bytes START-END/TOTAL
 	v = strings.TrimSpace(v)
 	if !strings.HasPrefix(v, "bytes ") {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	parts := strings.SplitN(strings.TrimPrefix(v, "bytes "), "/", 2)
 	if len(parts) != 2 {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	se := strings.SplitN(parts[0], "-", 2)
 	if len(se) != 2 {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	s, e1 := strconv.ParseInt(se[0], 10, 64)
 	end, e2 := strconv.ParseInt(se[1], 10, 64)
 	t, e3 := strconv.ParseInt(parts[1], 10, 64)
 	if e1 != nil || e2 != nil || e3 != nil || s < 0 || end < s || end >= t {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
-	return s, t, true
+	return s, end, t, true
 }
 
 // regexpBudget recognises the legacy engine's resource-budget refusals.

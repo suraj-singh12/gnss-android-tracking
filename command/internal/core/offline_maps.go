@@ -45,7 +45,8 @@ type mapProvider struct {
 	dem                  string
 	demCache             string
 	demClient            *http.Client
-	demTestAttemptBudget time.Duration
+	demTestStallTimeout  time.Duration
+	demTestHeaderTimeout time.Duration
 	demTestBackoff       time.Duration
 	prepared             *terrainGrid
 	preparedKey          string

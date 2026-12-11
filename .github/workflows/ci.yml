@@ -19,6 +19,10 @@ on:
         description: Run the integrated job when the other standard jobs already passed
         type: boolean
         default: false
+      terrain_source_only:
+        description: Qualify only the #118 Skadi source and safe resume, without building application artifacts
+        type: boolean
+        default: false
 concurrency:
   group: gnss-integrated-v2-${{ github.ref }}
   cancel-in-progress: true
@@ -27,13 +31,37 @@ permissions:
 env:
   SOURCE_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
+  terrain-source-qualification:
+    if: ${{ inputs.terrain_source_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: command/go.mod
+          cache-dependency-path: command/go.sum
+      - name: Interrupt and resume the exact reported Skadi source
+        env:
+          GNSS_ISSUE118_LIVE: "1"
+        run: |
+          set -o pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
+          (cd command && go test ./internal/core -run '^TestDEMReportedFieldLiveSkadi$' -count=1 -v -timeout=4m) | tee "$RUNNER_TEMP/terrain-source.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: terrain-source-${{ env.SOURCE_REVISION }}
+          path: ${{ runner.temp }}/terrain-source.txt
   native-provider-qualification:
-    if: ${{ inputs.qualification_only && !inputs.independent_elevation }}
+    if: ${{ inputs.qualification_only && !inputs.independent_elevation && !inputs.terrain_source_only }}
     uses: ./.github/workflows/native-command-acceptance.yml
     with:
       live_providers: true
   independent-elevation-qualification:
-    if: ${{ inputs.qualification_only && inputs.independent_elevation }}
+    if: ${{ inputs.qualification_only && inputs.independent_elevation && !inputs.terrain_source_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -55,7 +83,7 @@ jobs:
           name: GLO30-independent-qualification
           path: ${{ runner.temp }}/glo30-independent.jsonl
   map-software-acceptance:
-    if: ${{ !inputs.qualification_only && !inputs.integrated_only }}
+    if: ${{ !inputs.qualification_only && !inputs.integrated_only && !inputs.terrain_source_only }}
     # Required software gate: no dependency on public-provider uptime.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -100,7 +128,7 @@ jobs:
           path: ${{ runner.temp }}/map-software-evidence
           if-no-files-found: error
   dem-provider:
-    if: ${{ !inputs.qualification_only && !inputs.integrated_only }}
+    if: ${{ !inputs.qualification_only && !inputs.integrated_only && !inputs.terrain_source_only }}
     # Live public providers (AWS Terrain Tiles, Geofabrik, Overpass) are outside our control.
     # Their failures are reported as warnings, not errors; map-software-acceptance is the
     # required map gate. Evidence is still uploaded.
@@ -195,7 +223,7 @@ jobs:
           fi
   integrated:
     # External provider evidence has its own job/artifact; GNSS validation is independent.
-    if: ${{ !cancelled() && !inputs.qualification_only }}
+    if: ${{ !cancelled() && !inputs.qualification_only && !inputs.terrain_source_only }}
     runs-on: ubuntu-latest
     steps:
       - name: Define visual evidence directory
@@ -460,7 +488,7 @@ jobs:
             android/app/build/test-results
             ${{ runner.temp }}/gnss-assets/visual-evidence
   android-emulator-ui:
-    if: ${{ !inputs.qualification_only && !inputs.integrated_only }}
+    if: ${{ !inputs.qualification_only && !inputs.integrated_only && !inputs.terrain_source_only }}
     # Live rendering of the actual debug APK on an Android emulator (not a physical device).
     # Captures every destination in Day/Night and at 1.0/1.5 font scale with UI Automator
     # bounds, using android/tools/ui-inspect.sh. See android/UI-DEVELOPMENT.md.

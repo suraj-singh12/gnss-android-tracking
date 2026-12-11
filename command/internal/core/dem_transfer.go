@@ -1,22 +1,25 @@
 package core
 
 import (
-	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
 )
 
-const demOverallBudget = 6 * time.Minute
-const demAttemptBudget = 120 * time.Second
+const demOverallBudget = 30 * time.Minute
+const demStallTimeout = 90 * time.Second
+const demHeaderBudget = 45 * time.Second
 const demProcessingBudget = 10 * time.Second
 const demCompressedLimit = 26 * 1024 * 1024
 const demRawSize = 3601 * 3601 * 2
@@ -28,6 +31,8 @@ type DEMAttempt struct {
 	FirstByteMS     *float64 `json:"first_response_byte_ms"`
 	HTTPStatus      *int     `json:"http_status"`
 	CompressedBytes *int64   `json:"compressed_bytes_received"`
+	ResumedFrom     int64    `json:"resumed_from_bytes,omitempty"`
+	RetainedBytes   int64    `json:"retained_unverified_bytes,omitempty"`
 	TransferMS      *float64 `json:"transfer_ms"`
 	DecompressionMS *float64 `json:"decompression_ms"`
 	ElapsedMS       float64  `json:"elapsed_ms"`
@@ -57,13 +62,16 @@ type DEMReport struct {
 	Policy       string          `json:"timeout_and_retry_policy"`
 }
 type DEMProgress struct {
-	Stage     string     `json:"stage"`
-	Tile      string     `json:"tile,omitempty"`
-	Attempt   int        `json:"attempt,omitempty"`
-	Bytes     int64      `json:"received_bytes,omitempty"`
-	ElapsedMS float64    `json:"elapsed_ms"`
-	Report    *DEMReport `json:"report,omitempty"`
-	Error     string     `json:"error,omitempty"`
+	Stage          string     `json:"stage"`
+	Tile           string     `json:"tile,omitempty"`
+	Attempt        int        `json:"attempt,omitempty"`
+	Bytes          int64      `json:"received_bytes,omitempty"` // cumulative map ledger only
+	SourceBytes    int64      `json:"source_received_bytes,omitempty"`
+	SourceRetained *int64     `json:"source_retained_bytes,omitempty"`
+	SourceVerified bool       `json:"source_verified,omitempty"`
+	ElapsedMS      float64    `json:"elapsed_ms"`
+	Report         *DEMReport `json:"report,omitempty"`
+	Error          string     `json:"error,omitempty"`
 }
 type demObserver func(DEMProgress)
 
@@ -74,25 +82,48 @@ func emitDEM(emit demObserver, event DEMProgress) {
 	}
 }
 
-// Network and decompression are deliberately separate so a transfer timeout
-// cannot be confused with corrupt gzip. Only one bounded tile is held at a time.
+// Transfer compressed bytes into a bounded staging file. Only a complete
+// gzip with the exact native HGT shape may reach a terrain product.
 func (p *mapProvider) downloadDEMTile(ctx context.Context, name, address string, report *DEMReport, emit demObserver) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, demOverallBudget)
+	defer cancel()
+	partial, cleanup, err := p.openDEMPartial(name, address)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+
 	client := p.demClient
 	if client == nil {
 		client = p.client
 	}
-	budget, backoff := demAttemptBudget, time.Second
-	if p.demTestAttemptBudget > 0 {
-		budget = p.demTestAttemptBudget
+	stall, headers, backoff := demStallTimeout, demHeaderBudget, time.Second
+	if p.demTestStallTimeout > 0 {
+		stall = p.demTestStallTimeout
 	}
 	if p.demTestBackoff > 0 {
 		backoff = p.demTestBackoff
 	}
+	if p.demTestHeaderTimeout > 0 {
+		headers = p.demTestHeaderTimeout
+	}
+	policy := sourceTransfer{
+		name: "DEM provider", sizeLimit: "26 MiB", limit: demCompressedLimit, stall: stall, headers: headers,
+		userAgent: "GNSS-Command/0.1 (bounded DEM acquisition; https://github.com/suraj-singh12/gnss-android-tracking)",
+	}
 	for number := 1; number <= 3; number++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := mapDiskReserve(partial, 128<<20+demRawSize+demCompressedLimit); err != nil {
+			return nil, err
+		}
 		started := time.Now()
 		a := DEMAttempt{Tile: name, Number: number, Stage: "connecting"}
-		emitDEM(emit, DEMProgress{Stage: a.Stage, Tile: name, Attempt: number})
-		attemptCtx, cancel := context.WithTimeout(ctx, budget)
+		a.ResumedFrom, _ = demPartialSize(partial, address)
+		retained := a.ResumedFrom
+		emitDEM(emit, DEMProgress{Stage: a.Stage, Tile: name, Attempt: number, SourceRetained: &retained})
+
 		var traceMu sync.Mutex
 		var connectionStart time.Time
 		var connectionMS, firstByteMS *float64
@@ -105,120 +136,86 @@ func (p *mapProvider) downloadDEMTile(ctx context.Context, name, address string,
 			},
 			GotFirstResponseByte: func() { traceMu.Lock(); firstByteMS = milliseconds(time.Since(started)); traceMu.Unlock() },
 		}
-		req, err := http.NewRequestWithContext(httptrace.WithClientTrace(attemptCtx, trace), "GET", address, nil)
-		if err != nil {
-			cancel()
-			return nil, err
-		}
-		req.Header.Set("User-Agent", "GNSS-Command/0.1 (bounded DEM acquisition; https://github.com/suraj-singh12/gnss-android-tracking)")
-		resp, err := mapHTTPClient(ctx, client).Do(req)
-		retry, pause := false, backoff*time.Duration(1<<(number-1))
-		var compressed []byte
-		if err == nil {
+		attemptCtx := httptrace.WithClientTrace(ctx, trace)
+		var transferStart, lastUpdate time.Time
+		var retryAfter string
+		var read int64
+		_, _, err = fetchSourcePartial(attemptCtx, mapHTTPClient(ctx, client), address, partial, policy, func(resp *http.Response) {
 			a.HTTPStatus = &resp.StatusCode
-			if resp.StatusCode != http.StatusOK {
-				a.Stage = "provider response"
-				err = fmt.Errorf("DEM provider returned HTTP %d", resp.StatusCode)
-				retry = resp.StatusCode == 429 || resp.StatusCode == 408 || resp.StatusCode == 500 || resp.StatusCode == 502 || resp.StatusCode == 503 || resp.StatusCode == 504
-				if value := resp.Header.Get("Retry-After"); value != "" {
-					seconds, e := strconv.Atoi(value)
-					var wait time.Duration
-					if e == nil && seconds >= 0 && seconds <= 30 {
-						wait = time.Duration(seconds) * time.Second
-					} else if at, e := http.ParseTime(value); e == nil {
-						wait = time.Until(at)
-					} else {
-						retry = false
-					}
-					if wait > 30*time.Second {
-						retry = false
-						err = fmt.Errorf("%w; provider cooldown exceeds automatic retry limit; retry later", err)
-					} else if wait > pause {
-						pause = wait
-					}
-				}
-			} else {
+			retryAfter = resp.Header.Get("Retry-After")
+			if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent {
 				a.Stage = "downloading"
-				transferStart := time.Now()
-				var count int64
-				last := time.Time{}
-				reader := &demCountingReader{Reader: resp.Body, count: &count, update: func() {
-					if time.Since(last) >= 100*time.Millisecond {
-						last = time.Now()
-						emitDEM(emit, DEMProgress{Stage: "downloading", Tile: name, Attempt: number, Bytes: count, ElapsedMS: *milliseconds(time.Since(transferStart))})
-					}
-				}}
-				compressed, err = io.ReadAll(io.LimitReader(reader, demCompressedLimit+1))
-				a.CompressedBytes = &count
-				a.TransferMS = milliseconds(time.Since(transferStart))
-				emitDEM(emit, DEMProgress{Stage: "downloading", Tile: name, Attempt: number, Bytes: count, ElapsedMS: *a.TransferMS})
-				if len(compressed) > demCompressedLimit {
-					err = errors.New("compressed DEM exceeds 26 MiB limit")
-				} else if err != nil {
-					retry = true
+				transferStart = time.Now()
+			} else {
+				a.Stage = "provider response"
+			}
+		}, func(n int) {
+			read += int64(n)
+		}, func(received, _ int64) {
+			reset := received == 0 && a.ResumedFrom > 0
+			if reset || time.Since(lastUpdate) >= 100*time.Millisecond {
+				lastUpdate = time.Now()
+				stage := a.Stage
+				if reset {
+					stage = "DEM publisher restarted the source; previous partial discarded"
 				}
+				retained, _ := demPartialSize(partial, address)
+				emitDEM(emit, DEMProgress{Stage: stage, Tile: name, Attempt: number, SourceBytes: read, SourceRetained: &retained, ElapsedMS: *milliseconds(time.Since(transferStart))})
 			}
-			resp.Body.Close()
-		} else {
-			var ne net.Error
-			var operation *net.OpError
-			retry = errors.As(err, &operation) || (errors.As(err, &ne) && (ne.Timeout() || ne.Temporary()))
+		})
+		if !transferStart.IsZero() {
+			a.CompressedBytes = &read
+			a.TransferMS = milliseconds(time.Since(transferStart))
 		}
-		if err != nil {
-			var ne net.Error
-			traceMu.Lock()
-			if a.Stage == "connecting" && connectionMS != nil && firstByteMS == nil {
-				a.Stage = "awaiting response headers"
-			}
-			traceMu.Unlock()
-			if errors.Is(err, errMapConsent) {
-				a.Stage = "waiting for transfer approval"
-			}
-			if errors.Is(err, errMapConsent) || errors.Is(err, context.Canceled) || ctx.Err() != nil {
-				retry = false
-			}
-			if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
-				err = fmt.Errorf("DEM %s timed out: %w", a.Stage, err)
-			} else if errors.Is(err, context.Canceled) {
-				err = fmt.Errorf("DEM download cancelled: %w", err)
-			} else if a.Stage == "downloading" {
-				err = fmt.Errorf("DEM transfer interrupted: %w", err)
-			} else if a.Stage == "connecting" {
-				err = fmt.Errorf("DEM provider connection failed: %w", err)
-			}
-		}
-		cancel()
-		// Late trace callbacks may occur after cancellation; copy their independent
-		// state under the trace lock instead of sharing the attempt record.
 		traceMu.Lock()
 		a.ConnectionMS, a.FirstByteMS = connectionMS, firstByteMS
 		traceMu.Unlock()
+		if a.Stage == "connecting" && a.ConnectionMS != nil && a.FirstByteMS == nil {
+			a.Stage = "awaiting response headers"
+		}
+		retry, pause := false, backoff*time.Duration(1<<(number-1))
+		if err != nil {
+			var ne net.Error
+			var operation *net.OpError
+			retry = errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &operation) ||
+				(errors.As(err, &ne) && (ne.Timeout() || ne.Temporary()))
+			if a.HTTPStatus != nil && a.Stage == "provider response" {
+				switch *a.HTTPStatus {
+				case 429, 408, 500, 502, 503, 504:
+					retry = true
+					if retryAfter != "" {
+						wait, ok := demRetryAfter(retryAfter)
+						if !ok || wait > 30*time.Second {
+							retry = false
+							err = fmt.Errorf("%w; provider cooldown exceeds automatic retry limit; retry later", err)
+						} else {
+							pause = max(pause, wait)
+						}
+					}
+				}
+			}
+			switch {
+			case errors.Is(err, errMapConsent):
+				a.Stage = "waiting for transfer approval"
+			case errors.Is(err, context.DeadlineExceeded) || (ne != nil && ne.Timeout()):
+				err = fmt.Errorf("DEM %s timed out: %w", a.Stage, err)
+			case errors.Is(err, context.Canceled):
+				err = fmt.Errorf("DEM download cancelled: %w", err)
+			}
+		}
 		var raw []byte
 		if err == nil {
 			a.Stage = "decompressing"
 			decodeStart := time.Now()
-			decodeCtx, decodeCancel := context.WithTimeout(ctx, demProcessingBudget)
 			emitDEM(emit, DEMProgress{Stage: "processing terrain", Tile: name, Attempt: number})
-			zr, e := gzip.NewReader(&demContextReader{Reader: bytes.NewReader(compressed), ctx: decodeCtx})
-			if e == nil {
-				raw, e = io.ReadAll(io.LimitReader(zr, demRawSize+1))
-				zr.Close()
-			}
+			raw, err = decodeDEMPartial(ctx, partial)
 			a.DecompressionMS = milliseconds(time.Since(decodeStart))
-			if decodeCtx.Err() != nil {
-				err = fmt.Errorf("DEM processing interrupted: %w", decodeCtx.Err())
-			} else if e != nil {
-				err = fmt.Errorf("invalid compressed DEM: %w", e)
-			} else if len(raw) != demRawSize {
-				err = errors.New("decoded elevation data invalid: expected 3601×3601 HGT tile")
+			if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+				discardPartial(partial)
 			}
-			if ctx.Err() != nil {
-				err = fmt.Errorf("DEM processing cancelled: %w", ctx.Err())
-			}
-			if time.Since(decodeStart) > demProcessingBudget {
-				err = errors.New("DEM decompression processing limit exceeded")
-			}
-			decodeCancel()
+		}
+		if err != nil {
+			a.RetainedBytes, _ = demPartialSize(partial, address)
 		}
 		a.ElapsedMS = *milliseconds(time.Since(started))
 		a.Outcome = "success"
@@ -229,6 +226,7 @@ func (p *mapProvider) downloadDEMTile(ctx context.Context, name, address string,
 		if report != nil {
 			report.Attempts = append(report.Attempts, a)
 		}
+		emitDEM(emit, DEMProgress{Stage: a.Stage, Tile: name, Attempt: number, SourceBytes: read, SourceRetained: &a.RetainedBytes, SourceVerified: err == nil})
 		if err == nil {
 			return raw, nil
 		}
@@ -247,11 +245,57 @@ func (p *mapProvider) downloadDEMTile(ctx context.Context, name, address string,
 	return nil, errors.New("DEM attempts exhausted")
 }
 
-type demCountingReader struct {
-	io.Reader
-	count  *int64
-	update func()
+func demRetryAfter(value string) (time.Duration, bool) {
+	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds >= 0 {
+		return time.Duration(min(seconds, 31)) * time.Second, true
+	}
+	if at, err := http.ParseTime(value); err == nil {
+		return time.Until(at), true
+	}
+	return 0, false
 }
+
+func decodeDEMPartial(ctx context.Context, partial string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, demProcessingBudget)
+	defer cancel()
+	f, err := os.Open(partial)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(&demContextReader{Reader: f, ctx: ctx})
+	if err != nil {
+		return nil, fmt.Errorf("invalid compressed DEM: %w", err)
+	}
+	defer zr.Close()
+	raw, err := io.ReadAll(io.LimitReader(zr, demRawSize+1))
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("DEM processing interrupted: %w", ctx.Err())
+	}
+	if err != nil {
+		return nil, fmt.Errorf("invalid compressed DEM: %w", err)
+	}
+	if len(raw) != demRawSize {
+		return nil, errors.New("decoded elevation data invalid: expected 3601×3601 HGT tile")
+	}
+	return raw, nil
+}
+
+func demPartialPath(dir, name, address string) string {
+	return filepath.Join(dir, fmt.Sprintf("%s-%x.partial", name, sha256.Sum256([]byte(address))))
+}
+
+func demPartialSize(path, address string) (retained, total int64) {
+	rec, n := readSourcePartial(path)
+	if n == 0 || rec.URL != address || rec.ifRange() == "" || rec.Total > demCompressedLimit {
+		return 0, 0
+	}
+	if st, err := os.Lstat(path); err != nil || time.Since(st.ModTime()) > partialMaxAge {
+		return 0, 0
+	}
+	return n, rec.Total
+}
+
 type demContextReader struct {
 	io.Reader
 	ctx context.Context
@@ -262,11 +306,4 @@ func (r *demContextReader) Read(b []byte) (int, error) {
 		return 0, e
 	}
 	return r.Reader.Read(b)
-}
-
-func (r *demCountingReader) Read(b []byte) (int, error) {
-	n, e := r.Reader.Read(b)
-	*r.count += int64(n)
-	r.update()
-	return n, e
 }

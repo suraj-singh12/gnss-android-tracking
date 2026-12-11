@@ -72,6 +72,7 @@ type prepJobState struct {
 type prepProduct struct {
 	State    string `json:"state"` // waiting, active, done, absent
 	Received int64  `json:"received_bytes"`
+	Retained int64  `json:"retained_bytes,omitempty"` // incomplete and still subject to validation
 	base     int64
 }
 
@@ -599,9 +600,24 @@ func preparationDEMBounds(b [4]float64) [4]float64 {
 	return [4]float64{max(-180, b[0]-halo), max(-56, b[1]-halo), min(180, b[2]+halo), min(60, b[3]+halo)}
 }
 
-// acquireDEMTiles downloads (cache-first) the 1° Skadi tiles covering the
-// bounds through the existing consent-counted machinery and returns the cache
-// file paths for gdalwarp.
+func preparationDEMSourceNames(bounds [4]float64) []string {
+	if bounds[1] < -56 || bounds[3] > 60 {
+		return nil
+	}
+	bounds = preparationDEMBounds(bounds)
+	west, east := int(math.Floor(bounds[0])), int(math.Ceil(bounds[2]))-1
+	south, north := int(math.Floor(bounds[1])), int(math.Ceil(bounds[3]))-1
+	var names []string
+	for lat := south; lat <= north; lat++ {
+		for lon := west; lon <= east; lon++ {
+			names = append(names, tileName(lat, lon))
+		}
+	}
+	return names
+}
+
+// acquireDEMTiles downloads the 1° Skadi tiles through the existing
+// consent-counted machinery and stages verified source files for gdalwarp.
 func (s *Store) acquireDEMTiles(ctx context.Context, p *mapProvider, work string, bounds [4]float64, emit demObserver) ([]string, error) {
 	p.demCache = ""
 	if s.path != ":memory:" {
@@ -610,10 +626,8 @@ func (s *Store) acquireDEMTiles(ctx context.Context, p *mapProvider, work string
 	if bounds[1] < -56 || bounds[3] > 60 {
 		return nil, errDEMNoData // honest coverage limitation; declared missing
 	}
-	bounds = preparationDEMBounds(bounds)
-	west, east := int(math.Floor(bounds[0])), int(math.Ceil(bounds[2]))-1
-	south, north := int(math.Floor(bounds[1])), int(math.Ceil(bounds[3]))-1
-	tileCount := (east - west + 1) * (north - south + 1)
+	names := preparationDEMSourceNames(bounds)
+	tileCount := len(names)
 	if tileCount > 9 {
 		return nil, errors.New("area exceeds nine terrain source tiles — choose a smaller area")
 	}
@@ -621,34 +635,31 @@ func (s *Store) acquireDEMTiles(ctx context.Context, p *mapProvider, work string
 		return nil, err
 	}
 	paths := []string{}
-	for lat := south; lat <= north; lat++ {
-		for lon := west; lon <= east; lon++ {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			name := tileName(lat, lon)
-			address := p.dem + "/" + name[:3] + "/" + name + ".gz"
-			path := filepath.Join(work, name)
-			if p.demCache != "" && stageVerifiedDEMTile(filepath.Join(p.demCache, name), path, address) {
-				emitDEM(emit, DEMProgress{Stage: "verified cached source", Tile: name})
-				paths = append(paths, path)
-				continue
-			}
-			raw, err := p.cachedDEMTile(ctx, name, address, nil, emit)
-			if err != nil {
-				return nil, err
-			}
-			// Stage the verified bytes. A later source can evict this tile
-			// from the shared four-tile cache before the raster stages run.
-			if p.demCache != "" && stageVerifiedDEMTile(filepath.Join(p.demCache, name), path, address) {
-				paths = append(paths, path)
-				continue
-			}
-			if err := os.WriteFile(path, raw, 0600); err != nil {
-				return nil, err
-			}
-			paths = append(paths, path)
+	for _, name := range names {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
+		address := p.dem + "/" + name[:3] + "/" + name + ".gz"
+		path := filepath.Join(work, name)
+		if p.demCache != "" && stageVerifiedDEMTile(filepath.Join(p.demCache, name), path, address) {
+			emitDEM(emit, DEMProgress{Stage: "verified cached source", Tile: name, SourceVerified: true})
+			paths = append(paths, path)
+			continue
+		}
+		raw, err := p.cachedDEMTile(ctx, name, address, nil, emit)
+		if err != nil {
+			return nil, err
+		}
+		// Stage the verified bytes. A later source can evict this tile
+		// from the shared four-tile cache before the raster stages run.
+		if p.demCache != "" && stageVerifiedDEMTile(filepath.Join(p.demCache, name), path, address) {
+			paths = append(paths, path)
+			continue
+		}
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
 	}
 	return paths, nil
 }
@@ -1464,10 +1475,11 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	job.part("terrain")
 	job.set(prepStageTerrain, "acquiring elevation data")
 	hgtPaths, err := s.acquireDEMTiles(ctx, p, work, plan.Bounds, func(ev DEMProgress) {
-		// the job ledger is the single byte authority for every part
-		if t, e := s.transferState(id); e == nil {
+		if ev.SourceRetained != nil {
 			job.mu.Lock()
-			job.state.Received = max(job.state.Received, t.Received)
+			terrain := job.state.Products["terrain"]
+			terrain.Retained = *ev.SourceRetained
+			job.state.Products["terrain"] = terrain
 			job.mu.Unlock()
 		}
 	})
@@ -1666,29 +1678,9 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 		}
 	}
 	cached := regionBytes == 0
-	// terrain/landcover tile counts
-	demBounds := preparationDEMBounds(plan.Bounds)
-	west, east := int(math.Floor(demBounds[0])), int(math.Ceil(demBounds[2]))-1
-	south, north := int(math.Floor(demBounds[1])), int(math.Ceil(demBounds[3]))-1
-	demTiles := (east - west + 1) * (north - south + 1)
-	if plan.Bounds[1] < -56 || plan.Bounds[3] > 60 {
-		demTiles = 0
-	}
-	demCached := 0
-	for lat := south; demTiles > 0 && lat <= north; lat++ {
-		for lon := west; lon <= east; lon++ {
-			name := tileName(lat, lon)
-			path := filepath.Join(cache, name)
-			if st, e := os.Stat(path); e == nil && st.Size() == demRawSize {
-				address := p.dem + "/" + name[:3] + "/" + name + ".gz"
-				if commitment, e := os.ReadFile(path + ".sha256"); e == nil {
-					if sum, e := hashFile(path); e == nil && string(commitment) == sum+"\n"+address {
-						demCached++
-					}
-				}
-			}
-		}
-	}
+	demNames := preparationDEMSourceNames(plan.Bounds)
+	demTiles := len(demNames)
+	demCached, demRemaining, demRetained := demTransferEstimate(p, cache, demNames)
 	pack := s.activePrepPack()
 	packDir := ""
 	if pack != nil {
@@ -1701,8 +1693,7 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	if err != nil {
 		return nil, err
 	}
-	const demTileAvg = 12 << 20 // observed compressed Skadi gzip average, conservative
-	download := regionRemaining + int64(demTiles-demCached)*demTileAvg + landcoverBytes
+	download := regionRemaining + demRemaining + landcoverBytes
 	// storage: compressed source retained in cache plus finished map products;
 	// the products scale with density — conservative fixed class estimates
 	storage := cacheBytes + regionBytes + int64(demTiles)*demRawSize + 240<<20
@@ -1719,7 +1710,8 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	out["region_bytes"] = regionBytes
 	out["region_partial_bytes"] = partialRegion
 	out["region_download_bytes"] = regionRemaining
-	out["dem_download_bytes"] = int64(demTiles-demCached) * demTileAvg
+	out["dem_download_bytes"] = demRemaining
+	out["dem_retained_bytes"] = demRetained
 	out["landcover_download_bytes"] = landcoverBytes
 	out["transfer_limit_bytes"] = mapTransferLimit
 	// one approval covers the one-time preparation tools too

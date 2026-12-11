@@ -500,7 +500,7 @@ func TestMapControlledFailurePreservesPreviouslyValidAssets(t *testing.T) {
 			p.dem = address
 			p.demClient = provider.Client()
 			p.demTestBackoff = time.Millisecond
-			p.demTestAttemptBudget = 50 * time.Millisecond
+			p.demTestStallTimeout = 50 * time.Millisecond
 			m, _ := s.createMapJob(mapCircle{58.6101, -133.8101, 373}, map[string]bool{"elevation": true}, true)
 			j, _ := s.readMapJob(m.ID)
 			c := j.Plan.Chunks[0]
@@ -511,7 +511,7 @@ func TestMapControlledFailurePreservesPreviouslyValidAssets(t *testing.T) {
 			}
 			approveAPI(t, s, p, m.ID, 30_000_000, 200)
 			if kind == "disk limitation" {
-				p.demTestAttemptBudget = 5 * time.Second
+				p.demTestStallTimeout = 5 * time.Second
 				_, err = s.db.Exec(`CREATE TRIGGER dem_disk_fault BEFORE UPDATE OF terrain ON offline_map_chunks WHEN NEW.terrain IS NOT NULL BEGIN SELECT RAISE(ABORT,'injected disk full'); END`)
 				if err != nil {
 					t.Fatal(err)

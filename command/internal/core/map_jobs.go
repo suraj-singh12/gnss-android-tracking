@@ -333,7 +333,7 @@ func (s *Store) acquireMapChunk(ctx context.Context, p *mapProvider, id, key, la
 			if json.Unmarshal(b, &source) == nil {
 				e.SourceURL = source.Provider
 				e.SourceBytes = source.Bytes
-				emitDEM(emit, DEMProgress{Stage: "vector acquired", Bytes: e.SourceBytes})
+				emitDEM(emit, DEMProgress{Stage: "vector acquired", SourceBytes: e.SourceBytes})
 			}
 		}
 	} else {

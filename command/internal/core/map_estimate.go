@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -91,26 +90,35 @@ func (s *Store) regionFor(ctx context.Context, p *mapProvider, bounds [4]float64
 	return g, nil
 }
 
-// demTilesFor counts the Skadi tiles under bounds and how many are cached.
-func (s *Store) demTilesFor(p *mapProvider, bounds [4]float64) (tiles, cached int) {
-	if bounds[1] < -56 || bounds[3] > 60 {
-		return 0, 0
+// demTransferEstimate distinguishes a verified decoded source from a retained
+// compressed prefix. Only successful If-Range retry can reuse that prefix.
+func demTransferEstimate(p *mapProvider, cache string, names []string) (cached int, remaining, retained int64) {
+	if checkPreparationDir(cache) != nil {
+		return 0, int64(len(names)) * demTileEstimateBytes, 0
 	}
-	cache := p.demCache
-	if cache == "" {
-		cache = s.path + ".map-cache"
-	}
-	west, east := int(math.Floor(bounds[0])), int(math.Ceil(bounds[2]))-1
-	south, north := int(math.Floor(bounds[1])), int(math.Ceil(bounds[3]))-1
-	for lat := south; lat <= north; lat++ {
-		for lon := west; lon <= east; lon++ {
-			tiles++
-			if st, e := os.Stat(filepath.Join(cache, tileName(lat, lon))); e == nil && st.Size() == demRawSize {
-				cached++
+	partialDir := filepath.Join(cache, "dem-partials")
+	canReadPartial := checkPreparationDir(partialDir) == nil
+	for _, name := range names {
+		address := p.dem + "/" + name[:3] + "/" + name + ".gz"
+		path := filepath.Join(cache, name)
+		if st, e := os.Lstat(path); e == nil && st.Mode().IsRegular() && st.Size() == demRawSize {
+			if commitment, e := readPreparationCacheRecord(path + ".sha256"); e == nil {
+				if sum, e := hashFile(path); e == nil && string(commitment) == sum+"\n"+address {
+					cached++
+					continue
+				}
 			}
 		}
+		if canReadPartial {
+			if have, total := demPartialSize(demPartialPath(partialDir, name, address), address); have > 0 {
+				retained += have
+				remaining += total - have
+				continue
+			}
+		}
+		remaining += demTileEstimateBytes
 	}
-	return tiles, cached
+	return
 }
 
 func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle, components map[string]bool) (map[string]any, error) {
@@ -165,10 +173,11 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 	out["vector_bytes"] = overpass + region
 	terrain := int64(0)
 	if components["hillshade"] || components["contours"] || components["elevation"] {
-		tiles, cached := s.demTilesFor(p, plan.Bounds)
-		out["dem_tiles"] = tiles
+		cached, remaining, retained := demTransferEstimate(p, s.path+".map-cache", plan.SourceTiles)
+		out["dem_tiles"] = len(plan.SourceTiles)
 		out["dem_cached"] = cached
-		terrain = int64(tiles-cached) * demTileEstimateBytes
+		out["dem_retained_bytes"] = retained
+		terrain = remaining
 	}
 	out["terrain_bytes"] = terrain
 	total := overpass + region + terrain

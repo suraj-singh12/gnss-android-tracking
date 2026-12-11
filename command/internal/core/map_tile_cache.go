@@ -6,7 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,11 +15,60 @@ import (
 )
 
 const mapSourceCacheBudget = 4 * demRawSize
+const demPartialCount = 4
+
+func (p *mapProvider) openDEMPartial(name, address string) (string, func(), error) {
+	if !hgtName.MatchString(name) {
+		return "", nil, errors.New("invalid DEM source tile name")
+	}
+	if p.demCache == "" {
+		dir, err := os.MkdirTemp("", "gnss-dem-")
+		if err != nil {
+			return "", nil, err
+		}
+		return demPartialPath(dir, name, address), func() { _ = os.RemoveAll(dir) }, nil
+	}
+	if err := ownedPreparationDir(p.demCache); err != nil {
+		return "", nil, err
+	}
+	dir := filepath.Join(p.demCache, "dem-partials")
+	if err := ownedPreparationDir(dir); err != nil {
+		return "", nil, err
+	}
+	path := demPartialPath(dir, name, address)
+	cleanupPartials(dir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", nil, err
+	}
+	var other []os.FileInfo
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".partial") || entry.Name() == filepath.Base(path) {
+			continue
+		}
+		if info, err := entry.Info(); err == nil {
+			other = append(other, info)
+		}
+	}
+	sort.Slice(other, func(i, j int) bool { return other[i].ModTime().Before(other[j].ModTime()) })
+	for len(other) >= demPartialCount {
+		old := filepath.Join(dir, other[0].Name())
+		if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", nil, err
+		}
+		_ = os.Remove(old + ".json")
+		other = other[1:]
+	}
+	return path, func() {}, nil
+}
 
 func (p *mapProvider) cachedDEMTile(ctx context.Context, name, address string, report *DEMReport, emit demObserver) ([]byte, error) {
 	path := filepath.Join(p.demCache, name)
 	cacheWritable := true
 	if p.demCache != "" {
+		if err := checkPreparationDir(p.demCache); err != nil {
+			return nil, err
+		}
 		entries, _ := os.ReadDir(p.demCache)
 		for _, entry := range entries {
 			if strings.HasSuffix(entry.Name(), ".tmp") && hgtName.MatchString(strings.TrimSuffix(entry.Name(), ".tmp")) {
@@ -31,16 +80,11 @@ func (p *mapProvider) cachedDEMTile(ctx context.Context, name, address string, r
 	}
 	if p.demCache != "" {
 		var raw []byte
-		stat, e := os.Stat(path)
-		if e == nil && stat.Size() == demRawSize {
+		stat, e := os.Lstat(path)
+		if e == nil && stat.Mode().IsRegular() && stat.Size() == demRawSize {
 			raw, e = os.ReadFile(path)
 		}
-		var hash []byte
-		file, he := os.Open(path + ".sha256")
-		if he == nil {
-			hash, he = io.ReadAll(io.LimitReader(file, 4096))
-			file.Close()
-		}
+		hash, he := readPreparationCacheRecord(path + ".sha256")
 		sum := sha256.Sum256(raw)
 		if e == nil && he == nil && len(raw) == demRawSize && hex.EncodeToString(sum[:])+"\n"+address == string(hash) {
 			if err := ctx.Err(); err != nil {
@@ -52,7 +96,7 @@ func (p *mapProvider) cachedDEMTile(ctx context.Context, name, address string, r
 			// no Bytes here: nothing was transferred. Emitting the raw tile size
 			// would charge the job's download accounting for bytes the cache
 			// already held — cache reuse must read as zero download.
-			emitDEM(emit, DEMProgress{Stage: "verified cached source", Tile: name})
+			emitDEM(emit, DEMProgress{Stage: "verified cached source", Tile: name, SourceVerified: true})
 			return raw, nil
 		}
 		// Discard invalid disposable entries before replacement (also works on Windows).
@@ -78,8 +122,8 @@ func (p *mapProvider) cachedDEMTile(ctx context.Context, name, address string, r
 	var files []item
 	var total int64
 	for _, entry := range entries {
-		if filepath.Ext(entry.Name()) == ".hgt" {
-			if stat, e := entry.Info(); e == nil {
+		if hgtName.MatchString(entry.Name()) {
+			if stat, e := entry.Info(); e == nil && stat.Mode().IsRegular() {
 				total += stat.Size()
 				files = append(files, item{entry.Name(), stat.ModTime(), stat.Size()})
 			}
@@ -97,11 +141,12 @@ func (p *mapProvider) cachedDEMTile(ctx context.Context, name, address string, r
 		total -= f.size
 	}
 	sum := sha256.Sum256(raw)
-	if os.WriteFile(path+".tmp", raw, 0600) == nil {
-		if os.Rename(path+".tmp", path) == nil {
-			_ = os.WriteFile(path+".sha256", []byte(hex.EncodeToString(sum[:])+"\n"+address), 0600)
-		}
+	if err := writePreparationCacheFile(p.demCache, path, raw); err != nil {
+		return nil, err
 	}
-	_ = os.Remove(path + ".tmp")
+	if err := writePreparationCacheFile(p.demCache, path+".sha256", []byte(hex.EncodeToString(sum[:])+"\n"+address)); err != nil {
+		return nil, err
+	}
+	discardPartial(demPartialPath(filepath.Join(p.demCache, "dem-partials"), name, address))
 	return raw, nil
 }

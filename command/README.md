@@ -39,8 +39,9 @@ The same Get a Map flow serves the default (legacy, Format 1) launch and the
 3. **One approval.** The size card shows the estimated total and its parts. Legacy
    (`/local/map-estimate`) adds the Overpass attempt for each area not yet on this
    Command (at most 20 MiB read per area), the regional extract downloaded when
-   Overpass fails (only its remainder if part is kept), and uncached terrain tiles at
-   their observed average. Because an Overpass attempt can be followed by the
+   Overpass fails (only its remainder if part is kept), and unique uncached terrain
+   sources at their observed average or the remaining bytes of a validator-bound
+   partial. Because an Overpass attempt can be followed by the
    regional fallback in the same download, the figure is their sum. It is labelled an
    estimate, not a limit: Overpass usually sends far less and a Retry tries Overpass
    again. An estimate above 1 GB is not refused in legacy mode; the card says the
@@ -52,8 +53,10 @@ The same Get a Map flow serves the default (legacy, Format 1) launch and the
    prompt and stops only at the hard limit. Disk admission, integrity checks and
    cancellation are unchanged.
 4. **Progress.** One segmented bar from bytes the job ledger actually received:
-   green done, orange active, grey waiting; processing steps without byte counts show
-   no percentage. Parts served from verified local data show as already on this Command.
+   green done, orange active, grey waiting. Processing steps without byte counts show
+   no percentage. Prior attempts stay in the cumulative total. A retained compressed
+   prefix is shown separately as unverified, and verified local data shows as already
+   on this Command.
 5. **Completion** opens **My Maps** with *Map download finished* and the new map tagged
    **New**. The active map is not changed; selecting the new row uses it. Source voids
    or absent products are stated as a coverage limitation.
@@ -61,6 +64,7 @@ The same Get a Map flow serves the default (legacy, Format 1) launch and the
    **Retry**. Retry continues the unchanged acquisition with the same approval: legacy
    reuses every completed chunk and resumes an interrupted regional extract; enhanced
    reuses the verified cache, resumes the extract and resumes the tools download.
+   In both modes, elevation resumes if Skadi still serves the same representation.
    Changing the area discards the Retry. A legacy job keeps its partial row in My Maps
    until Retry completes it; nothing incomplete is reported as finished.
 
@@ -85,7 +89,8 @@ Retain OSM ODbL and the complete Skadi multi-source notice when redistributing.
 
 Budgets are explicit: 2,048 plan chunks, 256 MiB total chunk assets, 20 MiB/100,000
 coordinates per vector chunk, 257² samples per terrain crop, four verified full HGT
-source files (about 99 MiB) in `<database>.map-cache`, and a 128 MiB free-disk reserve
+source files (about 99 MiB) in `<database>.map-cache`, up to four compressed
+partial files (26 MiB each, with seven-day retention), and a 128 MiB free-disk reserve
 plus 40 MiB working allowance before each acquisition. A large envelope exceeding
 plan/DEM storage bounds is refused with the actual chunk count; there is no preset
 radius substitution. Source transfer sizes are unknown until observed; the preview
@@ -482,8 +487,8 @@ poller. Each tile has at most three attempts for transient transport failures an
 HTTP 408/429/500/502/503/504. Backoff is 1 then 2 seconds; longer `Retry-After` up to
 30 seconds is respected. Longer/invalid cooldowns stop automatic retries. Permanent
 403/404/401/400, coverage, invalid gzip/CRC and invalid elevation errors are not
-retried. TCP/TLS budgets are 10 seconds each, response headers 20 seconds, a complete
-tile attempt 120 seconds, and the overall acquisition six minutes. In-memory
+retried. TCP/TLS budgets are 10 seconds each, response headers 20 seconds, body
+idle time 90 seconds and overall terrain acquisition 30 minutes. In-memory
 decoding/cropping has a ten-second processing limit, SQLite save five seconds.
 The extended response deadline applies only to terrain downloads; OSM, ingestion,
 GNSS, SOS and recording deadlines are unchanged. Cancel aborts the actual request.
@@ -527,6 +532,14 @@ report, including the attempt/stage timings. The previously verified defect was
 misclassification of network read deadlines as corrupt gzip; the operator's slow
 network/provider cause remains unverified. Codex Cloud provider CONNECT HTTP 403
 is a separate access-policy blocker, not reproduction of the field timeout.
+
+Both Get a Map modes stage compressed Skadi bytes on disk. The body idle
+watchdog resets when bytes arrive. Enhanced preparation retains its own job deadline.
+Retry reuses a prefix only when its URL, representation validator and exact range
+match. A full response starts a replacement from zero and every read stays in the
+original allowance. The complete gzip and native HGT shape must validate before
+publishing a source for reuse. A 5 km acquisition can span nine local processing
+areas yet need only one source, as at **27.37681, 88.77247**.
 
 [Skadi format](https://github.com/tilezen/joerd/blob/master/docs/formats.md):
 WGS84/EPSG:4326, EGM96 integer metre heights, north-first rows, big-endian int16,
