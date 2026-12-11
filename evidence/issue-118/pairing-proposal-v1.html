@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GNSS pairing proposal v1</title>
+<style>
+  :root{color-scheme:light;--canvas:#eaf0f2;--panel:#fff;--line:#ced9dd;--ink:#17292e;--sub:#50616a;--soft:#f0f5f5;--accent:#17624a;--on:#fff;--error:#922c38}
+  :root[data-theme=night]{color-scheme:dark;--canvas:#10191b;--panel:#192629;--line:#405459;--ink:#e8f2f2;--sub:#b4c6cc;--soft:#223437;--accent:#9cdbb7;--on:#10261c;--error:#ffadb5}
+  *{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}main{max-width:1120px;padding:clamp(16px,3vw,36px);margin:auto}h1,h2,h3,p{margin:0}h1{font-size:clamp(1.55rem,4vw,2.4rem);letter-spacing:-.03em}h2{font-size:1.3rem}h3{font-size:1.06rem}
+  .intro,.surface-head,.body,fieldset{display:grid;gap:12px}.intro{margin-bottom:24px}.muted,small{color:var(--sub)}.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.grid{display:grid;grid-template-columns:1.55fr minmax(0,1fr);align-items:start;gap:20px}.surface{min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--panel);overflow:hidden}.surface-head,.body{padding:clamp(14px,3vw,24px)}.surface-head{background:var(--soft);border-bottom:1px solid var(--line);gap:3px}
+  button,input,select{min-height:44px;background:var(--panel);color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:9px;padding:8px 13px}button{cursor:pointer;font-weight:650}button.primary{background:var(--accent);border-color:var(--accent);color:var(--on)}button:hover:not(:disabled){filter:brightness(.94)}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:3px}.code{background:var(--soft);padding:12px 14px;border-radius:9px;overflow-wrap:anywhere;font:700 clamp(1.15rem,3vw,1.65rem)/1.4 ui-monospace,monospace;letter-spacing:.17em;user-select:all}.error{color:var(--error);font-weight:650}.phone .body{gap:14px}.field{display:grid;gap:5px}.field input,.field select{width:100%;min-width:0}.note{font-size:.9rem}.status{font-weight:650;color:var(--accent)}.simulator{border-top:1px solid var(--line);margin-top:24px;padding-top:14px}.simulator .actions{margin-top:10px}strong{overflow-wrap:anywhere}
+  @media(max-width:700px){.grid{grid-template-columns:1fr}.surface .actions>*{flex:1 1 140px}.tabs{gap:12px}} @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body><main>
+  <header class="intro">
+    <h1>Pair a phone with Command</h1>
+    <p class="muted">Interactive proposal v1 · GNSS #118 · Simulation using sample devices</p>
+    <div class="actions"><button id="appearance" type="button" aria-pressed="false">Night appearance</button></div>
+  </header>
+  <div class="grid">
+    <section class="surface" aria-labelledby="command-title">
+      <header class="surface-head"><h2 id="command-title">Phone controls</h2><p class="muted note">Command · Survey laptop</p></header>
+      <div id="command" class="body"></div>
+    </section>
+    <section class="surface phone" aria-labelledby="phone-title">
+      <header class="surface-head"><h2 id="phone-title">Command access</h2><p class="muted note">GNSS Tracking · Ridge team</p></header>
+      <div id="phone" class="body"></div>
+    </section>
+  </div>
+  <section class="simulator" aria-labelledby="simulation-title">
+    <h2 id="simulation-title">Try recovery paths</h2>
+    <div class="actions"><button data-demo="expired">Expire code</button><button data-demo="lost">Lose connection</button><button data-demo="replacement">Open as an enrolled phone</button><button data-demo="reset">Reset example</button></div>
+  </section>
+</main>
+<script>
+  const command = document.querySelector('#command');
+  const phone = document.querySelector('#phone');
+  const code = 'RK7M4H2Q';
+  let step = 'idle', existing = false, issue = '';
+  const button = (action, label, primary = false) => '<button type="button" data-action="'+action+'"'+(primary?' class="primary"':'')+'>'+label+'</button>';
+  const actions = (...items) => '<div class="actions">'+items.join('')+'</div>';
+  function render(focus) {
+    const current = existing ? '<p class="status">Enrolled · Base laptop</p>' : '<p class="muted">Not enrolled · 192.168.4.1:8080</p>';
+    const cancel = button('cancel','Cancel');
+    const entered = ['review','authorize','confirming','done'].includes(step);
+    const waiting = step === 'code';
+    command.innerHTML = step === 'done' ? '<h3>Ridge team</h3><p class="status" role="status">Enrolled</p><p class="note muted">Command will verify authenticated contact on the next exchange.</p>'+actions(button('start','Pair another phone',true)) :
+      step === 'confirming' ? '<h3>Ridge team</h3><p role="status">Checking that both devices saved enrollment.</p>' :
+      step === 'authorize' ? '<h3>Ridge team</h3><p role="status">Waiting for the phone to authorize Survey laptop.</p>'+actions(cancel) :
+      step === 'review' ? '<h3>Ridge team wants to pair</h3><p>Allow remote controls for this phone?</p>'+actions(button('approve','Approve phone',true),cancel) :
+      waiting ? '<h3>Pair a phone</h3><p>Enter this code in Command access on the phone.</p><div class="code" aria-label="R K 7 M 4 H 2 Q">'+code+'</div><p class="muted note">Expires after 2 minutes.</p>'+actions(cancel) :
+      '<h3>Pair a phone</h3><p class="muted">Create a one-time code for a phone on this LAN.</p>'+actions(button('start','Create pairing code',true));
+    phone.innerHTML = step === 'done' ? '<p class="status" role="status">Enrolled · Survey laptop</p><p class="note muted">Authenticated contact pending.</p>' :
+      step === 'confirming' ? current+'<p role="status"'+(issue?' class="error"':'')+'>'+(issue || 'Saving authorization…')+'</p>'+actions(button('ack','Check status',true)) :
+      step === 'authorize' ? current+'<h3>Authorize Survey laptop?</h3><p>Command can send tracking instructions and phone alerts.</p>'+actions(button('authorize',existing?'Replace enrollment':'Authorize Command',true),cancel) :
+      step === 'review' ? current+'<p role="status">Waiting for approval on Survey laptop.</p>'+actions(cancel) :
+      current + '<form id="entry" class="intro"><label class="field">Pairing code<input name="code" maxlength="8" required spellcheck="false" autocomplete="off" autocapitalize="characters" aria-describedby="code-help"></label><p id="code-help" class="muted note">Enter the code from Phone controls on your Command laptop.</p>'+(issue?'<p class="error" role="alert">'+issue+'</p>':'')+actions('<button type="submit" class="primary">Continue</button>',cancel)+'</form>';
+    if (focus) document.querySelector(focus)?.focus();
+  }
+  document.addEventListener('submit', (e) => {
+    if (e.target.id !== 'entry') return;
+    e.preventDefault();
+    if (step !== 'code') { issue = 'Create a new code in Command before pairing.'; render('[name=code]'); return; }
+    if (new FormData(e.target).get('code').toUpperCase() !== code) {
+      issue = 'That code did not match. Check the code shown in Command.';
+      render('[name=code]');
+      document.querySelector('[name=code]').setAttribute('aria-invalid','true');
+      return;
+    }
+    issue = ''; step = 'review'; render('[data-action=approve]');
+  });
+  document.addEventListener('click', (e) => {
+    const action = e.target.dataset.action;
+    const demo = e.target.dataset.demo;
+    if (action === 'start') { issue = ''; step = 'code'; render('[name=code]'); }
+    if (action === 'cancel') { issue = ''; step = 'idle'; render('[data-action=start]'); }
+    if (action === 'approve') { step = 'authorize'; render('[data-action=authorize]'); }
+    if (action === 'authorize') { step = 'confirming'; render('[data-action=ack]'); }
+    if (action === 'ack') { step = 'done'; render('[data-action=start]'); }
+    if (demo === 'expired') { step = 'idle'; issue = 'The code expired. Create a new code in Command.'; render('[data-action=start]'); }
+    if (demo === 'lost') { step = 'confirming'; issue = 'Connection lost. Rejoin the LAN and check status.'; render('[data-action=ack]'); }
+    if (demo === 'replacement') { step = 'idle'; existing = true; issue = ''; render('[data-action=start]'); }
+    if (demo === 'reset') { step = 'idle'; existing = false; issue = ''; render('[data-action=start]'); }
+  });
+  document.querySelector('#appearance').addEventListener('click', (e) => {
+    const night = document.documentElement.dataset.theme !== 'night';
+    document.documentElement.dataset.theme = night ? 'night' : 'day';
+    e.target.setAttribute('aria-pressed',String(night));
+    e.target.textContent = night?'Day appearance':'Night appearance';
+  });
+  render();
+</script>
+</body></html>
