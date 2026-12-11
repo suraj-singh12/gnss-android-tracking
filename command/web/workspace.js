@@ -371,7 +371,7 @@
   {
     const body = $("phone-control").querySelector(".dialog-body");
     const panels = {
-      enrollment: [body.querySelector(".control-identity"), $("control-enrollment"), $("control-credential"), body.querySelector(".control-enrollment-help")],
+      enrollment: [body.querySelector(".control-identity"), $("control-enrollment"), $("control-pairing"), body.querySelector(".control-enrollment-help")],
       results: [body.querySelector(".control-results-filter"), $("control-history"), body.querySelector(".control-results-help")],
     };
     const tabs = document.createElement("div");

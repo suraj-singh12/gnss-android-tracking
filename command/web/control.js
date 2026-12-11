@@ -11,36 +11,69 @@ async function controlPost(action, payload) {
   return value;
 }
 function controlError(error) { $("control-status").textContent = error.message; }
-// #89: the credential stays in the canonical gnss1 wire format. The display only groups it for
-// reading (one part per line, secret in blocks of 8); Copy always copies the canonical string.
-let shownCredential = null;
-function groupCredential(credential) {
-  const [prefix, authority, device, enrollment, secret] = credential.split(":");
-  return [`${prefix}:${authority}:`, `${device}:`, `${enrollment}:`, secret.match(/.{1,8}/g).join(" ")].join("\n");
+let pairingView = {};
+let pairingBusy = false;
+let pairingPolling = false;
+function renderPairing(view) {
+  const stage = view.stage || "idle";
+  const defaultNote = "Create a one-time code for a phone on this LAN.";
+  const notes = {
+    code: "Enter this code in Command access on the phone. The code expires after 2 minutes.",
+    review: `${view.phone} wants to pair. Allow remote controls for this phone?`,
+    approved: `Waiting for ${view.phone} to authorize Command.`,
+    done: `${view.phone} is enrolled. Authenticated contact is pending.`,
+  };
+  const note = notes[stage] || defaultNote;
+  if ($("control-pairing-note").textContent !== note) $("control-pairing-note").textContent = note;
+  const code = $("control-pairing-code");
+  code.textContent = stage === "code" ? view.code : "";
+  code.hidden = stage !== "code";
+  $("control-pair-start").hidden = !["idle", "done"].includes(stage);
+  $("control-pair-approve").hidden = stage !== "review";
+  $("control-pair-cancel").hidden = !["code", "review", "approved"].includes(stage);
 }
-function hideCredential() {
-  shownCredential = null;
-  $("control-credential-value").textContent = "";
-  $("control-credential-for").textContent = "";
-  $("control-credential-status").textContent = "";
-  $("control-credential").hidden = true;
+async function refreshPairing() {
+  if (pairingBusy || pairingPolling || !$("phone-control").open ||
+      $("control-pairing").classList.contains("view-hidden")) return;
+  pairingPolling = true;
+  try {
+    const response = await fetch("/local/control/pair", {cache:"no-store"});
+    if (!response.ok) throw Error("Pairing status unavailable.");
+    const fresh = await response.json();
+    if (!$("phone-control").open || pairingBusy) return;
+    if (fresh.stage === "idle" && pairingView.stage === "done") return;
+    pairingView = fresh;
+    renderPairing(pairingView);
+    if (fresh.stage === "done") await refreshControl();
+  } catch (error) {
+    $("control-pair-error").textContent = error.message;
+  } finally {
+    pairingPolling = false;
+  }
 }
-function showCredential(name, device, credential) {
-  shownCredential = credential;
-  $("control-credential-for").textContent = `For ${name} · Phone ID ${device}. Compare it with the phone ID in Android Settings, Command access.`;
-  $("control-credential-value").textContent = groupCredential(credential);
-  $("control-credential-status").textContent = "";
-  $("control-credential").hidden = false;
-  $("control-credential").scrollIntoView({block: "nearest"});
-  $("control-credential-copy").focus();
+async function changePairing(action) {
+  if (pairingBusy) return;
+  pairingBusy = true;
+  $("control-pair-error").textContent = "";
+  try {
+    await controlPost(`pair/${action}`, {session:pairingView.session || ""});
+    pairingView = {};
+  } catch (error) {
+    $("control-pair-error").textContent = error.message;
+  } finally {
+    pairingBusy = false;
+    await refreshPairing();
+  }
 }
-$("control-credential-copy").onclick = async () => {
-  if (!shownCredential) return;
-  try { await navigator.clipboard.writeText(shownCredential); $("control-credential-status").textContent = "Copied. Paste it on the phone, then hide it here."; }
-  catch (_) { $("control-credential-status").textContent = "Copy unavailable; select the credential above. Spaces and line breaks are ignored on the phone."; }
-};
-$("control-credential-hide").onclick = hideCredential;
-$("phone-control").addEventListener("close", hideCredential);
+for (const action of ["start", "approve", "cancel"]) {
+  $(`control-pair-${action}`).onclick = () => changePairing(action);
+}
+$("phone-control").addEventListener("close", () => {
+  pairingView = {};
+  renderPairing(pairingView);
+  $("control-pair-error").textContent = "";
+});
+setInterval(refreshPairing, 900);
 async function refreshControl() {
   const response = await fetch("/local/control");
   if(!response.ok) throw new Error("Phone control state unavailable");
@@ -76,17 +109,8 @@ async function refreshControl() {
     const stale = !seen || requestAge < 0 || requestAge >= 30000;
     const tag = el("span", !enrollment ? "Not enrolled" : !enrollment.enabled ? "Revoked" : stale ? "Stale" : "Verified", "soft-tag" + (enrollment?.enabled && !stale ? "" : " warn"));
     const actions = el("div", undefined, "control-status-actions");
-    const enroll = el("button", enrollment ? "Replace credential" : "Enroll remote control");
-    enroll.type="button";
-    enroll.onclick=async()=>{try {
-      if(!confirm(`Verify phone UUID ${id} directly in Android Settings. Generate a private credential? Replacing it revokes previous authorization. Saved history is retained.`))return;
-      const value=await controlPost("enroll",{device:id,confirmed:true});
-      // Deliberately shown only in this local panel until hidden/closed; no storage/log.
-      showCredential(name, id, value.credential);
-      await refreshControl();
-    }catch(error){controlError(error);}};
-    actions.append(tag, enroll);
-    if(enrollment?.enabled){const revoke=el("button","Revoke");revoke.type="button";revoke.onclick=async()=>{try{if(confirm(`Revoke remote authorization for ${id}? In-flight effects remain uncertain.`)){await controlPost("revoke",{device:id,confirmed:true});controlTargets.delete(id);if(shownCredential?.split(":")[2]===id)hideCredential();await refreshControl();}}catch(error){controlError(error);}};actions.append(revoke);}
+    actions.append(tag);
+    if(enrollment?.enabled){const revoke=el("button","Revoke");revoke.type="button";revoke.onclick=async()=>{try{if(confirm(`Revoke remote authorization for ${id}? In-flight effects remain uncertain.`)){await controlPost("revoke",{device:id,confirmed:true});controlTargets.delete(id);await refreshControl();}}catch(error){controlError(error);}};actions.append(revoke);}
     row.append(info, actions);
     enrollList.append(row);
   }

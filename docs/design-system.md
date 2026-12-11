@@ -54,13 +54,11 @@ issues; burgundy for Emergency; neutral for Appearance) (Issue #73):
   fields); Save / Cancel appear only when a field differs from the saved value.
 - *Command access* (`FLAG_SECURE`): a status group (Status pill, Authenticated contact
   when enrolled or disabled, Saved Command address when not enrolled). Not enrolled:
-  **Enroll this phone** group with three numbered steps (phone ID shown once, monospaced,
-  with Copy phone ID) and the private credential (masked field, **Paste** action that reads
-  the clipboard only on tap, one inline line under the field: a public-facts preview such
-  as "Ready to review · for this phone" or one specific reason: empty, not a credential,
-  unreadable characters, incomplete, damaged/extra text, different phone; #89),
-  **Review & authorize** → review dialog
-  → Authorize, then a Trust group (Last verified response, About trust disclosure). When
+  **Pair this phone** group with one eight-character code field, inline feedback and
+  **Continue**. Command approves the claimant in Phone controls before Android opens
+  the named Command review dialog. Android's **Authorize Command** confirms the binding,
+  and **Check status** checks a pending authorization after an interrupted reply (#118).
+  Next is a Trust group (Last verified response, About trust disclosure). When
   enrolled the trust rows and **Recheck** join the status group, and an **Identity** group
   shows each ID once (monospaced, full width, Copy) plus the saved address. One
   **Evidence & rejection reasons** disclosure (#90): a list row whose subtitle summarises
@@ -68,8 +66,9 @@ issues; burgundy for Emergency; neutral for Appearance) (Issue #73):
   result* and one row per canonical rejection reason (plain title, code, count, latest
   `d MMM · HH:mm UTC`) that opens the existing Activity record sheet, or *Security
   rejections · None*; the trust note is a footer. Facts with their own rows on the page
-  (IDs, address, contact state, last verified response) are not repeated there. **Change access** rows (Re-enroll, Disable,
-  each confirmed) appear only when an enrollment exists or access is disabled.
+  (IDs, address, contact state, last verified response) are not repeated there. **Change access** rows
+  appear when an enrollment exists or access is disabled. Pairing again confirms replacement
+  in the review. Disable retains its explicit confirmation.
 - *Tracking policy*: segmented reporting interval 5 / 10 / 30 / 60 s / Custom (5–86 400 s
   in multiples of 5, inline error under the Seconds field) with its own Save bar; Storage
   (Adaptive storage switch; saving/fallback status only when it is not plain ON/OFF);
@@ -449,8 +448,10 @@ The individual party shortcut opens the same shared control dialog. Legacy repor
 forms remain for unenrolled v1 peers; enrolled phones use authenticated controls.
 No historical recording/import/Travel Back object can issue live instructions.
 
-Android Settings reuses endpoint/enrollment and adds explicit private provisioning,
-visible phone UUID and local Disable. Diagnostics → Command Instructions uses the
+Command's **Enrollment** tab creates a short code and reviews the requesting phone.
+Android Settings uses its saved endpoint and asks the operator to authorize the
+named Command. Technical identity and local Disable remain in Command access.
+Diagnostics → Command Instructions uses the
 same canonical Room journal for chronological stages, filter/expand/copy and ZIP.
 Security-denied attempts carry local event IDs; absent offline commands have no
 invented phone record. Existing Tracking and SOS geometry/behavior stays intact;

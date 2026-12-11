@@ -115,23 +115,19 @@ async function wait(check) {
   const credentials=new Map(), confirmations=[];
   page.on("dialog",async dialog=>{if(dialog.type()==="prompt")provisioningPrompts++;else confirmations.push(dialog.message());await dialog.accept();});
 
-  await page.locator("#control-enrollment button").first().click();
-  // #89: the credential is shown in the in-page panel (no browser prompt); Copy yields the
-  // canonical gnss1 string while the display is grouped for reading.
-  await page.locator("#control-credential").waitFor({state:"visible"});
+  await page.locator("#control-pair-start").click();
+  const code = page.locator("#control-pairing-code");
+  await code.waitFor({state:"visible"});
+  assert.match((await code.textContent()).trim(), /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/);
   assert.equal(provisioningPrompts,0);
-  await page.locator("#control-credential-copy").click();
-  const copied=await page.evaluate(()=>navigator.clipboard.readText());
-  assert.match(copied,/^gnss1:[0-9a-f-]{36}:[0-9a-f-]{36}:[0-9a-f-]{36}:[0-9a-f]{64}$/);
-  const shown=await page.locator("#control-credential-value").textContent();
-  assert.notEqual(shown,copied);
-  assert.equal(shown.replace(/\s/g,""),copied);
-  credentials.set(copied.split(":")[2],copied);
-  await page.locator("#control-credential-hide").click();
-  assert.equal(await page.locator("#control-credential").isVisible(),false);
-  assert.equal(await page.locator("#control-credential-value").textContent(),"");
-  // Enroll remaining phones through the same production local API.
-  for(const id of ids){const v=await (await fetch(local+"/local/control")).json();if(!v.phones[id]){const enrolled=await post("control/enroll",{device:id,confirmed:true});credentials.set(id,enrolled.credential);}}
+  assert.equal((await page.locator("#phone-control").innerText()).includes("gnss1:"),false);
+  assert.equal(await page.locator("#control-pair-approve").isVisible(),false);
+  await page.locator("#control-pair-cancel").click();
+  await code.waitFor({state:"hidden"});
+  assert.equal(await code.textContent(),"");
+  // Seed already-enrolled older phones for the protected control and receipt
+  // checks. The real short-code client/server exchange runs in the bridge.
+  for(const id of ids){const enrolled=await post("control/enroll",{device:id,confirmed:true});credentials.set(id,enrolled.credential);}
   await page.locator("#phone-tab-send").click();
   await page.locator("#control-recipients").selectOption("all");
   await wait(async()=>await page.locator("#control-phones input:checked").count()===20);

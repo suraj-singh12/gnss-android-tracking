@@ -19,6 +19,10 @@ on:
         description: Run the integrated job when the other standard jobs already passed
         type: boolean
         default: false
+      reuse_provider_evidence:
+        description: Skip provider downloads when exact terrain provider evidence already exists
+        type: boolean
+        default: false
       terrain_source_only:
         description: Qualify only the #118 Skadi source and safe resume, without building application artifacts
         type: boolean
@@ -95,7 +99,7 @@ jobs:
           ref: ${{ env.SOURCE_REVISION }}
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24.7"
+          go-version-file: command/go.mod
           cache-dependency-path: command/go.sum
       - uses: actions/setup-node@v4
         with:
@@ -128,7 +132,7 @@ jobs:
           path: ${{ runner.temp }}/map-software-evidence
           if-no-files-found: error
   dem-provider:
-    if: ${{ !inputs.qualification_only && !inputs.integrated_only && !inputs.terrain_source_only }}
+    if: ${{ !inputs.qualification_only && !inputs.integrated_only && !inputs.terrain_source_only && !inputs.reuse_provider_evidence }}
     # Live public providers (AWS Terrain Tiles, Geofabrik, Overpass) are outside our control.
     # Their failures are reported as warnings, not errors; map-software-acceptance is the
     # required map gate. Evidence is still uploaded.
@@ -147,7 +151,7 @@ jobs:
           node-version: "22"
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24.7"
+          go-version-file: command/go.mod
           cache-dependency-path: command/go.sum
       - name: Acquire and decode real public DEM
         id: dem_acquire
@@ -242,10 +246,10 @@ jobs:
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24.7"
+          go-version-file: command/go.mod
           cache-dependency-path: command/go.sum
       - uses: actions/setup-node@v4
         with:
@@ -391,6 +395,16 @@ jobs:
             go version -m "$binary" | grep -F 'vcs.modified=false'
           done
           cp android/app/build/outputs/apk/debug/app-debug.apk "$ASSET_DIR/GNSS-Tracker-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$ASSET_DIR/GNSS-Tracker-debug.apk" | tee "$ASSET_DIR/android-alignment.txt"
+          python3 - "$ASSET_DIR/GNSS-Tracker-debug.apk" <<'PY'
+          import sys, zipfile
+          expected = {f"lib/{abi}/libgnss_pairing.so" for abi in ("armeabi-v7a", "arm64-v8a", "x86", "x86_64")}
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              actual = {n for n in apk.namelist() if n.endswith("/libgnss_pairing.so")}
+              assert actual == expected, actual
+              assert all(apk.getinfo(n).compress_type == zipfile.ZIP_STORED for n in actual)
+          print("Pairing APK contains all four API 26 ABIs, stored uncompressed")
+          PY
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$ASSET_DIR/GNSS-Tracker-debug.apk" | tee "$ASSET_DIR/android-package.txt"
           grep -F "package: name='org.gnss.tracking'" "$ASSET_DIR/android-package.txt"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$ASSET_DIR/GNSS-Tracker-debug.apk" | tee "$ASSET_DIR/android-signing.txt"
@@ -508,7 +522,11 @@ jobs:
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: command/go.mod
+          cache-dependency-path: command/go.sum
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --console=plain

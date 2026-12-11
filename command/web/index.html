@@ -75,19 +75,23 @@
     <dialog id="phone-control" aria-labelledby="phone-control-title">
       <div class="dialog-heading"><div class="dialog-title"><h1 id="phone-control-title">Phone controls</h1><p class="dialog-sub">Authenticated per-phone commands, enrollment and durable results</p></div><button data-close="phone-control" aria-label="Close phone controls"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
       <section class="control-identity" aria-label="Public Command identity">
-        <p class="note">The Command ID is public identity, not the enrollment secret. Verify each phone UUID on Android and transfer its per-phone credential privately. Network contact alone does not establish trust.</p>
+        <p class="note">The Command ID is public identity. Pairing proves the code before either device authorizes control.</p>
         <div class="formrow"><span class="form-label">Command ID · public</span><p id="control-authority">Command ID unavailable</p></div>
         <div class="control-identity-actions"><button id="control-copy-authority" type="button" disabled>Copy Command ID</button><span id="control-copy-status" role="status"></span></div>
       </section>
       <div id="control-enrollment" aria-label="Phone enrollment"></div>
-      <section id="control-credential" class="control-credential" aria-labelledby="control-credential-title" hidden>
-        <h2 id="control-credential-title">Private credential</h2>
-        <p id="control-credential-for" class="control-credential-for"></p>
-        <code id="control-credential-value" class="control-credential-value" aria-describedby="control-credential-guide"></code>
-        <div class="control-identity-actions"><button id="control-credential-copy" type="button" class="primary">Copy credential</button><button id="control-credential-hide" type="button">Done · hide credential</button><span id="control-credential-status" role="status"></span></div>
-        <p id="control-credential-guide" class="note">Transfer privately: on the phone open Settings, then Command access, and tap Paste or type it. Spaces and line breaks are ignored; letter case does not matter. Do not send it by chat, email, cloud clipboard sync or any LAN service. It is not shown again after you hide it or close Phone controls.</p>
+      <section id="control-pairing" class="control-credential" aria-labelledby="control-pairing-title">
+        <h2 id="control-pairing-title">Pair a phone</h2>
+        <p id="control-pairing-note" class="note" role="status">Create a one-time code for a phone on this LAN.</p>
+        <code id="control-pairing-code" class="control-credential-value" hidden></code>
+        <div class="control-identity-actions">
+          <button id="control-pair-start" type="button" class="primary">Create pairing code</button>
+          <button id="control-pair-approve" type="button" class="primary" hidden>Approve phone</button>
+          <button id="control-pair-cancel" type="button" hidden>Cancel</button>
+        </div>
+        <p id="control-pair-error" class="note" role="alert"></p>
       </section>
-      <p class="footer-helper control-enrollment-help">Enroll, replace or revoke a phone credential here. Credentials are shown once in this panel and are never stored by the browser. Android response verification is separate.</p>
+      <p class="footer-helper control-enrollment-help">Pair, review or revoke a phone here. Authenticated contact appears after the next verified phone exchange.</p>
       <div class="phone-form">
         <div class="formrow"><label for="control-recipients">Recipients</label><select id="control-recipients">
           <option value="selected">Selected party</option>

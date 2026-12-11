@@ -865,53 +865,41 @@
    17,
    249,
    326,
-   357
+   164
   ],
-  "Button:Copy phone ID#1": [
-   71,
-   351,
-   116,
-   48
-  ],
-  "EditText:Paste Command credential#1": [
+  "EditText:8 characters#1": [
    31,
-   490,
+   279,
    298,
    48
   ],
-  "Button:Paste#1": [
+  "Button:Continue#1": [
    31,
-   546,
-   66,
-   48
-  ],
-  "Button:Review & authorize#1": [
-   17,
-   640,
-   326,
+   351,
+   298,
    48
   ],
   "Surface#3": [
    17,
-   725,
+   450,
    326,
    121
   ],
   "Button:About trust#1": [
    17,
-   786,
+   511,
    326,
    60
   ],
   "Surface#4": [
    17,
-   866,
+   591,
    326,
    60
   ],
   "Icon#1": [
    307,
-   885,
+   610,
    22,
    22
   ],
@@ -945,7 +933,7 @@
    112,
    49
   ],
-  "_pixels": "b05a96b893973411109cf8ec1ac1a641ee76148f0621639f4a738a277f579fef"
+  "_pixels": "11660b28a086d2e74af97d7262822d21d77b1718889cc7a839d57f9574c3a001"
  },
  "command-access-bottom": {
   "Button:Back to Settings#1": [
@@ -956,38 +944,26 @@
   ],
   "Surface#1": [
    17,
-   -247,
+   29,
    326,
    121
   ],
   "Surface#2": [
    17,
-   -89,
+   187,
    326,
-   357
+   164
   ],
-  "Button:Copy phone ID#1": [
-   71,
-   13,
-   116,
-   48
-  ],
-  "EditText:Paste Command credential#1": [
+  "EditText:8 characters#1": [
    31,
-   152,
+   216,
    298,
    48
   ],
-  "Button:Paste#1": [
+  "Button:Continue#1": [
    31,
-   208,
-   66,
-   48
-  ],
-  "Button:Review & authorize#1": [
-   17,
-   302,
-   326,
+   288,
+   298,
    48
   ],
   "Surface#3": [
@@ -1044,7 +1020,7 @@
    112,
    49
   ],
-  "_pixels": "7ea3eb8241e48c93a5c63d68860c7defd6f7f959c40ab927e0760ceaf9a33267"
+  "_pixels": "b2fbe77f03254cb079387d366e411feb7c370f82d1c55b6348ad9b3770fb23f6"
  },
  "field-readiness": {
   "Button:Back to Settings#1": [
@@ -3331,18 +3307,18 @@
  },
  "dialog-review-authorization": {
   "Button:Cancel#1": [
-   176,
-   226,
+   113,
+   119,
    64,
    48
   ],
-  "Button:Authorize#1": [
-   244,
-   226,
-   88,
+  "Button:Authorize Command#1": [
+   181,
+   119,
+   152,
    48
   ],
-  "_pixels": "a081ae7d311fab838685d9e01910e6f457180fb124b9972a85efe4f876895942"
+  "_pixels": "24360cf6bdff7dba4e77e2b758819dc80b620d366ef2a2bc6dd98e6def782232"
  },
  "dialog-disable-remote-control": {
   "Button:Cancel#1": [
@@ -3361,18 +3337,18 @@
  },
  "dialog-re-enroll": {
   "Button:Cancel#1": [
-   180,
    119,
+   148,
    64,
    48
   ],
-  "Button:Continue#1": [
-   248,
-   119,
-   84,
+  "Button:Replace enrollment#1": [
+   187,
+   148,
+   145,
    48
   ],
-  "_pixels": "49f7a8c6c25388864d397ede1d82b01aa45cb46de8d218aba46ad8fc02b87e35"
+  "_pixels": "2727637ae26969fa0b8df7bf444cd8eb0478ddd3ea83570b7ddfc3c4f8035ac6"
  },
  "dialog-instruction-filter": {
   "Switch:Applied#1": [

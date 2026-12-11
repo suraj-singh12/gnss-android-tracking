@@ -345,6 +345,74 @@ class CommandIntegrationTest {
     }
 
     @Test
+    fun shortCodePairingUsesNativeOpaqueAndRecoversLostReceiptAfterRestart() = runBlocking {
+        val phone = phone(legacy = false)
+        fun operator(path: String, body: String? = null) =
+            request(bridge.local + "/local/control/pair" + path, body)
+        assertEquals(200, operator("/start", "{}").code)
+        val offer = JSONObject(operator("").body)
+        val code = offer.getString("code")
+        assertEquals(8, code.length)
+        val session = offer.getString("session")
+        val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var loseReceipt = false
+        val client = PairingClient { _, path, body ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val result = request(bridge.phone + path, body)
+                if (loseReceipt && path.endsWith("/commit") && result.code == 200)
+                    throw java.io.IOException("test dropped response after Command committed")
+                result
+            }
+        }
+        val review = async(kotlinx.coroutines.Dispatchers.IO) {
+            client.begin(phone.repository.state(), code.lowercase()) { ready.complete(Unit) }
+        }
+        kotlinx.coroutines.withTimeout(10_000L) { ready.await() }
+        assertNull(phone.repository.state().controlEnrollment)
+        assertEquals("review", JSONObject(operator("").body).getString("stage"))
+        assertEquals(200, operator("/approve", JSONObject().put("session", session).toString()).code)
+        val pending = review.await().pending
+        assertEquals(phone.id, pending.credential.device)
+        assertNull(phone.repository.state().controlEnrollment)
+        // Robolectric has no AndroidKeyStore provider. Use one fixture key to
+        // exercise the production sealed preferences across an Android reopen.
+        val fixtureKey = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        fun keyStore() = ControlKeyStore(context) { fixtureKey }
+        keyStore().stagePairing(pending)
+        val preferences = context.getSharedPreferences("command-credential", Context.MODE_PRIVATE)
+        assertFalse(preferences.all.toString().contains(pending.credential.key))
+        loseReceipt = true
+        try {
+            client.commit(pending)
+            fail("Lost response must stay uncertain on Android")
+        } catch (_: java.io.IOException) {
+            assertNull(phone.repository.state().controlEnrollment)
+        }
+        bridge.restart()
+        atMillis(clock.now + 60 * 60 * 1000)
+        phone.reopen()
+        loseReceipt = false
+        val recovered = requireNotNull(keyStore().pendingPairing())
+        assertEquals(pending, recovered)
+        client.commit(recovered)
+        val control = CommandControl(phone.repository, object : Transport {
+            override suspend fun post(endpoint: String, immutableJson: String) =
+                request(bridge.phone + "/api/v1/messages", immutableJson)
+            override suspend fun control(endpoint: String, json: String) =
+                request(bridge.phone + "/api/v1/control", json)
+        }, keyStore()::load, { _, _ -> PersistencePolicy() }, {}, { "applied" to "test" }, clock = clock,
+            stagedCredential = { keyStore().pendingPairing()?.credential })
+        control.bind(recovered.credential, recovered.previousGeneration) {}
+        assertEquals(recovered.credential.enrollment, phone.repository.state().controlEnrollment)
+        control.recheck()
+        assertTrue(control.availability, control.contactFresh(phone.repository.state()))
+        keyStore().save(recovered.credential)
+        keyStore().clearPairing()
+        assertFalse(keyStore().hasPendingPairing())
+        assertEquals(recovered.credential, keyStore().load())
+    }
+
+    @Test
     fun phoneAlertsUseRealSenderRoomAndCommandCustodyForFrozenFleets() = runBlocking {
         val gson = com.google.gson.Gson()
         val issueToReceipt = mutableListOf<Double>()

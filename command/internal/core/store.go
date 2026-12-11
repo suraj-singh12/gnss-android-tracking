@@ -132,6 +132,7 @@ type State struct {
 	Provisional                  []Point            `json:"provisional_points,omitempty"`
 }
 type Store struct {
+	pairing              pairRuntime
 	saveMu               sync.Mutex
 	presentationDone     chan struct{}
 	walBudget            int64
@@ -239,6 +240,9 @@ func Open(path string) (*Store, error) {
 		}
 	}
 	if err = s.initControl(); err != nil {
+		return fail(err)
+	}
+	if err = s.initPairing(); err != nil {
 		return fail(err)
 	}
 	state := State{Authority: id(), Policy: DefaultPolicy(), Devices: map[string]*Device{}, Points: []Point{}, Decisions: []Decision{}}

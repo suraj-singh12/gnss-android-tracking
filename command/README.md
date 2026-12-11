@@ -279,7 +279,7 @@ replay exactly as before.
 
 ## Build and run
 
-Development requires Go 1.24.7 or newer. From `command`:
+Development uses Go 1.26.12, pinned in command/go.mod. From `command`:
 
 ```sh
 go build -o party-tracker ./cmd/party-tracker
@@ -1230,15 +1230,16 @@ the latter records an accepted authenticated phone request, not proof that Andro
 verified Command's response. Older than 30 seconds is labelled stale. Ordinary GNSS
 uploads cannot establish either direction of authentication.
 
-Verify a phone UUID
-at Android before generating its private enrollment credential. Transfer it directly
-into Android Settings, explicitly authorize, then await authenticated contact. The
-ordinary configured address and persistent authority UUID are reused; they do not
-prove trust. Old clients explicitly show remote control unavailable. Revocation/
-replacement invalidates the old per-phone enrollment; unknown in-flight effects are
-not retroactively undone. Protect the private SQLite file/backups as credentials;
-application storage uses private directory/file permissions where the OS supports them.
-No key is included in ordinary state, history, events or diagnostics exports.
+In **Phone controls → Enrollment**, create the one-time code. Enter its eight
+characters in Android **Settings → Command access** at the saved Command
+address. Approve the requesting phone in Command, then authorize on the phone.
+For replacement, the old enrollment remains until the new one commits. A
+lost response leaves **Check status** available on Android. Use **Revoke** for
+a deliberately lost or retired phone. OPAQUE authenticates the pairing session
+over the LAN, and the session encrypts the enrollment claim and credential.
+Phone contact still needs a separate, successful authenticated exchange.
+See the enrollment threat model in [the protocol](../protocol/protocol-v1.md).
+Protect the private SQLite file and backups as credentials.
 
 Select one party, check selected identities, or select all currently eligible phones.
 Review operation, values, TTL and the frozen recipient list before issuing. Late

@@ -23,6 +23,9 @@ func failure(w http.ResponseWriter, status int, code string, err error) {
 }
 func (s *Store) IngestHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.pairingLAN(w, r) {
+			return
+		}
 		if r.URL.Path == "/api/v1/control" {
 			s.controlExchange(w, r)
 			return
