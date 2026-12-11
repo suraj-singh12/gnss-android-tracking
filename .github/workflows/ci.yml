@@ -32,7 +32,7 @@ on:
         type: boolean
         default: false
 concurrency:
-  group: gnss-integrated-v2-${{ github.ref }}${{ inputs.map_browser_only && '-map-browser' || '' }}
+  group: gnss-integrated-v2-${{ github.ref }}${{ inputs.map_browser_only && '-map-browser' || inputs.integrated_only && '-integrated-only' || '' }}
   cancel-in-progress: true
 permissions:
   contents: read
