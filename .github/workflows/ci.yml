@@ -27,6 +27,10 @@ on:
         description: Skip provider downloads when exact terrain provider evidence already exists
         type: boolean
         default: false
+      reuse_verified_unit_checks:
+        description: With integrated_only, reuse verified Android unit and lint and Command race and vet results for identical application code
+        type: boolean
+        default: false
       terrain_source_only:
         description: Qualify only the #118 Skadi source and safe resume, without building application artifacts
         type: boolean
@@ -295,6 +299,7 @@ jobs:
             echo "GNSS_KEY_PASSWORD=$KEY_PASSWORD"
           } >> "$GITHUB_ENV"
       - name: Android tests, lint and debug APK
+        if: ${{ !(inputs.integrated_only && inputs.reuse_verified_unit_checks) }}
         env:
           GNSS_ADAPTIVE_REPORT: ${{ runner.temp }}/gnss-test-reports/adaptive-accuracy.json
         working-directory: android
@@ -312,10 +317,19 @@ jobs:
           PY
           mkdir -p "$RUNNER_TEMP/gnss-test-reports/android-full"
           cp -R app/build/reports app/build/test-results "$RUNNER_TEMP/gnss-test-reports/android-full/"
-      - name: Go tests and protocol checks
+      - name: Build matched debug APK
+        if: ${{ inputs.integrated_only && inputs.reuse_verified_unit_checks }}
+        working-directory: android
+        run: |
+          mkdir -p "$RUNNER_TEMP/gnss-test-reports"
+          ./gradlew assembleDebug --console=plain
+      - name: Command race tests and vet
+        if: ${{ !(inputs.integrated_only && inputs.reuse_verified_unit_checks) }}
         run: |
           set -o pipefail
           (cd command && go test -race -v ./... | tee "$RUNNER_TEMP/gnss-test-reports/command-race.txt" && go vet ./...)
+      - name: Test tools and protocol checks
+        run: |
           (cd test-tools && go test -race ./... && go vet ./...)
           node test-tools/integration/map-test.cjs
           node test-tools/integration/sos-alarm-test.cjs
