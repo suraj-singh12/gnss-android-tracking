@@ -54,6 +54,19 @@ class SosActivityTest {
             row
         }
 
+    private suspend fun awaitActivation() = withTimeout(10000) {
+        val looper = shadowOf(Looper.getMainLooper())
+        while (app.sosNotice.value == null) {
+            looper.idleFor(java.time.Duration.ofMillis(10))
+            delay(10)
+        }
+        val notice = app.sosNotice.value
+        assertTrue(
+            "The protected hold must activate before Activity destruction: $notice",
+            notice?.startsWith("SOS trigger detected") == true || notice == "SOS saved on phone",
+        )
+    }
+
     @Test
     fun ordinaryTapCannotActivateAndLongPressSurvivesActivityDestruction() = runBlocking {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup()
@@ -65,8 +78,8 @@ class SosActivityTest {
         assertNull(app.repository.dao.latestSos())
         assertTrue(sos.performLongClick())
         assertNull(app.repository.dao.latestSos())
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1200))
-        assertTrue(app.sosNotice.value!!.contains("SOS"))
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SosHoldGesture.HOLD_MS))
+        awaitActivation()
         activity.pause().stop().destroy()
         val row = saved()
         assertEquals("sos", Protocol.decodeMessage(row.json).type)
@@ -173,7 +186,9 @@ class SosActivityTest {
                 assertTrue(app.repository.dao.sosHistory().isEmpty())
                 activity.start().resume()
                 assertTrue(button.performLongClick())
-                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1200))
+                shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SosHoldGesture.HOLD_MS))
+                // Advance the scheduled tick until the engine owns the save.
+                awaitActivation()
                 activity.pause().stop().destroy()
                 assertNull(saved().deliveredAt)
                 assertEquals(1, app.repository.dao.sosHistory().size)
