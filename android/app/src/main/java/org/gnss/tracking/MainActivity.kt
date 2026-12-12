@@ -185,6 +185,10 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
+    private fun TextView.updateText(value: String) {
+        if (!android.text.TextUtils.equals(text, value)) text = value
+    }
+
     /** Legacy call sites share the design-system secondary action. */
     private fun styleSecondary(button: Button) = NativeUi(this).style(button)
 
@@ -1697,11 +1701,9 @@ class MainActivity : Activity() {
                         val op = app.operational.value
                         savedInstallation = state
                         renderSaveBarsHook?.invoke()
-                        // Present this emission's counts in every refresh below. A stale value
-                        // made Sync controls flip disabled/enabled within one emission, which
-                        // can move focus and cancel a protected accessibility SOS attempt.
+                        // Set the counts before rendering so Sync never sees stale controls
+                        // that can move focus and cancel a protected accessibility SOS attempt.
                         currentQueueCounts = queues
-                        refreshTrust?.invoke()
 
                         if (!initialized) {
                             if (!settingsDraftLoaded) restoreSettings(state)
@@ -1719,23 +1721,26 @@ class MainActivity : Activity() {
                             state.partyName.ifBlank { "Not configured" } + " · " + state.partyId
                         connectionSummary.text = state.endpoint.ifBlank { "Not configured" }
                         changeCurrent.text = state.endpoint.ifBlank { "Not configured" }
-                        serviceReadiness.text =
+                        serviceReadiness.updateText(
                             if (op.tracking) "Foreground tracking active"
                             else "Start from the app · Android limits apply"
+                        )
                         partyAck.text =
                             "Message ACK · ${state.lastAck?.let { shortUtcTime(it) } ?: "None"}"
                         policyLocal.text = "${state.localInterval} s"
                         policyApplied.text = "${state.config().effective_reporting_interval_s} s"
                         policyRequested.text = reportingRequestSummary(state, commandHistory)
-                        trackingSummary.text =
-                            when {
-                                op.starting -> "Starting…"
-                                op.stopping -> "Stopping…"
-                                op.tracking -> "Tracking on"
-                                else -> "Tracking off"
-                            }
-                        // V4.6 presents this owner as the hero title (see installV46Screens).
-                        if (!v46Layout) NativeUi(this@MainActivity).pill(trackingSummary, op.tracking)
+                        // V4.6 owns the visible hero and fix fields in its refresh below.
+                        if (!v46Layout) {
+                            trackingSummary.text =
+                                when {
+                                    op.starting -> "Starting…"
+                                    op.stopping -> "Stopping…"
+                                    op.tracking -> "Tracking on"
+                                    else -> "Tracking off"
+                                }
+                            NativeUi(this@MainActivity).pill(trackingSummary, op.tracking)
+                        }
                         // A retryable delivery attempt (e.g. "Wi-Fi unavailable" while an SOS
                         // or observation is safely saved) is not a failure on Tracking; the
                         // Command indicator and SOS dock state carry it. Paused receivers and
@@ -1744,30 +1749,32 @@ class MainActivity : Activity() {
                             state.operationalError?.takeIf {
                                 !v46Layout || state.deliveryPaused || queues.blocked > 0
                             }
-                        trackingError.text = op.error ?: deliveryProblem ?: ""
+                        trackingError.updateText(op.error ?: deliveryProblem.orEmpty())
                         trackingError.visibility =
                             if (trackingError.text.isEmpty()) View.GONE else View.VISIBLE
-                        gnssSummary.text =
-                            when {
-                                !op.tracking ->
-                                    if (op.ageMillis != null) "Last known fix" else "No current fix"
-                                op.gnss == "fix" &&
-                                    op.ageMillis != null &&
-                                    op.ageMillis in 0..30000 -> "Fresh fix"
-                                op.ageMillis != null -> "Stale fix"
-                                else -> "No fix"
-                            }
-                        fixAccuracy.text =
-                            op.accuracy?.let { "± %.1f m".format(java.util.Locale.ROOT, it) }
-                                ?: "— m"
-                        fixAge.text =
-                            when {
-                                !op.tracking ->
-                                    op.ageMillis?.let { "At last update · ${it / 1000} s" }
-                                        ?: "Age unavailable · Tracking off"
-                                else ->
-                                    op.ageMillis?.let { "${it / 1000} s old" } ?: "Waiting for GNSS"
-                            }
+                        if (!v46Layout) {
+                            gnssSummary.text =
+                                when {
+                                    !op.tracking ->
+                                        if (op.ageMillis != null) "Last known fix" else "No current fix"
+                                    op.gnss == "fix" &&
+                                        op.ageMillis != null &&
+                                        op.ageMillis in 0..30000 -> "Fresh fix"
+                                    op.ageMillis != null -> "Stale fix"
+                                    else -> "No fix"
+                                }
+                            fixAccuracy.text =
+                                op.accuracy?.let { "± %.1f m".format(java.util.Locale.ROOT, it) }
+                                    ?: "— m"
+                            fixAge.text =
+                                when {
+                                    !op.tracking ->
+                                        op.ageMillis?.let { "At last update · ${it / 1000} s" }
+                                            ?: "Age unavailable · Tracking off"
+                                    else ->
+                                        op.ageMillis?.let { "${it / 1000} s old" } ?: "Waiting for GNSS"
+                                }
+                        }
                         // Tracking state has its own pill; fix age never changes the card height.
                         val connection =
                             if (app.sender.commandReachable == true) "Command Connected"
@@ -1779,8 +1786,8 @@ class MainActivity : Activity() {
                             NativeUi(this@MainActivity)
                                 .pill(commandSummary, app.sender.commandReachable == true)
                         }
-                        pendingMetric.text = queues.gnss.toString()
-                        deliveredMetric.text = queues.deliveredGnss.toString()
+                        pendingMetric.updateText(queues.gnss.toString())
+                        deliveredMetric.updateText(queues.deliveredGnss.toString())
                         pendingDetail.text = queues.gnss.toString()
                         deliveredDetail.text = queues.deliveredGnss.toString()
                         unresolvedDetail.text = queues.blocked.toString()
@@ -1800,9 +1807,6 @@ class MainActivity : Activity() {
                             trackingContext.visibility =
                                 if (trackingContext.text.isEmpty()) View.GONE else View.VISIBLE
                         }
-                        currentQueueCounts = queues
-                        // Re-present with this emission's counts and Command contact.
-                        if (v46Layout) v46Refresh?.invoke()
                         val progressBaseline =
                             historyProgressStartDelivered
                                 ?: queues.deliveredGnss.toLong().also {
@@ -2101,7 +2105,7 @@ class MainActivity : Activity() {
                         }
                         updateStartControls(op)
                         refreshTrackingBanners()
-                        v46Refresh?.invoke()
+                        refreshTrust?.invoke()
                     }
                 }
                 .catch { e ->
@@ -3692,11 +3696,11 @@ class MainActivity : Activity() {
         val sosDelivered = sosStep("Received by Command")
         val sosOperator = sosStep("Acknowledged by an operator")
         fun markStep(step: Pair<TextView, TextView>, done: Boolean, detail: String) {
-            step.first.text = if (done) "✓" else "…"
+            step.first.updateText(if (done) "✓" else "…")
             ui.statusPill(step.first, if (done) StatusTone.POSITIVE else StatusTone.NEUTRAL)
             step.first.setPadding(0, 0, 0, 0)
             step.first.background = ui.shape(if (done) R.color.positive_surface else R.color.surface, R.dimen.radius_pill, null)
-            step.second.text = detail
+            step.second.updateText(detail)
         }
         // Needs attention: one tinted row above the status card.
         val attentionList = ui.list(tracking, 12).apply {
@@ -3796,7 +3800,7 @@ class MainActivity : Activity() {
                 sosCardTimer.postDelayed(sosCardExpiry, latest.capturedMillis + SOS_TRACKING_CARD_MILLIS - now + 1_000L)
             val installation = savedInstallation
             val raised = shortCommandTime(latest.capturedMillis)
-            sosRaised.text = "Raised $raised on this phone"
+            sosRaised.updateText("Raised $raised on this phone")
             markStep(sosSaved, true, raised)
             markStep(
                 sosDelivered,
@@ -4140,7 +4144,6 @@ class MainActivity : Activity() {
         val readinessOkHeader = ui.section(ready, "Ready")
         val readinessList = ui.list(ready)
         class ReadinessRow(val view: LinearLayout, val state: TextView, val action: Button, val detail: TextView, val issue: String)
-        val readinessRows = mutableListOf<ReadinessRow>()
         fun readinessRow(title: String, owner: Button, actionLabel: String, issue: String): ReadinessRow {
             val row = LinearLayout(this).apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
@@ -4162,7 +4165,7 @@ class MainActivity : Activity() {
                 visibility = View.GONE
             }
             row.addView(fix, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
-            return ReadinessRow(row, state, fix, detail, issue).also { readinessRows += it }
+            return ReadinessRow(row, state, fix, detail, issue)
         }
         val preciseRow = readinessRow("Precise location", locationAction, "Allow precise location", "Allow precise location so fixes are accurate.")
         val gpsRow = readinessRow("Location (GPS)", gpsAction, "Open Location settings", "Turn on location to collect GNSS fixes.")
@@ -4173,17 +4176,26 @@ class MainActivity : Activity() {
             renderReadiness?.invoke()
             v46Refresh?.invoke()
         }
-        val readinessOk = mutableMapOf<ReadinessRow, Boolean>()
-        fun showReadiness(row: ReadinessRow, ok: Boolean, value: String) {
-            row.state.text = value
-            ui.statusPill(row.state, StatusTone.POSITIVE)
-            row.state.visibility = if (ok) View.VISIBLE else View.GONE
-            row.action.visibility = if (ok) View.GONE else View.VISIBLE
-            row.detail.text = value
-            row.detail.visibility = if (ok) View.GONE else View.VISIBLE
-            readinessOk[row] = ok
-        }
         renderReadiness = {
+            var readyIndex = 0
+            var attentionIndex = 0
+            fun showReadiness(row: ReadinessRow, ok: Boolean, value: String) {
+                val group = if (ok) readinessList else readinessAttention
+                // Rows are visited in display order. Move only a row whose group changed,
+                // leaving keyboard and accessibility focus on any unchanged sibling.
+                val index = if (ok) readyIndex++ else attentionIndex++
+                if (row.view.parent === group && row.state.text == value) return
+                row.state.text = value
+                ui.statusPill(row.state, StatusTone.POSITIVE)
+                row.state.visibility = if (ok) View.VISIBLE else View.GONE
+                row.action.visibility = if (ok) View.GONE else View.VISIBLE
+                row.detail.text = value
+                row.detail.visibility = if (ok) View.GONE else View.VISIBLE
+                if (row.view.parent !== group) {
+                    detach(row.view)
+                    group.addView(row.view, index, LinearLayout.LayoutParams(-1, -2))
+                }
+            }
             val setup = preflight.snapshot()
             showReadiness(preciseRow, setup.precise, if (setup.precise) "Allowed" else "Required")
             showReadiness(gpsRow, setup.gps == true, when (setup.gps) { true -> "On"; false -> "Off"; null -> "Unknown" })
@@ -4194,13 +4206,6 @@ class MainActivity : Activity() {
                 setup.optimizationExemption == true,
                 if (setup.optimizationExemption == true) "Exempt" else "May be limited",
             )
-            // Issues sort to the top; every row keeps its place inside its group.
-            readinessAttention.removeAllViews()
-            readinessList.removeAllViews()
-            for (row in readinessRows) {
-                detach(row.view)
-                (if (readinessOk[row] == true) readinessList else readinessAttention).addView(row.view, LinearLayout.LayoutParams(-1, -2))
-            }
             readinessAttentionHeader.visibility = if (readinessAttention.childCount > 0) View.VISIBLE else View.GONE
             readinessAttention.visibility = readinessAttentionHeader.visibility
             readinessOkHeader.visibility = if (readinessList.childCount > 0) View.VISIBLE else View.GONE
@@ -5347,10 +5352,10 @@ class MainActivity : Activity() {
             val configured = !state?.endpoint.isNullOrBlank()
             val reachable = app.sender.commandReachable
             val unreachable = configured && reachable == false
-            partyLine.text = if (configured && state != null) "${state.partyName} · ${state.partyId}" else ""
+            partyLine.updateText(if (configured && state != null) "${state.partyName} · ${state.partyId}" else "")
             partyLine.visibility = if (partyLine.text.isEmpty()) View.GONE else View.VISIBLE
             val intervalSeconds = state?.overrideSeconds ?: state?.localInterval ?: 10
-            trackingCopy.text =
+            trackingCopy.updateText(
                 when {
                     op.stopping -> "Stopping…"
                     op.starting -> "Starting…"
@@ -5363,17 +5368,19 @@ class MainActivity : Activity() {
                     !configured -> "Saving on phone · no Command address"
                     else -> "Every $intervalSeconds s"
                 }
+            )
             trackingCopy.visibility = if (trackingCopy.text.isEmpty()) View.GONE else View.VISIBLE
             ui.text(trackingSummary, TextRole.Hero)
             trackingSummary.background = null
             trackingSummary.setPadding(0, 0, 0, 0)
-            trackingSummary.text =
+            trackingSummary.updateText(
                 when {
                     op.starting -> "Starting tracking"
                     op.stopping -> "Stopping tracking"
                     op.tracking -> "Tracking"
                     else -> "Not tracking"
                 }
+            )
             statusDot(
                 trackingSummary,
                 when {
@@ -5386,21 +5393,23 @@ class MainActivity : Activity() {
             // 60 s phone is not called stale between fixes.
             val freshLimit = maxOf(30_000L, intervalSeconds * 2_000L)
             val fresh = op.tracking && op.gnss == "fix" && op.ageMillis != null && op.ageMillis in 0..freshLimit
-            gnssSummary.text =
+            gnssSummary.updateText(
                 when {
                     !op.tracking -> "Stopped"
                     fresh -> "Fresh"
                     op.ageMillis != null -> "Stale"
                     else -> "Unavailable"
                 }
+            )
             ui.text(gnssSummary, TextRole.Tile, if (!op.tracking) null else if (fresh) R.color.accent else R.color.warning)
-            fixAccuracy.text =
+            fixAccuracy.updateText(
                 if (op.tracking)
                     op.accuracy?.let { "±%.1f m".format(java.util.Locale.ROOT, it) } ?: "—"
                 else "—"
-            fixAge.text = if (op.tracking) op.ageMillis?.let { "${it/1000} s ago" } ?: "—" else "—"
-            batteryValue.text = op.health.battery_percent?.let { "$it%" } ?: "Unavailable"
-            batteryCaption.text = if (op.health.charging == true) "Battery · Charging" else "Battery"
+            )
+            fixAge.updateText(if (op.tracking) op.ageMillis?.let { "${it/1000} s ago" } ?: "—" else "—")
+            batteryValue.updateText(op.health.battery_percent?.let { "$it%" } ?: "Unavailable")
+            batteryCaption.updateText(if (op.health.charging == true) "Battery · Charging" else "Battery")
             // Reachable only after a real Command response; unknown is never "offline".
             val (commandText, commandTone) =
                 when {
@@ -5409,12 +5418,12 @@ class MainActivity : Activity() {
                     reachable == false -> "Unreachable" to StatusTone.WARNING
                     else -> "Not checked yet" to StatusTone.NEUTRAL
                 }
-            commandSummary.text = commandText
+            commandSummary.updateText(commandText)
             commandSummary.setCompoundDrawablesRelative(null, null, null, null)
             ui.statusPill(commandSummary, commandTone)
             commandSummary.contentDescription =
                 "Command, $commandText" + if (unreachable) "; saved data retries automatically" else ""
-            lastAckValue.text =
+            lastAckValue.updateText(
                 when {
                     (currentQueueCounts?.blocked ?: 0) > 0 || state?.deliveryPaused == true ->
                         "Delivery needs attention · see Saved data"
@@ -5422,6 +5431,7 @@ class MainActivity : Activity() {
                     state?.lastAck != null -> "Last ACK ${shortUtcTime(state.lastAck)}"
                     else -> "No ACK yet"
                 }
+            )
             renderSosCard()
             val setup = preflight.snapshot()
             val sosBlocked = sosCard.visibility == View.VISIBLE &&
@@ -5825,7 +5835,7 @@ class MainActivity : Activity() {
         if (v46Layout && op.tracking) NativeUi(this).stopStyle(startButton)
         else NativeUi(this).style(startButton, primary = !op.tracking, danger = op.tracking)
         startButton.minHeight = dp(48)
-        startButton.text =
+        startButton.updateText(
             when {
                 !initialized -> "Loading settings…"
                 op.stopping -> "Stopping…"
@@ -5833,6 +5843,7 @@ class MainActivity : Activity() {
                 pendingStart || op.starting -> "Starting…"
                 else -> "Start Tracking"
             }
+        )
         if (v46Layout && op.tracking && !op.stopping) NativeUi(this).centeredActionIcon(startButton, R.drawable.ic_stop)
     }
 

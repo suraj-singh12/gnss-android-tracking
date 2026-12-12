@@ -1,5 +1,29 @@
 # UI acceptance evidence
 
+## Issue #119 — Android readiness and status refresh
+
+The native View probe ran on `dev` at `76cabab69ff4aa6dca8432d2856127bd0d5eda6a`
+and again with the fix, using the same six synthetic GNSS age updates.
+
+| Observation | Before | After |
+| --- | ---: | ---: |
+| Readiness Fix detaches / attaches | 18 / 18 | 0 / 0 |
+| Readiness Fix input focus | Lost | Retained |
+| Identical tracking-service text assignments | 5 | 0 |
+| Tracking hero text assignments | 24 | 1 |
+
+The single hero assignment is `Not tracking` → `Tracking`. The readiness renderer
+moves only rows whose group changes. The Tracking fields use their existing
+presentation owner and write changed values. `RefreshStabilityTest` exercises
+focus, scroll, Recheck, permission and GPS changes, and the canonical Tracking,
+fix, delivery and SOS states. The prior audit and its [repeatable probe](https://github.com/suraj-singh12/gnss-android-tracking/tree/b359d3b04f6680dc4f05b06491431d3962e4c1ff/docs/design/evidence/issue-119/probe)
+record View assignments. The first row of the native comparison shows pixel-identical
+Tracking pairs. The second shows the readiness captures checked against the
+approved Day/Night normal, large-text and compact baselines.
+[Native comparison](evidence/issue-119/native-comparison.png)
+
+The operator's Command map flicker is tracked in [#121](https://github.com/suraj-singh12/gnss-android-tracking/issues/121).
+
 ## Issue #111 — Get a Map in both map modes (9 December 2026)
 
 Parent `dev` `8717e238eb636cbe93e69a98f785dec2030efe62`. Approved design and final
