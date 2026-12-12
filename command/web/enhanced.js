@@ -79,6 +79,7 @@ const state = {
   gl: null,
   maplibre: null,
   activeID: "",
+  camera: null,
   coverage: null,
   styleDay: null,
   styleNight: null,
@@ -327,6 +328,7 @@ async function ensureMap(doc, id) {
 
 function deactivate() {
   Enhanced.active = false;
+  state.camera = null;
   if (state.gl) state.gl.hidden = true;
 }
 
@@ -354,11 +356,31 @@ async function activate(doc, id) {
   }
 }
 
+// Called by the SVG draw owner before changing the overlay. jumpTo queues
+// MapLibre's paint, so a camera applied from a separate animation frame
+// leaves the new SVG over the previous canvas for a frame.
+Enhanced.syncCamera = function syncCamera(id, vp, width, height) {
+  if (!Enhanced.active || !state.map || id !== state.activeID) return;
+  const { cx, cy, scale } = vp;
+  if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(scale) || scale <= 0) return;
+  const previous = state.camera;
+  const resized = previous?.width !== width || previous?.height !== height;
+  const moved = previous?.cx !== cx || previous?.cy !== cy || previous?.scale !== scale;
+  if (!resized && !moved) return;
+  state.camera = { cx, cy, scale, width, height };
+  state.lastMutation = performance.now();
+  if (resized) state.map.resize();
+  if (moved) {
+    // MapLibre's zoom-zero world is 512 CSS pixels wide.
+    const zoom = Math.log2(scale * WORLD / 512);
+    state.map.jumpTo({ center: viewportLonLat(vp), zoom: Math.max(0, Math.min(24, zoom)) });
+  }
+};
+
 function boot() {
   if (state.booted) return;
   state.booted = true;
-  let lastKey = "";
-  function sync() {
+  function syncVisibility() {
     // Activation state follows the existing mode machinery: enhanced rendering
     // shows only when an enhanced map is the active map and map mode is offline.
     const em = typeof enhancedMap !== "undefined" ? enhancedMap : null;
@@ -366,29 +388,9 @@ function boot() {
     const shouldShow = !!em && state.capability && !state.failedIDs.has(em.id) && modeEl && modeEl.value === "offline" && !window.HistoricalPlayback?.active;
     if (shouldShow && (!Enhanced.active || state.activeID !== em.id)) activate(em.doc, em.id);
     else if (!shouldShow && Enhanced.active) deactivate();
-    // Frame-coherent camera follow: x = (px - cx) * scale + w/2 and
-    // y = h/2 - (py - cy) * scale is exactly MapLibre's own Web-Mercator
-    // transform when scale = 512 * 2^z / WORLD, so alignment is exact.
-    // (MapLibre's world is 512 px wide at zoom 0 — verified against the
-    // vendored build — not 256.)
-    if (Enhanced.active && state.map) {
-      const vp = currentViewport();
-      if (vp && Number.isFinite(vp.cx) && Number.isFinite(vp.scale) && vp.scale > 0) {
-        const z = Math.log2((vp.scale * WORLD) / 512);
-        const [lon, lat] = viewportLonLat(vp);
-        const tracks = document.getElementById("tracks");
-        const w = tracks ? tracks.clientWidth : 0, h = tracks ? tracks.clientHeight : 0;
-        const key = [z.toFixed(5), lon.toFixed(7), lat.toFixed(7), w, h].join(",");
-        if (key !== lastKey) {
-          lastKey = key;
-          state.lastMutation = performance.now();
-          state.map.jumpTo({ center: [lon, lat], zoom: Math.max(0, Math.min(24, z)) });
-        }
-      }
-    }
-    requestAnimationFrame(sync);
+    requestAnimationFrame(syncVisibility);
   }
-  requestAnimationFrame(sync);
+  requestAnimationFrame(syncVisibility);
 }
 
 // tileKeyFromURL parses the deterministic tile identity out of our own tile

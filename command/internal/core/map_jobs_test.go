@@ -289,13 +289,25 @@ func TestRadiusBrowserFixture(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer s.Close()
-	m, e := s.createMapJob(mapCircle{27.3739, 88.7618, 373}, map[string]bool{"elevation": true, "hillshade": true, "contours": true}, true)
+	lon := 88.7618
+	multiChunk := os.Getenv("GNSS_MAP_MULTICHUNK_FIXTURE") == "1"
+	if multiChunk {
+		lon = 1331 * mapChunkStep
+	}
+	m, e := s.createMapJob(mapCircle{27.3739, lon, 373}, map[string]bool{"elevation": true, "hillshade": true, "contours": true}, true)
 	if e != nil {
 		t.Fatal(e)
 	}
 	j, _ := s.readMapJob(m.ID)
 	for _, c := range j.Plan.Chunks {
-		data, _ := json.Marshal(map[string]any{"type": "FeatureCollection", "acquisition": "complete", "requested_bounds": c.Bounds, "attribution": "Synthetic georeferenced acceptance fixture; not OSM acquisition", "features": []any{map[string]any{"type": "Feature", "properties": map[string]string{"highway": "path"}, "geometry": map[string]any{"type": "LineString", "coordinates": [][2]float64{{88.757, 27.372}, {88.767, 27.377}}}}}})
+		line := [][2]float64{{88.757, 27.372}, {88.767, 27.377}}
+		hillLon, voidLon := 88.76, 88.764
+		if multiChunk {
+			west, east := math.Max(c.Bounds[0], lon-.0048), math.Min(c.Bounds[2], lon+.0052)
+			line = [][2]float64{{west, 27.372 + (west-lon)*.5}, {east, 27.372 + (east-lon)*.5}}
+			hillLon, voidLon = lon, lon+.004
+		}
+		data, _ := json.Marshal(map[string]any{"type": "FeatureCollection", "acquisition": "complete", "requested_bounds": c.Bounds, "attribution": "Synthetic georeferenced acceptance fixture; not OSM acquisition", "features": []any{map[string]any{"type": "Feature", "properties": map[string]string{"highway": "path"}, "geometry": map[string]any{"type": "LineString", "coordinates": line}}}})
 		e = s.writeChunk(context.Background(), m.ID, c.Key, "vector", data, chunkEvidence{Status: "complete", Bytes: len(data), Attempts: 1})
 		if e != nil {
 			t.Fatal(e)
@@ -309,8 +321,8 @@ func TestRadiusBrowserFixture(t *testing.T) {
 			for x := 0; x < g.Columns; x++ {
 				lon := float64(w+x) / 3600
 				lat := float64(n-y) / 3600
-				value := math.Round(1000 + 500*math.Exp(-((lon-88.76)*(lon-88.76)+(lat-27.375)*(lat-27.375))/.000012))
-				if lon > 88.764 && lat < 27.373 {
+				value := math.Round(1000 + 500*math.Exp(-((lon-hillLon)*(lon-hillLon)+(lat-27.375)*(lat-27.375))/.000012))
+				if lon > voidLon && lat < 27.373 {
 					g.Samples = append(g.Samples, nil)
 				} else {
 					g.Samples = append(g.Samples, &value)

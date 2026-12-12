@@ -2111,7 +2111,7 @@ $("tracks").onpointerdown = (e) => {
   }
   if (e.target.closest?.('[role="button"]') || e.button !== 0 || !viewport)
     return;
-  drag = { x: e.clientX, y: e.clientY, cx: viewport.cx, cy: viewport.cy };
+  drag = { x: e.clientX, y: e.clientY };
   $("tracks").setPointerCapture(e.pointerId);
 };
 $("tracks").onpointermove = (e) => {
@@ -2136,8 +2136,11 @@ $("tracks").onpointermove = (e) => {
     }
     return;
   }
-  viewport.cx = drag.cx - (e.clientX - drag.x) / viewport.scale;
-  viewport.cy = drag.cy + (e.clientY - drag.y) / viewport.scale;
+  // A wheel gesture during a drag changes the scale for the next movement.
+  viewport.cx -= (e.clientX - drag.x) / viewport.scale;
+  viewport.cy += (e.clientY - drag.y) / viewport.scale;
+  drag.x = e.clientX;
+  drag.y = e.clientY;
   draw();
 };
 $("tracks").onpointerup = $("tracks").onpointercancel = () =>
@@ -2273,6 +2276,8 @@ function drawMap() {
     draw();
     return;
   }
+  if (enhancedMap && $("map-mode").value === "offline")
+    globalThis.EnhancedMap?.syncCamera(enhancedMap.id, viewport, w, h);
   const xyCoord = (p) => [
     (p[0] - viewport.cx) * viewport.scale + w / 2,
     h / 2 - (p[1] - viewport.cy) * viewport.scale,
@@ -3399,6 +3404,7 @@ function scheduleRadiusView(w, h) {
     const vectorChunks = chunks.filter(
       (c) => c.vector.status === "complete",
     ).length;
+    const hasDisplayedVectors = offlineMap.shapes.length > 0;
     const chunkBudget = Math.floor(100000 / Math.max(1, vectorChunks));
     const detailScale = viewport.scale;
     const generationStarted = performance.now();
@@ -3431,14 +3437,17 @@ function scheduleRadiusView(w, h) {
               r.headers.get("X-Presentation-Asset") || "",
             );
             loadedVectors++;
-            offlineMap = {
-              ...offlineMap,
-              shapes: shapes.slice(),
-              _recordingVectors: appliedVectorAssets.slice(),
-            };
             $("map-detail-status").textContent =
               `Loading local overview: ${loadedVectors}/${vectorChunks} saved vector chunks; ${omittedFeatures} features deferred by the display budget. Zoom in for more detail.`;
-            draw();
+            // On first load, show validated local vectors as they arrive.
+            if (!hasDisplayedVectors) {
+              offlineMap = {
+                ...offlineMap,
+                shapes: shapes.slice(),
+                _recordingVectors: appliedVectorAssets.slice(),
+              };
+              draw();
+            }
             await new Promise(requestAnimationFrame);
           } catch (error) {
             detailWarnings.push(
@@ -3533,6 +3542,9 @@ function scheduleRadiusView(w, h) {
       visible_chunks: chunks.length,
       coordinates: count,
     };
+    // Keep the displayed vectors, DEM and recording references together until
+    // this generation is ready. Publishing the accumulating vectors would
+    // temporarily remove already-visible chunks every time the view changed.
     offlineMap = {
       ...offlineMap,
       shapes,
