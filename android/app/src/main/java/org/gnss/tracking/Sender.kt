@@ -97,6 +97,9 @@ class LanTransport(private val network: () -> Network?) : Transport {
     override suspend fun history(endpoint: String, json: String) =
         request(endpoint, json, "/api/v1/history", "history")
 
+    internal suspend fun pair(endpoint: String, path: String, json: String?) =
+        request(endpoint, json, path, "pairing")
+
     private fun request(
         endpoint: String,
         immutableJson: String?,
@@ -158,8 +161,12 @@ class LanTransport(private val network: () -> Network?) : Transport {
                     response.body?.byteStream()?.use {
                         val buffer = java.io.ByteArrayOutputStream()
                         val chunk = ByteArray(4096)
-                        val responseLimit = if (role == "history") 2097152 else 65536
-                        while (buffer.size() <= if (role == "history") 2097152 else 65536) {
+                        val responseLimit = when (role) {
+                            "history" -> 2097152
+                            "pairing" -> 4096
+                            else -> 65536
+                        }
+                        while (buffer.size() <= responseLimit) {
                             val count =
                                 it.read(
                                     chunk,

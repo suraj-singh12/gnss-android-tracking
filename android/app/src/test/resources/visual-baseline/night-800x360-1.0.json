@@ -1057,53 +1057,41 @@
    17,
    249,
    766,
-   357
+   164
   ],
-  "Button:Copy phone ID#1": [
-   71,
-   351,
-   116,
-   48
-  ],
-  "EditText:Paste Command credential#1": [
+  "EditText:8 characters#1": [
    31,
-   490,
+   279,
    738,
    48
   ],
-  "Button:Paste#1": [
+  "Button:Continue#1": [
    31,
-   546,
-   66,
-   48
-  ],
-  "Button:Review & authorize#1": [
-   17,
-   640,
-   766,
+   351,
+   738,
    48
   ],
   "Surface#3": [
    17,
-   725,
+   450,
    766,
    121
   ],
   "Button:About trust#1": [
    17,
-   786,
+   511,
    766,
    60
   ],
   "Surface#4": [
    17,
-   866,
+   591,
    766,
    60
   ],
   "Icon#1": [
    747,
-   885,
+   610,
    22,
    22
   ],
@@ -1148,38 +1136,26 @@
   ],
   "Surface#1": [
    17,
-   -649,
+   -373,
    766,
    121
   ],
   "Surface#2": [
    17,
-   -491,
+   -215,
    766,
-   357
+   164
   ],
-  "Button:Copy phone ID#1": [
-   71,
-   -389,
-   116,
-   48
-  ],
-  "EditText:Paste Command credential#1": [
+  "EditText:8 characters#1": [
    31,
-   -250,
+   -186,
    738,
    48
   ],
-  "Button:Paste#1": [
+  "Button:Continue#1": [
    31,
-   -194,
-   66,
-   48
-  ],
-  "Button:Review & authorize#1": [
-   17,
-   -100,
-   766,
+   -114,
+   738,
    48
   ],
   "Surface#3": [

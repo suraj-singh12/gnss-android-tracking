@@ -329,6 +329,14 @@ func (s *Store) controlLocal(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/local/control/pair" || strings.HasPrefix(r.URL.Path, "/local/control/pair/") {
+		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host && origin != "https://"+r.Host {
+			failure(w, 403, "forbidden", errors.New("same-origin pairing required"))
+			return true
+		}
+		s.pairingLocal(w, r)
+		return true
+	}
 	if r.Method == "GET" && r.URL.Path == "/local/control" {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -449,16 +457,7 @@ func (s *Store) controlLocal(w http.ResponseWriter, r *http.Request) bool {
 			break
 		}
 		enrollment, key := id(), randomControlKey()
-		_, e = tx.Exec(`INSERT INTO control_enrollment(device,enrollment,secret,enabled) VALUES(?,?,?,1) ON CONFLICT(device) DO UPDATE SET enrollment=excluded.enrollment,secret=excluded.secret,enabled=1,last_seen=0`, v.Device, enrollment, key)
-		if e == nil {
-			_, e = tx.Exec(`UPDATE control_commands SET state='revoked_unknown' WHERE device=? AND (result IS NULL OR state IN ('received','output_attempted','alert_blocked','cancel_requested_unknown'))`, v.Device)
-		}
-		if e == nil {
-			// #87: acknowledgements recorded while the phone was unenrolled (or
-			// whose notice the previous enrollment never confirmed) are queued for
-			// the new enrollment in this same transaction.
-			e = s.queuePendingSOSAcknowledgements(tx, &st, v.Device, s.Now())
-		}
+		e = s.installControlEnrollment(tx, &st, v.Device, enrollment, key)
 		response = map[string]string{"credential": "gnss1:" + st.Authority + ":" + v.Device + ":" + enrollment + ":" + key}
 	case "/local/control/revoke":
 		if !v.Confirmed {
@@ -468,6 +467,12 @@ func (s *Store) controlLocal(w http.ResponseWriter, r *http.Request) bool {
 		_, e = tx.Exec(`UPDATE control_enrollment SET enabled=0,secret='' WHERE device=?`, v.Device)
 		if e == nil {
 			_, e = tx.Exec(`UPDATE control_commands SET state='revoked_unknown' WHERE device=? AND (result IS NULL OR state IN ('received','output_attempted','alert_blocked','cancel_requested_unknown'))`, v.Device)
+		}
+		if e == nil {
+			_, e = tx.Exec(`DELETE FROM pair_pending WHERE device=?`, v.Device)
+		}
+		if e == nil {
+			_, e = tx.Exec(`DELETE FROM pair_committed WHERE device=?`, v.Device)
 		}
 	case "/local/control/cancel":
 		// A sent command might already have executed. Preserve uncertainty and return
@@ -576,4 +581,18 @@ func (s *Store) controlLocal(w http.ResponseWriter, r *http.Request) bool {
 		respond(w, 200, response)
 	}
 	return true
+}
+
+func (s *Store) installControlEnrollment(tx *sql.Tx, st *State, device, generation, key string) error {
+	_, err := tx.Exec(`INSERT INTO control_enrollment(device,enrollment,secret,enabled) VALUES(?,?,?,1)
+ON CONFLICT(device) DO UPDATE SET enrollment=excluded.enrollment,secret=excluded.secret,enabled=1,last_seen=0`, device, generation, key)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE control_commands SET state='revoked_unknown' WHERE device=? AND
+(result IS NULL OR state IN ('received','output_attempted','alert_blocked','cancel_requested_unknown'))`, device); err != nil {
+		return err
+	}
+	// Queue unconfirmed SOS acknowledgement notices in the same generation change.
+	return s.queuePendingSOSAcknowledgements(tx, st, device, s.Now())
 }

@@ -278,15 +278,13 @@ class VisualRegressionTest(private val profile: Profile) {
                 val enrollment = "22222222-2222-4222-8222-222222222222"
                 dialog("review-authorization") {
                     openNativeScreen(a, "Command access"); settle()
-                    nativeViews(content).filterIsInstance<EditText>().single { it.isShown && it.hint == "Paste Command credential" }
-                        .setText("gnss1:$authority:${fixture.deviceId}:$enrollment:${"01".repeat(32)}")
-                    click("Review & authorize")
+                    a.showPairingAuthorization("Survey laptop", false) {}
                 }
                 // Disable and Re-enroll exist only once an enrollment does.
                 withContext(Dispatchers.IO) { app.repository.edit { it.copy(controlAuthority = authority, controlEnrollment = enrollment) } }
                 settle()
                 dialog("disable-remote-control") { openNativeScreen(a, "Command access"); settle(); click("Disable remote control") }
-                dialog("re-enroll") { openNativeScreen(a, "Command access"); settle(); click("Re-enroll Command") }
+                dialog("re-enroll") { openNativeScreen(a, "Command access"); settle(); a.showPairingAuthorization("Survey laptop", true) {} }
                 withContext(Dispatchers.IO) {
                     app.repository.edit { it.copy(controlAuthority = fixture.controlAuthority, controlEnrollment = fixture.controlEnrollment) }
                 }

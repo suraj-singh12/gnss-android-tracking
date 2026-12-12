@@ -15,7 +15,7 @@ distribution.
 | github.com/pymaxion/geographiclib-go | v1.1.0 | MIT |
 | github.com/qedus/osmpbf | v1.2.0 | MIT |
 | google.golang.org/protobuf | v1.26.0 | BSD-3-Clause |
-| golang.org/x/sys | v0.35.0 | BSD-3-Clause |
+| golang.org/x/sys | v0.42.0 | BSD-3-Clause |
 | github.com/stretchr/testify | v1.8.4 | MIT |
 | github.com/davecgh/go-spew | v1.1.1 | ISC |
 | github.com/pmezard/go-difflib | v1.0.0 | BSD-3-Clause |
@@ -58,3 +58,25 @@ its own terms, and Command shows the attribution:
   [ODbL 1.0](https://opendatacommons.org/licenses/odbl/).
 - Terrain Tiles on AWS (Mapzen/Tilezen):
   [attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
+
+## Short-code pairing
+
+The Android pairing JNI library and Command share the pinned OPAQUE-3DH
+implementation. Command remains a CGO-free executable. Android bundles its
+native library for API 26 across arm64-v8a, armeabi-v7a, x86 and x86_64.
+The Android build uses NDK r28c and the JNI system headers. Its 32-bit builds
+apply two integer casts to error-formatting arguments in the pinned ksf module
+in a temporary build copy. The password hashing algorithm is unchanged.
+
+| Module | Version | Licence |
+| --- | --- | --- |
+| github.com/bytemare/opaque | v0.18.0 | MIT |
+| github.com/bytemare/ecc | v0.9.0 | MIT |
+| github.com/bytemare/hash | v0.6.2 | MIT |
+| github.com/bytemare/hash2curve | v0.5.4 | MIT |
+| github.com/bytemare/ksf | v0.5.0 | MIT |
+| github.com/bytemare/secp256k1 | v0.3.0 | MIT |
+| github.com/gtank/ristretto255 | v0.2.0 | BSD-3-Clause |
+| filippo.io/edwards25519 | v1.2.0 | BSD-3-Clause |
+| filippo.io/nistec | v0.0.4 | BSD-3-Clause |
+| golang.org/x/crypto | v0.49.0 | BSD-3-Clause |

@@ -103,7 +103,7 @@ class DialogVisualTest {
                 click("Retry saved messages")
                 capture("retry")
                 openNativeScreen(a, "Manage Command access")
-                click("Re-enroll Command")
+                a.showPairingAuthorization("Survey laptop", true) {}
                 capture("change-command")
                 click("Disable remote control")
                 capture("disable-command")
@@ -111,11 +111,7 @@ class DialogVisualTest {
                 app.repository.edit { it.copy(controlAuthority = null, controlEnrollment = null) }
                 settle()
                 openNativeScreen(a, "Command access")
-                all()
-                    .filterIsInstance<EditText>()
-                    .single { it.hint == "Paste Command credential" }
-                    .setText("gnss1:$authority:${initial.deviceId}:$enrollment:${"01".repeat(32)}")
-                click("Review & authorize")
+                a.showPairingAuthorization("Survey laptop", false) {}
                 capture("authorize")
                 assertNull(app.repository.state().controlEnrollment)
                 app.repository.edit {

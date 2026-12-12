@@ -1,5 +1,7 @@
 package org.gnss.tracking
 
+import kotlinx.coroutines.sync.withLock
+
 import android.app.Application
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -218,6 +220,8 @@ class TrackingApp : Application() {
     @Volatile var lastCaptureElapsed = 0L
     val transport by lazy { LanTransport(health::wifiNetwork) }
     val controlKeys by lazy { ControlKeyStore(this) }
+    internal val pairing by lazy { PairingClient(LanTransport(health::wifiNetwork)::pair) }
+    private val pairingCommit = kotlinx.coroutines.sync.Mutex()
     val commandControl: CommandControl by lazy {
         CommandControl(
             repository,
@@ -231,10 +235,52 @@ class TrackingApp : Application() {
             },
             tracking = { start -> executeRemoteTracking(start) },
             alertOutput = NotificationPhoneAlertOutput(this),
+            stagedCredential = { controlKeys.pendingPairing()?.credential },
             alertRuntimeAllowed = {
                 activityVisible || operational.value.tracking || operational.value.transferActive
             },
         )
+    }
+
+    internal suspend fun authorizePairing(pending: PendingPairing) = pairingCommit.withLock {
+        val state = repository.state()
+        if (state.endpoint != pending.endpoint || state.endpointGeneration != pending.previousGeneration ||
+            state.deviceId != pending.credential.device
+        ) throw PairingProblem("Command settings changed. Start pairing again.")
+        if (controlKeys.hasPendingPairing()) throw PairingProblem("Check the pending pairing first.")
+        // The phone's approval is durable before any commit can reach Command.
+        controlKeys.stagePairing(pending)
+        finishPairing(pending)
+    }
+
+    internal suspend fun resumePairing() = pairingCommit.withLock {
+        finishPairing(controlKeys.pendingPairing() ?: throw PairingProblem("No readable pending pairing."))
+    }
+
+    internal suspend fun discardPairing() = pairingCommit.withLock {
+        val pending = controlKeys.pendingPairing()
+        if (pending != null && repository.state().controlEnrollment == pending.credential.enrollment) {
+            controlKeys.save(pending.credential)
+        }
+        controlKeys.clearPairing()
+    }
+
+    private suspend fun finishPairing(pending: PendingPairing) {
+        val state = repository.state()
+        val credential = pending.credential
+        if (state.deviceId != credential.device || state.endpoint != pending.endpoint) {
+            throw PairingProblem("Open the saved Command address to check this pairing.")
+        }
+        // After a process crash, Room may already point to the staged key. In
+        // that case only finalising the Keystore preference is still required.
+        if (state.controlEnrollment != credential.enrollment) {
+            if (state.endpointGeneration != pending.previousGeneration)
+                throw PairingProblem("Access changed after pairing started. Review the current enrollment.")
+            pairing.commit(pending)
+            commandControl.bind(credential, expectedGeneration = pending.previousGeneration) {}
+        }
+        controlKeys.save(credential)
+        controlKeys.clearPairing()
     }
 
     /**

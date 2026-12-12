@@ -279,6 +279,8 @@ const GetMap = (() => {
       disk = `Regional processing requires 3 GB of free disk${data.free_disk_bytes ? `; ${mb(data.free_disk_bytes)} free` : ""}.`;
       c.append(head("Estimated download", "about " + mb(total)));
     }
+    if (data.dem_retained_bytes)
+      list.push(["Partial elevation source", "Retry can reuse it if the publisher version matches", mb(data.dem_retained_bytes)]);
     c.append(rows(list));
     const legacy = mode === "legacy";
     c.append(
@@ -319,8 +321,7 @@ const GetMap = (() => {
 
   // ---- progress -----------------------------------------------------------
   function renderProgress(parts, steps, opts = {}) {
-    // got = bytes on disk for the part: kept from an earlier attempt plus this one
-    const got = (p) => (p.kept || 0) + (p.received || 0);
+    const got = (p) => p.received || 0;
     const expected = parts.reduce((n, p) => n + (p.expected || 0), 0);
     const received = parts.reduce((n, p) => n + got(p), 0);
     const doneWeight = parts.reduce((n, p) => n + (["done", "reused", "absent"].includes(p.state) ? p.expected || 0 : Math.min(got(p), p.expected || 0)), 0);
@@ -345,6 +346,7 @@ const GetMap = (() => {
         seg.append(fill);
       }
       bar.append(seg);
+      const retained = p.retained ? ` · ${mb(p.retained)} partial source, unverified` : "";
       const right =
         p.state === "reused"
           ? "already on this Command"
@@ -353,9 +355,9 @@ const GetMap = (() => {
             : p.state === "done"
               ? mb(got(p))
               : p.state === "active"
-                ? (got(p) > p.expected ? `${mb(got(p))} · estimate was ${mb(p.expected)}` : `${mb(got(p))} of ${mb(p.expected)}`) + (p.kept ? ` · ${mb(p.kept)} kept from before` : "")
+                ? (got(p) > p.expected ? `${mb(got(p))} · estimate was ${mb(p.expected)}` : `${mb(got(p))} of ${mb(p.expected)}`) + retained
                 : p.state === "failed"
-                  ? `stopped at ${mb(got(p))}`
+                  ? `${mb(got(p))} transferred this attempt${retained}`
                   : `waiting · ${mb(p.expected)}`;
       const li = node("li", p.state);
       li.append(node("span", undefined, p.label), node("em", undefined, right));
@@ -384,6 +386,7 @@ const GetMap = (() => {
     const over = parts.find((p) => p.state === "active" && got(p) > p.expected);
     if (over && !opts.failed)
       c.append(node("p", "getmap-note getmap-strong", `This area needs more than estimated. Command continues without asking again; the map stays within the ${mb(LIMIT)} limit.`));
+    if (opts.total > received) c.append(node("p", "getmap-note", `Transferred for this map across attempts: ${mb(opts.total)}.`));
     if (opts.detail) c.append(node("p", "getmap-note", opts.detail));
     if (!opts.failed) c.append(node("p", "getmap-note", "You can close this window; the download continues. Stop download keeps verified data for next time."));
     return c;
@@ -438,8 +441,13 @@ const GetMap = (() => {
     } catch (e) {
       state.run = null;
       lock(false);
-      for (const p of [...(run.parts || []), ...(run.steps || [])]) if (p.state === "active") p.state = "failed";
-      state.failed = { mode: run.mode, key: run.key, request: run.request, components: run.components, id: run.id, data: run.estimate, message: run.abort.signal.aborted ? null : e.message, parts: run.parts, steps: run.steps, stopped: run.abort.signal.aborted };
+      for (const p of [...(run.parts || []), ...(run.steps || [])]) {
+        if (p.state !== "active") continue;
+        p.state = "failed";
+        // An aborted stream cannot report the final state kept by Command.
+        if (run.abort.signal.aborted) p.retained = 0;
+      }
+      state.failed = { mode: run.mode, key: run.key, request: run.request, components: run.components, id: run.id, data: run.estimate, message: run.abort.signal.aborted ? null : e.message, parts: run.parts, steps: run.steps, total: run.total, stopped: run.abort.signal.aborted };
       persist();
       showFailure();
     }
@@ -455,13 +463,13 @@ const GetMap = (() => {
   function showFailure() {
     const f = state.failed;
     const parts = f.parts || [];
-    const c = renderProgress(parts, f.steps || [], { failed: true, title: f.stopped ? "Map download stopped" : "Map download did not finish" });
+    const c = renderProgress(parts, f.steps || [], { failed: true, total: f.total, title: f.stopped ? "Map download stopped" : "Map download did not finish" });
     c.append(node("p", "getmap-note getmap-strong", f.stopped ? "You stopped the download." : `${plainCause(f.message)}`));
     c.append(
       node(
         "p",
         "getmap-note",
-        "Nothing incomplete was added as a finished map, and your existing maps are unchanged. Data already verified is kept, so Retry continues from there without asking for approval again." +
+        "Your saved maps are unchanged. Retry uses verified areas and any partial source the provider can safely continue, with the original approval." +
           (f.mode === "legacy" && f.id ? " The partly downloaded map stays in My Maps marked as partial until Retry completes it." : ""),
       ),
     );
@@ -480,21 +488,12 @@ const GetMap = (() => {
       return "The map data provider could not continue the part already downloaded, so that part was discarded. Retry downloads it again from the start.";
     if (/cooldown/i.test(m)) return "A map data provider asked Command to wait before the next request. Retry in a minute.";
     if (/insufficient disk/i.test(m)) return "There is not enough free disk space on this computer for this map.";
-    if (/1 GB/i.test(m)) return `This map would need more than the ${mb(LIMIT)} limit. Choose a smaller area.`;
+    if (/1 GB|approved map transfer limit/i.test(m)) return `This map would need more than its approved transfer limit of ${mb(LIMIT)}. Choose a smaller area.`;
     if (/interrupted|EOF|reset|timeout|deadline|dial|lookup|connection|unreachable|no data for/i.test(m))
       return "The connection to the map data provider was lost.";
     if (/HTTP 5\d\d|returned HTTP/i.test(m)) return "A map data provider is not responding properly right now.";
     if (/busy|another map preparation/i.test(m)) return "Another map download or import is running. Retry when it has finished.";
     return "The map could not be completed.";
-  }
-
-  // Bytes an interrupted part already holds on disk (a resumable transfer)
-  // count towards that part on Retry; the new attempt adds only the rest.
-  function carry(run, parts) {
-    for (const p of parts) {
-      const before = run.prior.find((x) => x.key === p.key);
-      if (before && before.state === "failed" && p.key !== "tools") p.kept = (before.kept || 0) + (before.received || 0);
-    }
   }
 
   // ---- legacy pipeline (Format 1, chunked) --------------------------------
@@ -505,18 +504,20 @@ const GetMap = (() => {
       run.id = saved.id;
       persist();
     }
-    // the one approval covers this map up to the per-map limit
-    await mapPost(`maps/${encodeURIComponent(run.id)}/approve-transfer`, { approved_bytes: LIMIT });
     const manifest = await (await fetch(`/local/maps/${encodeURIComponent(run.id)}/manifest`)).json();
+    // Persist the single approval once. A restarted or retried job already
+    // has the approval and continues charging the same durable ledger.
+    if ((manifest.transfer?.approved_bytes || 0) < LIMIT)
+      await mapPost(`maps/${encodeURIComponent(run.id)}/approve-transfer`, { approved_bytes: LIMIT });
     const terrainWanted = Object.values(manifest.components || {}).some(Boolean);
     const est = run.estimate || {};
     const parts = [{ key: "vector", label: "Map data", expected: est.vector_bytes || 0, received: 0, state: "waiting" }];
     if (terrainWanted) parts.push({ key: "terrain", label: "Terrain & elevation", expected: est.terrain_bytes || 0, received: 0, state: "waiting" });
-    carry(run, parts);
     run.parts = parts;
     run.steps = [];
-    const draw = (detail) => renderProgress(parts, [], { detail });
+    const draw = (detail) => renderProgress(parts, [], { detail, total: run.total });
     let ledger = manifest.transfer?.received_bytes || 0;
+    run.total = ledger;
     let failure;
     for (const part of parts) {
       const base = ledger;
@@ -563,7 +564,9 @@ const GetMap = (() => {
                 if (ev.received_bytes) {
                   ledger = Math.max(ledger, ev.received_bytes);
                   part.received = ledger - base;
+                  run.total = ledger;
                 }
+                if (typeof ev.source_retained_bytes === "number") part.retained = ev.source_retained_bytes;
                 if (ev.stage === "failed") {
                   // the local one-request-per-ten-seconds spacing is not a failure:
                   // wait it out once and repeat the same area
@@ -645,11 +648,10 @@ const GetMap = (() => {
     ];
     // tools installed by an earlier attempt stay part of this acquisition
     const priorTools = run.prior.find((p) => p.key === "tools" && (p.state === "done" || p.received));
-    if (!toolsNeeded && priorTools) parts.unshift({ ...priorTools, state: "done", kept: 0 });
-    carry(run, parts);
+    if (!toolsNeeded && priorTools) parts.unshift({ ...priorTools, state: "reused", received: 0 });
     run.parts = parts;
     run.steps = steps;
-    const draw = () => renderProgress(parts, steps);
+    const draw = () => renderProgress(parts, steps, { total: run.total });
     if (toolsNeeded) {
       run.stage = "tools";
       const tools = parts[0];
@@ -693,10 +695,12 @@ const GetMap = (() => {
       const d = await (await fetch("/local/map-prepare-status")).json();
       const st = d.state;
       if (!st || typeof st === "string") throw Error("the preparation is no longer running");
+      run.total = st.received_bytes || 0;
       for (const p of parts) {
         const s = st.products?.[p.key];
         if (!s) continue;
         p.received = s.received_bytes || 0;
+        p.retained = s.retained_bytes || 0;
         p.state = s.state === "done" ? (p.received ? "done" : "reused") : s.state === "absent" ? "absent" : s.state === "failed" ? "failed" : s.state;
       }
       for (const s of steps) {
@@ -778,7 +782,7 @@ const GetMap = (() => {
         ];
         run.parts = parts;
         run.steps = steps;
-        followEnhanced(run, parts, steps, () => renderProgress(parts, steps))
+        followEnhanced(run, parts, steps, () => renderProgress(parts, steps, { total: run.total }))
           .then(async (r) => {
             state.run = null;
             persist();

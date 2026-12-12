@@ -140,7 +140,12 @@ async function wait(f) {
   for (const k of ["hillshade", "contours", "elevation"])
     await setHidden(page, "#download-" + k, true);
   await clickHidden(page, "#preview-map");
-  await page.waitForFunction(() => !!preparedMap);
+  // Geometry is published before the asynchronous estimate arms approval.
+  // Wait for the same enabled action the operator uses on the size card.
+  await page.waitForFunction(() => {
+    const button = document.querySelector("#download-map");
+    return !!preparedMap && GetMap.armed && !button.disabled;
+  });
   const out = process.env.GNSS_SCREENSHOT_DIR || work;
   fs.mkdirSync(out, { recursive: true });
   await page.screenshot({

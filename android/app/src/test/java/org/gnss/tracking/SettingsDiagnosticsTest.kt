@@ -258,7 +258,7 @@ class SettingsDiagnosticsTest {
             assertFalse(
                 all()
                     .filterIsInstance<EditText>()
-                    .single { it.hint?.startsWith("Paste Command credential") == true }
+                    .single { it.hint == "8 characters" }
                     .isShown
             )
         } finally {

@@ -24,7 +24,7 @@ version and its pinned SHA-256 unchanged. Set `ANDROID_HOME` to an SDK with plat
 35, Build Tools 35.0.0 and Platform Tools. A wrapper download succeeding does not
 prove SDK availability, compiler availability or test execution.
 
-Install JDK 17+ and Android SDK platform 35/build tools 35.0.0. Set `ANDROID_HOME`
+Install JDK 17, Go 1.26.12, Android SDK platform 35/build tools 35.0.0 and NDK 28.2.13676358. Set `ANDROID_HOME`
 or an untracked `local.properties` with `sdk.dir`. From this directory:
 
 ```sh
@@ -230,8 +230,9 @@ contact; an ACK never enrolls a new trusted authority. Authenticated #25 reporti
 instructions reuse the persisted desired/effective revision machinery. Older revisions
 cannot roll back; overrides survive restart/local edits and explicit null restores
 the current local interval. Endpoint address changes retain trusted authority.
-“Enroll with a different Command” clears authority/override and requires a new
-privately verified credential before any further remote setting can apply. In-flight responses from an edited endpoint generation are ignored.
+A confirmed replacement pairing installs a new authority and clears the old override.
+An unconfirmed pairing leaves the current authority in place. In-flight responses
+from an edited endpoint generation are ignored.
 Historical packets retain their captured applied configuration. “Retry saved messages”
 releases delivery errors after explicit confirmation without clearing authority,
 override or message identity.
@@ -527,13 +528,14 @@ original recording/quality rules or human SOS acknowledgement.
 
 Tracked in [#25](https://github.com/suraj-singh12/gnss-android-tracking/issues/25).
 
-In existing Settings configure the Command IP:port, then compare this installation's
-phone UUID directly at the local Command → Phone controls console. Generate a private
-per-phone credential there, enter it under **Settings → Command access → Enter credential**, and
-explicitly authorize. Address/authority first contact never authorizes commands.
+In Settings configure the local Command address. In **Phone controls → Enrollment**
+create a pairing code and enter its eight characters in **Settings → Command access**
+on the phone. Review and approve the phone at Command, then authorize the named
+Command on the phone. Use **Check status** if the final response was interrupted.
+Address/authority first contact never authorizes commands.
 Keystore-sealed credentials are excluded from backups and diagnostic exports.
-Disable remote control locally to remove authorization; **Enroll with a different
-Command** requires new verified provisioning. Current installs and upgrades never adopt remote settings/authority from an
+Disable remote control locally to remove authorization. To replace an enrollment,
+repeat the short-code pairing with the intended Command. Current installs and upgrades never adopt remote settings/authority from an
 unauthenticated first-contact ACK and never fall back after local Disable. Existing GNSS/SOS uploads
 continue; they remain Protocol v1, not authenticated device attestation.
 

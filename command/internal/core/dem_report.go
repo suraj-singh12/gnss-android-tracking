@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const demPolicy = "TCP connection 10s; TLS 10s; response headers 20s; each tile attempt 120s; overall acquisition 6min; bounded processing 10s; save 5s; at most 3 attempts/tile, backoff 1s/2s, Retry-After <=30s respected; null measurements unavailable"
+const demPolicy = "TCP connection 10s; TLS 10s; response headers 20s; body idle limit 90s; overall terrain acquisition 30min; bounded processing 10s; save 5s; at most 3 attempts/tile, backoff 1s/2s, Retry-After <=30s respected; null measurements unavailable"
 
 // Streaming is the existing bounded request, not a job queue/background worker.
 // The browser aborts the request to cancel; ingestion deadlines stay unchanged.

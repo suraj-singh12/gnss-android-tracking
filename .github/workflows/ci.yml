@@ -19,21 +19,61 @@ on:
         description: Run the integrated job when the other standard jobs already passed
         type: boolean
         default: false
+      map_browser_only:
+        description: Run only the deterministic map browser check when acquisition tests already passed
+        type: boolean
+        default: false
+      reuse_provider_evidence:
+        description: Skip provider downloads when exact terrain provider evidence already exists
+        type: boolean
+        default: false
+      reuse_verified_unit_checks:
+        description: With integrated_only, reuse verified Android unit and lint and Command race and vet results for identical application code
+        type: boolean
+        default: false
+      terrain_source_only:
+        description: Qualify only the #118 Skadi source and safe resume, without building application artifacts
+        type: boolean
+        default: false
 concurrency:
-  group: gnss-integrated-v2-${{ github.ref }}
+  group: gnss-integrated-v2-${{ github.ref }}${{ inputs.map_browser_only && '-map-browser' || inputs.integrated_only && '-integrated-only' || '' }}
   cancel-in-progress: true
 permissions:
   contents: read
 env:
   SOURCE_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
+  terrain-source-qualification:
+    if: ${{ inputs.terrain_source_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: command/go.mod
+          cache-dependency-path: command/go.sum
+      - name: Interrupt and resume the exact reported Skadi source
+        env:
+          GNSS_ISSUE118_LIVE: "1"
+        run: |
+          set -o pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
+          (cd command && go test ./internal/core -run '^TestDEMReportedFieldLiveSkadi$' -count=1 -v -timeout=4m) | tee "$RUNNER_TEMP/terrain-source.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: terrain-source-${{ env.SOURCE_REVISION }}
+          path: ${{ runner.temp }}/terrain-source.txt
   native-provider-qualification:
-    if: ${{ inputs.qualification_only && !inputs.independent_elevation }}
+    if: ${{ inputs.qualification_only && !inputs.independent_elevation && !inputs.terrain_source_only }}
     uses: ./.github/workflows/native-command-acceptance.yml
     with:
       live_providers: true
   independent-elevation-qualification:
-    if: ${{ inputs.qualification_only && inputs.independent_elevation }}
+    if: ${{ inputs.qualification_only && inputs.independent_elevation && !inputs.terrain_source_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -55,7 +95,7 @@ jobs:
           name: GLO30-independent-qualification
           path: ${{ runner.temp }}/glo30-independent.jsonl
   map-software-acceptance:
-    if: ${{ !inputs.qualification_only && !inputs.integrated_only }}
+    if: ${{ !inputs.qualification_only && !inputs.integrated_only && !inputs.terrain_source_only }}
     # Required software gate: no dependency on public-provider uptime.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -67,7 +107,7 @@ jobs:
           ref: ${{ env.SOURCE_REVISION }}
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24.7"
+          go-version-file: command/go.mod
           cache-dependency-path: command/go.sum
       - uses: actions/setup-node@v4
         with:
@@ -79,19 +119,26 @@ jobs:
           echo "GNSS_COMMAND_BINARY=$RUNNER_TEMP/gnss-map-command" >> "$GITHUB_ENV"
           echo "GNSS_MAP_REFERENCE_BINARY=$RUNNER_TEMP/gnss-map-reference" >> "$GITHUB_ENV"
           echo "GNSS_PLAYWRIGHT_MODULE=$RUNNER_TEMP/gnss-map-browser/node_modules/playwright" >> "$GITHUB_ENV"
-      - name: Deterministic acquisition and controlled failure/recovery
+      - name: Verify deterministic map source revision
         run: |
           mkdir -p "$RUNNER_TEMP/map-software-evidence"
           test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
           git rev-parse HEAD > "$RUNNER_TEMP/map-software-evidence/source-sha.txt"
+      - name: Deterministic acquisition and controlled failure/recovery
+        if: ${{ !inputs.map_browser_only }}
+        run: |
           set -o pipefail
           (cd command && GNSS_LARGE_CROP=1 go test -race -v ./internal/core -run 'Test(Map|Radius|DEM|CompactCrop|CropWorkRecovery|PBFCompact|PBFImport|OverpassLocal|LargeCompact)' -count=1) | tee "$RUNNER_TEMP/map-software-evidence/acquisition-race.txt"
           node --test test-tools/integration/map-acquisition-support.test.cjs
-          (cd command && go build -o "$GNSS_COMMAND_BINARY" ./cmd/party-tracker && go test -c -o "$GNSS_MAP_REFERENCE_BINARY" ./internal/core)
+      - name: Build deterministic map acceptance binaries
+        working-directory: command
+        run: |
+          go build -o "$GNSS_COMMAND_BINARY" ./cmd/party-tracker
+          go test -c -o "$GNSS_MAP_REFERENCE_BINARY" ./internal/core
       - name: Production pipeline browser approval, real samples and offline restart
         run: |
           npm install --prefix "$RUNNER_TEMP/gnss-map-browser" playwright
-          "$RUNNER_TEMP/gnss-map-browser/node_modules/.bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/gnss-map-browser/node_modules/.bin/playwright" install --with-deps --only-shell chromium
           node test-tools/integration/map-acquisition-deterministic.cjs
       - uses: actions/upload-artifact@v4
         if: always()
@@ -100,7 +147,7 @@ jobs:
           path: ${{ runner.temp }}/map-software-evidence
           if-no-files-found: error
   dem-provider:
-    if: ${{ !inputs.qualification_only && !inputs.integrated_only }}
+    if: ${{ !inputs.qualification_only && !inputs.integrated_only && !inputs.terrain_source_only && !inputs.reuse_provider_evidence && !inputs.map_browser_only }}
     # Live public providers (AWS Terrain Tiles, Geofabrik, Overpass) are outside our control.
     # Their failures are reported as warnings, not errors; map-software-acceptance is the
     # required map gate. Evidence is still uploaded.
@@ -119,7 +166,7 @@ jobs:
           node-version: "22"
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24.7"
+          go-version-file: command/go.mod
           cache-dependency-path: command/go.sum
       - name: Acquire and decode real public DEM
         id: dem_acquire
@@ -195,7 +242,7 @@ jobs:
           fi
   integrated:
     # External provider evidence has its own job/artifact; GNSS validation is independent.
-    if: ${{ !cancelled() && !inputs.qualification_only }}
+    if: ${{ !cancelled() && !inputs.qualification_only && !inputs.terrain_source_only && !inputs.map_browser_only }}
     runs-on: ubuntu-latest
     steps:
       - name: Define visual evidence directory
@@ -214,10 +261,10 @@ jobs:
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24.7"
+          go-version-file: command/go.mod
           cache-dependency-path: command/go.sum
       - uses: actions/setup-node@v4
         with:
@@ -252,6 +299,7 @@ jobs:
             echo "GNSS_KEY_PASSWORD=$KEY_PASSWORD"
           } >> "$GITHUB_ENV"
       - name: Android tests, lint and debug APK
+        if: ${{ !(inputs.integrated_only && inputs.reuse_verified_unit_checks) }}
         env:
           GNSS_ADAPTIVE_REPORT: ${{ runner.temp }}/gnss-test-reports/adaptive-accuracy.json
         working-directory: android
@@ -269,10 +317,19 @@ jobs:
           PY
           mkdir -p "$RUNNER_TEMP/gnss-test-reports/android-full"
           cp -R app/build/reports app/build/test-results "$RUNNER_TEMP/gnss-test-reports/android-full/"
-      - name: Go tests and protocol checks
+      - name: Build matched debug APK
+        if: ${{ inputs.integrated_only && inputs.reuse_verified_unit_checks }}
+        working-directory: android
+        run: |
+          mkdir -p "$RUNNER_TEMP/gnss-test-reports"
+          ./gradlew assembleDebug --console=plain
+      - name: Command race tests and vet
+        if: ${{ !(inputs.integrated_only && inputs.reuse_verified_unit_checks) }}
         run: |
           set -o pipefail
           (cd command && go test -race -v ./... | tee "$RUNNER_TEMP/gnss-test-reports/command-race.txt" && go vet ./...)
+      - name: Test tools and protocol checks
+        run: |
           (cd test-tools && go test -race ./... && go vet ./...)
           node test-tools/integration/map-test.cjs
           node test-tools/integration/sos-alarm-test.cjs
@@ -363,6 +420,16 @@ jobs:
             go version -m "$binary" | grep -F 'vcs.modified=false'
           done
           cp android/app/build/outputs/apk/debug/app-debug.apk "$ASSET_DIR/GNSS-Tracker-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$ASSET_DIR/GNSS-Tracker-debug.apk" | tee "$ASSET_DIR/android-alignment.txt"
+          python3 - "$ASSET_DIR/GNSS-Tracker-debug.apk" <<'PY'
+          import sys, zipfile
+          expected = {f"lib/{abi}/libgnss_pairing.so" for abi in ("armeabi-v7a", "arm64-v8a", "x86", "x86_64")}
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              actual = {n for n in apk.namelist() if n.endswith("/libgnss_pairing.so")}
+              assert actual == expected, actual
+              assert all(apk.getinfo(n).compress_type == zipfile.ZIP_STORED for n in actual)
+          print("Pairing APK contains all four API 26 ABIs, stored uncompressed")
+          PY
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$ASSET_DIR/GNSS-Tracker-debug.apk" | tee "$ASSET_DIR/android-package.txt"
           grep -F "package: name='org.gnss.tracking'" "$ASSET_DIR/android-package.txt"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$ASSET_DIR/GNSS-Tracker-debug.apk" | tee "$ASSET_DIR/android-signing.txt"
@@ -460,7 +527,7 @@ jobs:
             android/app/build/test-results
             ${{ runner.temp }}/gnss-assets/visual-evidence
   android-emulator-ui:
-    if: ${{ !inputs.qualification_only && !inputs.integrated_only }}
+    if: ${{ !inputs.qualification_only && !inputs.integrated_only && !inputs.terrain_source_only && !inputs.map_browser_only }}
     # Live rendering of the actual debug APK on an Android emulator (not a physical device).
     # Captures every destination in Day/Night and at 1.0/1.5 font scale with UI Automator
     # bounds, using android/tools/ui-inspect.sh. See android/UI-DEVELOPMENT.md.
@@ -480,7 +547,11 @@ jobs:
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: command/go.mod
+          cache-dependency-path: command/go.sum
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --console=plain

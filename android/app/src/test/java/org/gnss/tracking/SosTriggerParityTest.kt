@@ -388,12 +388,21 @@ class SosTriggerParityTest {
     @Test
     fun successNotPickedUpWithinTheWindowIsDroppedNotReplayedLater() = runBlocking {
         tab("Settings").performClick()
+        idle()
         val release = holdWriteLock()
-        val button = sosButton()
-        touch(button, MotionEvent.ACTION_DOWN)
-        idle(SosHoldGesture.HOLD_MS)
-        controller.pause().stop()
-        release.countDown()
+        try {
+            val button = sosButton()
+            touch(button, MotionEvent.ACTION_DOWN)
+            idle(SosHoldGesture.HOLD_MS)
+            // Finish the real hold before stopping the Activity. The writer
+            // still owns the DB lock, so the SOS cannot have been saved yet.
+            await("SOS hold reached activation before stopping") {
+                app.sosNotice.value?.startsWith("SOS trigger detected") == true
+            }
+            controller.pause().stop()
+        } finally {
+            release.countDown()
+        }
         await("saved") { sosCount() == 1 }
         settle()
         // The user comes back much later: old SOS feedback must not fire now.

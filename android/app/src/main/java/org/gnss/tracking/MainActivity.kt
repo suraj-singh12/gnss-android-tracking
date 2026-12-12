@@ -135,6 +135,8 @@ class MainActivity : Activity() {
     private lateinit var commandTrustEvidence: TextView
     private var enrollmentSecret: ControlCredential? = null
     private var enrollmentInput: EditText? = null
+    private var pairingTask: kotlinx.coroutines.Job? = null
+    private var pairingReview = 0L
     private var refreshCommandAccess: (() -> Unit)? = null
     private var renderAccessEvidence: ((List<CommandRecord>) -> Unit)? = null
     private var contactExpiry: kotlinx.coroutines.Job? = null
@@ -341,6 +343,10 @@ class MainActivity : Activity() {
                 app.physicalButtonTest.activityPaused()
             if (::sosHold.isInitialized) sosHold.cancel()
             if (route != name) {
+                if (route == "Command access") {
+                    pairingTask?.cancel()
+                    pairingReview++
+                }
                 if (name !in listOf("Enter credential", "Review authorization")) {
                     enrollmentSecret = null
                     enrollmentInput?.text?.clear()
@@ -4327,209 +4333,172 @@ class MainActivity : Activity() {
             setPadding(ui.px(R.dimen.list_row_padding_h), dp(4), ui.px(R.dimen.list_row_padding_h), ui.px(R.dimen.list_row_padding_h))
         }
         statusList.addView(recheckBox, LinearLayout.LayoutParams(-1, -2))
-        // Not enrolled: the Command-side steps and the credential are one group.
-        val enrollHeader = ui.section(access, "Enroll this phone")
-        val stepsCard = ui.list(access, inset = ui.px(R.dimen.step_badge) + ui.px(R.dimen.space_md))
+        val enrollHeader = ui.section(access, "Pair this phone")
+        val stepsCard = ui.list(access)
         val phone = mono(ui.label("", TextRole.Mono))
-        val stepPhone = mono(ui.label("", TextRole.Mono))
-        listOf(
-            "On the Command computer" to "Open Phone controls and select this phone.",
-            "Compare this phone ID" to "",
-            "Paste the private credential" to "Transfer it privately from Phone controls.",
-        ).forEachIndexed { n, (title, detail) ->
-            val row = LinearLayout(this).apply {
-                gravity = android.view.Gravity.TOP
-                val h = ui.px(R.dimen.list_row_padding_h)
-                setPadding(h, ui.px(R.dimen.list_row_padding_v), h, ui.px(R.dimen.list_row_padding_v))
-            }
-            row.addView(ui.label("${n + 1}", TextRole.Pill, R.color.on_accent).apply {
-                gravity = android.view.Gravity.CENTER
-                includeFontPadding = false
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(getColor(R.color.accent))
-                }
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(ui.px(R.dimen.step_badge), ui.px(R.dimen.step_badge)).apply { marginEnd = ui.px(R.dimen.space_md) })
-            row.addView(ui.column().apply {
-                addView(ui.label(title, TextRole.RowTitle))
-                if (detail.isNotEmpty()) add(this, ui.label(detail, TextRole.Meta), 2)
-                if (n == 1) {
-                    add(this, stepPhone, 3)
-                    addView(clip("Copy phone ID") { savedInstallation?.deviceId }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-                }
-                contentDescription = "Step ${n + 1}. $title. $detail"
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            stepsCard.addView(row, LinearLayout.LayoutParams(-1, -2))
-        }
-        val secret =
-            EditText(this).apply {
-                id = View.generateViewId()
-                inputType =
-                    android.text.InputType.TYPE_CLASS_TEXT or
-                        android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                isSaveEnabled = false
-                hint = "Paste Command credential"
-                if (Build.VERSION.SDK_INT >= 26)
-                    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            }
-        ui.input(secret)
-        enrollmentInput = secret
-        val secretLabel =
-            ui.label("Private enrollment credential", TextRole.FieldLabel).apply {
-                labelFor = secret.id
-            }
-        val credential = ui.column().apply {
+        val entry = ui.column().apply {
             val h = ui.px(R.dimen.list_row_padding_h)
-            setPadding(h, ui.px(R.dimen.space_md), h, ui.px(R.dimen.space_md))
+            setPadding(h, h, h, h)
         }
-        stepsCard.addView(credential, LinearLayout.LayoutParams(-1, -2))
-        add(credential, secretLabel)
-        ui.addPx(credential, secret, ui.px(R.dimen.field_label_gap))
-        // #89: feedback sits directly under the field. The preview shows public facts only
-        // (never the secret) so the operator can confirm a paste before reviewing.
-        val credentialPreview = ui.collapsingLabel(TextRole.Caption, R.color.muted)
-        val credentialError = ui.collapsingLabel(TextRole.Caption, R.color.danger)
-        credential.addView(credentialPreview, LinearLayout.LayoutParams(-1, -2))
-        credential.addView(credentialError, LinearLayout.LayoutParams(-1, -2))
-        fun showCredentialError(message: String) {
-            val repeated = credentialError.text.toString() == message
-            credentialPreview.text = ""
-            credentialError.text = message
-            secret.requestFocus()
-            // Keep the field and its message on screen; repeated identical taps are re-announced.
-            credential.post {
-                credential.requestRectangleOnScreen(android.graphics.Rect(0, 0, credential.width, credential.height))
-            }
-            @Suppress("DEPRECATION")
-            if (repeated) credentialError.announceForAccessibility(message)
+        stepsCard.addView(entry, LinearLayout.LayoutParams(-1, -2))
+        val code = EditText(this).apply {
+            id = View.generateViewId()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            filters = arrayOf(android.text.InputFilter.LengthFilter(8))
+            hint = "8 characters"
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            isSaveEnabled = false
+            imeOptions = imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            setSingleLine()
         }
-        fun credentialProblem(problem: ControlCrypto.CredentialProblem): String =
-            when (problem) {
-                ControlCrypto.CredentialProblem.EMPTY ->
-                    "Paste the private credential from Phone controls first."
-                ControlCrypto.CredentialProblem.NOT_CREDENTIAL ->
-                    "This is not a Command credential. Command credentials start with gnss1:"
-                ControlCrypto.CredentialProblem.UNREADABLE ->
-                    "The credential contains characters Command never issues. Copy it again from Phone controls."
-                ControlCrypto.CredentialProblem.INCOMPLETE ->
-                    "The credential is incomplete. Copy the whole credential again from Phone controls."
-                ControlCrypto.CredentialProblem.MALFORMED ->
-                    "The credential is damaged or has extra text. Copy it again from Phone controls."
-                ControlCrypto.CredentialProblem.OTHER_PHONE ->
-                    "This credential is for a different phone. In Phone controls, enroll the phone whose ID starts with ${savedInstallation?.deviceId?.take(8) ?: "this phone's ID"}."
+        ui.input(code)
+        enrollmentInput = code
+        val codeLabel = ui.label("Pairing code", TextRole.FieldLabel).apply { labelFor = code.id }
+        add(entry, codeLabel)
+        ui.addPx(entry, code, ui.px(R.dimen.field_label_gap))
+        val codeHint = ui.label("Enter the code from Phone controls on your Command laptop.", TextRole.Meta)
+        add(entry, codeHint, 4)
+        val accessError = ui.collapsingLabel(TextRole.Caption, R.color.danger).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val pairingStatus = ui.collapsingLabel(TextRole.Caption, R.color.muted).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        add(entry, accessError)
+        add(entry, pairingStatus)
+        var checking = false
+        var pairingBusy = false
+        var pairingReplacement = false
+        lateinit var startPairing: Button
+        lateinit var abortPairing: Button
+        lateinit var statusPairing: Button
+        lateinit var discardPairing: Button
+        fun renderPairing() {
+            val pending = app.controlKeys.hasPendingPairing()
+            val entering = !pending && !pairingBusy
+            for (view in listOf(codeLabel, code, codeHint, startPairing))
+                view.visibility = if (entering) View.VISIBLE else View.GONE
+            abortPairing.visibility = if (pairingTask?.isActive == true && !pending) View.VISIBLE else View.GONE
+            statusPairing.visibility = if (pending) View.VISIBLE else View.GONE
+            discardPairing.visibility = statusPairing.visibility
+            statusPairing.isEnabled = !pairingBusy
+            discardPairing.isEnabled = !pairingBusy
+        }
+        fun finishPairingAction(action: suspend () -> Unit, success: String) {
+            if (pairingBusy) return
+            pairingBusy = true
+            accessError.text = ""
+            pairingStatus.text = "Saving authorization…"
+            renderPairing()
+            app.workScope.launch {
+                try {
+                    action()
+                    withContext(Dispatchers.Main) {
+                        pairingReplacement = false
+                        pairingStatus.text = success
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    withContext(Dispatchers.Main) {
+                        accessError.text = if (app.controlKeys.hasPendingPairing())
+                            "Pairing could not be confirmed. Rejoin the LAN and check status."
+                        else "Pairing could not be saved. Check secure storage and try again."
+                        pairingStatus.text = ""
+                    }
+                } finally {
+                    withContext(Dispatchers.Main) {
+                        pairingBusy = false
+                        if (!isDestroyed) { renderPairing(); v46Refresh?.invoke() }
+                    }
+                }
             }
-        secret.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) {
-                credentialError.text = ""
-                val raw = s?.toString().orEmpty()
-                val check = ControlCrypto.checkCredential(raw, savedInstallation?.deviceId)
-                credentialPreview.text =
-                    if (check is ControlCrypto.CredentialCheck.Valid)
-                        "Ready to review · for this phone · Command ID ${check.credential.authority.take(8)}…${check.credential.authority.takeLast(4)} · secret hidden" +
-                            if (ControlCrypto.normalizeCredential(raw) != raw) " · spaces and line breaks ignored" else ""
-                    else ""
-            }
-        })
-        val paste = ui.button("Paste") {
-            // Reads the clipboard only on this explicit tap; the clipboard is left unchanged.
-            val text = (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                .primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
-            if (text.isNullOrBlank()) {
-                showCredentialError("The clipboard is empty. Copy the credential in Phone controls first.")
+        }
+        startPairing = ui.button("Continue") {
+            val current = savedInstallation ?: return@button
+            if (pairingBusy || app.controlKeys.hasPendingPairing()) return@button
+            val entered = code.text.toString()
+            if (!PairingClient.validCode(entered)) {
+                accessError.text = "Enter the eight characters shown in Command."
+                code.requestFocus()
+                entry.post {
+                    entry.requestRectangleOnScreen(android.graphics.Rect(0, 0, entry.width, entry.height))
+                }
                 return@button
             }
-            secret.setText(ControlCrypto.normalizeCredential(text))
-            secret.setSelection(secret.length())
-            val check = ControlCrypto.checkCredential(text, savedInstallation?.deviceId)
-            if (check is ControlCrypto.CredentialCheck.Invalid) showCredentialError(credentialProblem(check.problem))
-        }.apply { contentDescription = "Paste credential from clipboard" }
-        credential.addView(paste, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-        val secretHint = footer(access, "Issued by Command; never exported.")
-        val accessError = ui.collapsingLabel(TextRole.Caption, R.color.danger)
-        add(access, accessError)
-        var checking = false
-        val authorize =
-            ui.button("Authorize") {
-                val state = savedInstallation ?: return@button
-                if (checking || enrollmentSecret != null) return@button
-                if (state.controlDisabled) return@button
-                if (state.controlEnrollment != null) {
-                    checking = true
-                    v46Refresh?.invoke()
-                    scope.launch {
-                        try {
-                            app.commandControl.recheck()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            accessError.text = "Recheck unavailable; current contact is unconfirmed"
-                        } finally {
-                            checking = false
-                            v46Refresh?.invoke()
-                        }
-                    }
-                    return@button
-                }
-                when (val check = ControlCrypto.checkCredential(secret.text.toString(), state.deviceId)) {
-                    is ControlCrypto.CredentialCheck.Invalid -> {
-                        showCredentialError(credentialProblem(check.problem))
-                        return@button
-                    }
-                    is ControlCrypto.CredentialCheck.Valid -> Unit
-                }
+            code.text.clear()
+            pairingBusy = true
+            accessError.text = ""
+            pairingStatus.text = "Checking code…"
+            pairingTask = scope.launch {
                 try {
-                    val key = ControlCrypto.parseCredential(secret.text.toString())
-                    require(key.device == state.deviceId)
-                    secret.text.clear()
-                    accessError.text = ""
-                    credentialError.text = ""
-                    enrollmentSecret = key
-                    val reviewedGeneration = state.endpointGeneration
-                    // Unauthenticated hint only: a mismatch is worth a warning, a match proves nothing.
-                    val otherCommand = state.authority?.takeIf { it != key.authority }?.let {
-                        "\n\nThe Command at the saved address reported a different Command ID. Check that this credential came from that Command."
-                    } ?: ""
-                    AlertDialog.Builder(this)
-                        .setTitle("Authorize Command?")
-                        .setMessage(
-                            "This phone UUID\n${state.deviceId}\n\nCommand UUID from credential\n${key.authority}\n\nCompare Command identities before authorizing.$otherCommand"
-                        )
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Authorize") { _, _ ->
-                            val approved = enrollmentSecret
-                            enrollmentSecret = null
-                            if (approved == null) {
-                                showCredentialError(
-                                    "Authorization review expired; paste the private credential and compare identities again.")
-                            } else
-                                app.workScope.launch {
-                                    try {
-                                        app.commandControl.bind(
-                                            approved,
-                                            expectedGeneration = reviewedGeneration,
-                                        ) {
-                                            app.controlKeys.save(approved)
-                                        }
-                                    } catch (_: Exception) {
-                                        withContext(Dispatchers.Main) {
-                                            showCredentialError(
-                                                "Authorization failed; verify identity and secure storage")
-                                        }
-                                    }
-                                }
+                    val review = withContext(Dispatchers.IO) {
+                        app.pairing.begin(current, entered) {
+                            scope.launch { pairingStatus.text = "Waiting for approval in Command…" }
                         }
-                        .setOnDismissListener { enrollmentSecret = null }
-                        .showRefined()
+                    }
+                    if (route != "Command access") return@launch
+                    pairingStatus.text = ""
+                    showPairingAuthorization(review.command, current.controlEnrollment != null) {
+                        finishPairingAction({ app.authorizePairing(review.pending) }, "Enrolled")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: PairingProblem) {
+                    accessError.text = e.message
+                    pairingStatus.text = ""
                 } catch (_: Exception) {
-                    showCredentialError(credentialProblem(ControlCrypto.CredentialProblem.MALFORMED))
+                    accessError.text = "Command is unavailable. Check the LAN and try again."
+                    pairingStatus.text = ""
+                } catch (_: UnsatisfiedLinkError) {
+                    accessError.text = "This installation could not load secure pairing."
+                    pairingStatus.text = ""
+                } finally {
+                    pairingTask = null
+                    pairingBusy = false
+                    renderPairing()
                 }
             }
-        ui.style(authorize, primary = true)
-        add(access, authorize, 16)
-        val recheck = ui.button("Recheck") { authorize.performClick() }
+            renderPairing()
+        }.apply { ui.style(this, primary = true) }
+        abortPairing = ui.button("Cancel") {
+            pairingTask?.cancel()
+            pairingStatus.text = ""
+        }
+        statusPairing = ui.button("Check status") {
+            finishPairingAction({ app.resumePairing() }, "Enrolled")
+        }.apply { ui.style(this, primary = true) }
+        discardPairing = ui.button("Discard pending pairing") {
+            AlertDialog.Builder(this)
+                .setTitle("Discard pending pairing?")
+                .setMessage("An existing local enrollment is retained. If Command already accepted the new enrollment, start a new pairing.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Discard") { _, _ ->
+                    finishPairingAction({ app.discardPairing() }, "Pending pairing discarded.")
+                }
+                .showRefined()
+        }
+        for (button in listOf(startPairing, abortPairing, statusPairing, discardPairing)) add(entry, button, 8)
+        renderPairing()
+        val recheck = ui.button("Recheck") {
+            if (checking) return@button
+            checking = true
+            v46Refresh?.invoke()
+            scope.launch {
+                try {
+                    app.commandControl.recheck()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    accessError.text = "Recheck unavailable; current contact is unconfirmed"
+                } finally {
+                    checking = false
+                    v46Refresh?.invoke()
+                }
+            }
+        }
         add(recheckBox, recheck)
         // Not enrolled: trust facts follow the enrollment steps; once enrolled they join the status group.
         val trustHeader = ui.section(access, "Trust")
@@ -4601,26 +4570,9 @@ class MainActivity : Activity() {
         }
         ui.style(disableAccess, danger = true)
         val reenrollAccess = action(manage, "Re-enroll Command") {
-            AlertDialog.Builder(this)
-                .setTitle("Start re-enrollment?")
-                .setMessage("The current authority must not be silently replaced.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Continue") { _, _ ->
-                    manageOperation {
-                        app.commandControl.changeSettings {
-                            val state = app.repository.state()
-                            app.repository.settings(
-                                state.partyId,
-                                state.partyName,
-                                state.endpoint,
-                                state.localInterval,
-                                true,
-                            )
-                        }
-                        withContext(Dispatchers.Main) { navigate("Command access") }
-                    }
-                }
-                .showRefined()
+            pairingReplacement = true
+            navigate("Command access")
+            v46Refresh?.invoke()
         }
         routeParents["Policy details"] = "Tracking policy"
         // The retained More evidence disclosure already mirrors this authoritative source.
@@ -5312,14 +5264,14 @@ class MainActivity : Activity() {
             renderPolicyInEffect?.invoke()
             val enrolled = state?.controlEnrollment != null
             val accessDisabled = state?.controlDisabled == true
-            val enrolling = state != null && !enrolled && !accessDisabled
-            // A completed enrollment retires any earlier enrollment-attempt message.
-            if (enrolled && accessWasEnrolled == false) {
+            val enrolling = state != null && ((!enrolled && !accessDisabled) ||
+                pairingReplacement || app.controlKeys.hasPendingPairing())
+            if (enrolled && accessWasEnrolled == false && !app.controlKeys.hasPendingPairing()) {
                 accessError.text = ""
-                credentialError.text = ""
             }
             if (state != null) accessWasEnrolled = enrolled
-            for (v in listOf(enrollHeader, stepsCard, secretHint, authorize)) v.visibility = if (enrolling) View.VISIBLE else View.GONE
+            for (v in listOf(enrollHeader, stepsCard)) v.visibility = if (enrolling) View.VISIBLE else View.GONE
+            renderPairing()
             contactRow.visibility = if (enrolled || accessDisabled) View.VISIBLE else View.GONE
             statusAddressRow.visibility = if (enrolled) View.GONE else View.VISIBLE
             placeTrust(enrolled)
@@ -5466,7 +5418,6 @@ class MainActivity : Activity() {
                 else -> StatusTone.NEUTRAL
             })
             phone.text = state?.deviceId ?: "Reading identity…"
-            stepPhone.text = phone.text
             authority.text = state?.controlAuthority ?: "Not enrolled"
             // Monospace is for identifiers only; a "Not enrolled" placeholder stays sans.
             enrollmentState.text =
@@ -5481,14 +5432,6 @@ class MainActivity : Activity() {
                 state?.controlDisabled == true -> StatusTone.WARNING
                 else -> StatusTone.NEUTRAL
             })
-            authorize.text =
-                when {
-                    checking -> "Checking…"
-                    state?.controlDisabled == true -> "Disabled"
-                    state?.controlEnrollment != null -> "Recheck"
-                    else -> "Review & authorize"
-                }
-            authorize.isEnabled = state != null && !state.controlDisabled && !checking
             syncNowButton.isEnabled =
                 initialized && (currentQueueCounts?.gnss ?: 0) > 0 && !op.drainStarting
             syncRow.visibility = if ((currentQueueCounts?.gnss ?: 0) > 0) View.VISIBLE else View.GONE
@@ -6051,7 +5994,24 @@ class MainActivity : Activity() {
         if (!hasFocus && ::sosHold.isInitialized) sosHold.cancel()
     }
 
+    internal fun showPairingAuthorization(command: String, replacing: Boolean, confirm: () -> Unit) {
+        val review = ++pairingReview
+        AlertDialog.Builder(this)
+            .setTitle("Authorize $command?")
+            .setMessage(
+                if (replacing) "This replaces the current Command enrollment at the saved address. Command can send tracking instructions and phone alerts."
+                else "Command can send tracking instructions and phone alerts."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(if (replacing) "Replace enrollment" else "Authorize Command") { _, _ ->
+                if (route == "Command access" && review == pairingReview) confirm()
+            }
+            .showRefined()
+    }
+
     override fun onPause() {
+        pairingReview++
+        pairingTask?.cancel()
         sosHold.cancel()
         enrollmentSecret = null
         enrollmentInput?.text?.clear()

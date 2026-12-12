@@ -412,30 +412,75 @@ commits the original GNSS/SOS receipt but cannot change secure settings.
 
 ### Enrollment and threat model
 
-The persistent Command authority UUID and configured endpoint remain the authority
-identifier and route, **not credentials**. From loopback Command → Phone controls,
-the operator compares the phone installation UUID directly with Android Settings,
-generates a unique 256-bit random per-phone secret, and privately transfers the
-`gnss1:authorityUUID:deviceUUID:enrollmentUUID:hexSecret` credential to the existing
-Android Settings form. Android requires explicit authorization and matching phone
-UUID. No trust is learned from an unauthenticated LAN response; no QR app, discovery
-server or phone listener is involved. Never transfer credentials through an
-unverified LAN server, logs, diagnostic exports or shared clipboard services.
-The local provisioning response alone contains the secret, with `no-store`.
-The wire format is unchanged by display/input conveniences (#89): Command shows the
-credential grouped for reading (one part per line, secret in blocks of 8) while its
-Copy action copies the exact canonical string; Android removes whitespace, line breaks
-and zero-width characters and lower-cases hex/UUIDs before the strict check, so a
-grouped or re-typed credential yields the same canonical value. No part is shortened.
-Control APIs require both a loopback peer and localhost/loopback Host, including
-when an operator overrides the dashboard bind flag; same-origin JSON mutations
-additionally reject cross-site requests and DNS-rebinding console access.
+The persistent Command authority UUID and the Android installation UUID remain
+internal identities. Command’s loopback-only **Phone controls → Enrollment**
+issues one code. In Android **Settings → Command access**, enter the eight
+characters at the already configured address. Command approves the phone that
+proved the code. Android then explicitly authorizes Command, including for
+replacement. The active binding survives abandonment, failed proof and
+uncommitted expiration. No external service is involved.
 
-A random enrollment UUID is a key generation/revocation identifier, **not another
-Command authority**. Replacement credentials invalidate old generations immediately
-at Command. Local Disable removes authorization; Enroll with a different Command
-invalidates the binding and override, preserving phone identity and original
-history. New authority/installation requires explicit new credential transfer.
+Short-code pairing is versioned by the `gnss-pair-v1` context and uses RFC 9807
+OPAQUE-3DH, Ristretto255/SHA-512 and the upstream default Argon2id profile.
+Command creates the one-time registration locally, with a fresh server key,
+OPRF seed and record. Only KE1, KE2 and KE3 from OPAQUE cross the network. The OPAQUE
+context includes the persistent authority UUID and random offer UUID. Proof of
+the phone identity follows both sides’ key confirmation in the encrypted claim.
+The LAN sees public session and attempt identifiers and message metadata.
+
+| LAN route | Contract |
+| --- | --- |
+| `GET /api/v1/pair` | Read active public session and authority. Does not issue a code. |
+| `POST /api/v1/pair/hello` | Send session and base64 KE1 in `data`. Returns the attempt identifier and KE2. |
+| `POST /api/v1/pair/claim` | Send session, attempt, base64 KE3 in `data` and encrypted phone/device claim in `proof`. Returns pending review. |
+| `GET /api/v1/pair/grant?attempt=…` | Returns HTTP 202 while awaiting approval, the stored encrypted grant in `data`, or HTTP 409 after cancellation or expiry. |
+| `POST /api/v1/pair/commit` | Send session, device, generation and encrypted `authorize` proof using the staged 256-bit per-phone secret. Returns the encrypted `committed` receipt. |
+
+The binary exchange uses standard padded base64. The encrypted packets use HKDF
+(SHA-512, no salt, 32 bytes) with the same info and AES-256-GCM associated data.
+The context consists of version, authority, session, device, generation and
+label joined with LF. The claim/grant labels are `phone/1/claim` and
+`command/1/grant`; their device and generation are empty in the context and
+authenticated inside the ciphertext. Commit/receipt labels are `phone/2/commit`
+and `command/2/receipt`, with device and new generation in the context. Each
+packet begins with a generated 96-bit nonce and has a 128-bit GCM tag. The first
+two packet keys are derived from the PAKE secret. The second two are derived
+from the randomly generated per-phone secret. The latter is released only
+inside the encrypted grant after local Command approval.
+
+Code lifetime is two minutes, with at most five admitted attempts and one
+confirmed claimant. The 31-character alphabet excludes confusing characters.
+Each handshake expires after 15 seconds. Admission uses durable fixed
+one-minute buckets of 32 explicit console issuances, 80 remote starts globally
+and 30 starts per observed source IP. Fixed windows can admit requests on each
+side of a boundary. Restart invalidates in-memory codes and preserves current
+durable counters. At most eight pairing LAN requests run concurrently. There
+are at most eight pending grants and one per phone, expiring after ten minutes.
+Pairing requests are bounded to 4 KiB. A shared address or LAN attacker can
+consume admission and cause denial of service. Comparing the peer’s visible
+label remains part of approval because a person can deliberately share a code
+with someone else.
+
+Command commits the new generation only after the staged key proves the phone
+approved. It checks the expected prior generation, updates control custody
+transactionally and keeps a receipt index bound to the committed generation.
+An authenticated commit retry can recover a matching receipt after either
+process restarts and after the grant lifetime, until that generation is replaced
+or revoked. A canceled or expired pending grant never installs itself. A phone
+writing its permanent preferences after a crash can still use the staged key
+if its durable Room state has already promoted that generation. Changing the
+saved address or local binding during pairing requires explicit recovery or a
+new pairing. An operator can revoke a lost phone and pair a replacement.
+
+The existing control envelope, Keystore slot and generation semantics remain
+compatible with previously enrolled Android and Command versions. Older peers
+can keep tracking and exchanging authenticated controls using an existing
+binding. An older receiver cannot provision a new phone through the code
+workflow. The historical `gnss1` local provisioning API is preserved for
+compatibility, guarded by loopback and same-origin checks. The current UI never
+transfers or displays its private credential. No pairing mode falls back to a
+code transmitted in clear text, a reusable short key or trust-on-first-use.
+
 Android seals credentials using Android Keystore AES-GCM; existing no-backup rules
 exclude preferences and databases. Missing/unreadable keys yield unavailable control
 without fallback. Command's private application SQLite stores the per-phone key; its database,
@@ -465,7 +510,7 @@ including empty authenticated polls, for the same endpoint generation and bindin
 expires at 30 monotonic seconds or immediately after failure; process restart requires
 fresh verification. Persisted UTC last-success is historical evidence only. Command's
 accepted phone-request timestamp is directional evidence, independent of Android response
-verification. None of this changes the wire protocol, credential bootstrap or key store.
+verification. These contact facts remain separate after short-code pairing.
 
 ### Wire envelope and replay protection
 

@@ -159,11 +159,17 @@ object ControlCrypto {
 
 // Android Keystore AES-GCM protects the manually provisioned per-phone PSK at
 // rest. Neither key nor encrypted credential belongs in Room or diagnostic ZIPs.
-class ControlKeyStore(context: android.content.Context) {
+class ControlKeyStore internal constructor(
+    context: android.content.Context,
+    private val testKey: (() -> javax.crypto.SecretKey)?,
+) {
+    constructor(context: android.content.Context) : this(context, null)
+
     private val prefs =
         context.getSharedPreferences("command-credential", android.content.Context.MODE_PRIVATE)
 
     private fun key(): javax.crypto.SecretKey {
+        testKey?.let { return it() }
         val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey("gnss-command-v1", null) as? javax.crypto.SecretKey)?.let {
             return it
@@ -182,39 +188,45 @@ class ControlKeyStore(context: android.content.Context) {
         return generator.generateKey()
     }
 
-    fun save(value: ControlCredential) {
-        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key())
-        val bytes = cipher.doFinal(Gson().toJson(value).toByteArray(Charsets.UTF_8))
-        check(
-            prefs
-                .edit()
-                .putString(
-                    "sealed",
-                    java.util.Base64.getEncoder().encodeToString(cipher.iv + bytes),
-                )
-                .commit()
-        )
+    @Synchronized
+    fun save(value: ControlCredential) = saveEncrypted("sealed", value)
+
+    @Synchronized
+    fun load(): ControlCredential? = loadEncrypted("sealed", ControlCredential::class.java)
+
+    @Synchronized
+    internal fun stagePairing(value: PendingPairing) = saveEncrypted("pairing-pending", value)
+
+    @Synchronized
+    internal fun pendingPairing(): PendingPairing? =
+        loadEncrypted("pairing-pending", PendingPairing::class.java)
+
+    internal fun hasPendingPairing(): Boolean = prefs.contains("pairing-pending")
+
+    @Synchronized
+    internal fun clearPairing() {
+        check(prefs.edit().remove("pairing-pending").commit())
     }
 
-    fun load(): ControlCredential? =
-        runCatching {
-                val bytes =
-                    java.util.Base64.getDecoder()
-                        .decode(prefs.getString("sealed", null) ?: return null)
-                val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(
-                    javax.crypto.Cipher.DECRYPT_MODE,
-                    key(),
-                    javax.crypto.spec.GCMParameterSpec(128, bytes.copyOfRange(0, 12)),
-                )
-                Gson()
-                    .fromJson(
-                        String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8),
-                        ControlCredential::class.java,
-                    )
-            }
-            .getOrNull()
+    private fun saveEncrypted(slot: String, value: Any) {
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key())
+        if (slot != "sealed") cipher.updateAAD(slot.toByteArray())
+        val bytes = cipher.doFinal(Gson().toJson(value).toByteArray(Charsets.UTF_8))
+        check(prefs.edit().putString(
+            slot, java.util.Base64.getEncoder().encodeToString(cipher.iv + bytes),
+        ).commit())
+    }
+
+    private fun <T> loadEncrypted(slot: String, type: Class<T>): T? = runCatching {
+        val bytes = java.util.Base64.getDecoder().decode(prefs.getString(slot, null) ?: return null)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key(),
+            javax.crypto.spec.GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+        if (slot != "sealed") cipher.updateAAD(slot.toByteArray())
+        Gson().fromJson(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size)), Charsets.UTF_8), type)
+    }.getOrNull()
+
 }
 
 // Process evidence is deliberately separate from durable historical timestamps.
@@ -255,6 +267,7 @@ class CommandControl(
     private val clock: Clock = SystemClock,
     private val alertOutput: PhoneAlertOutput? = null,
     private val alertRuntimeAllowed: () -> Boolean = { true },
+    private val stagedCredential: () -> ControlCredential? = { null },
 ) {
     private val contactState = kotlinx.coroutines.flow.MutableStateFlow<AuthenticatedContact?>(null)
     val contactUpdates: kotlinx.coroutines.flow.StateFlow<AuthenticatedContact?>
@@ -373,7 +386,9 @@ class CommandControl(
         mutex.withLock {
             if (!immediate && clock.elapsedMillis() < next) return@withLock
             val state = repository.state()
-            val key = credential()
+            val savedKey = credential()
+            val key = if (savedKey?.enrollment == state.controlEnrollment) savedKey
+                else stagedCredential()?.takeIf { it.enrollment == state.controlEnrollment } ?: savedKey
             if (key == null) {
                 failedContact(state, ContactFailure.AUTHENTICATION)
                 availability = "Remote control unavailable: secure credential missing or unreadable"

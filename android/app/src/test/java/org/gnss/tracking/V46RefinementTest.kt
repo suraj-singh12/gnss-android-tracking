@@ -185,7 +185,7 @@ class V46RefinementTest {
             @Suppress("UNCHECKED_CAST") val navigate = field(a, "navigateTo") as (String) -> Unit
             for ((old, owner) in listOf("Storage health" to "SAVED DATA & SYNC", "Transfer recovery" to "SAVED DATA & SYNC",
                 "GNSS details" to "Diagnostics", "Command contact" to "Diagnostics",
-                "Identity & verification details" to "Compare this phone ID")) {
+                "Identity & verification details" to "PAIR THIS PHONE")) {
                 navigate(old)
                 settle()
                 assertTrue("$old → $owner", texts(a).contains(owner))
@@ -203,11 +203,11 @@ class V46RefinementTest {
             openNativeScreen(a, "Manage Command access")
             settle()
             val buttons = shown(a).filterIsInstance<Button>().map { it.text.toString() }
-            assertTrue(buttons.toString(), buttons.contains("Copy phone ID"))
+            assertFalse(buttons.toString(), buttons.contains("Copy phone ID"))
             assertFalse("Destructive access actions only after enrollment: $buttons",
                 buttons.any { it == "Disable remote control" || it == "Re-enroll Command" })
-            assertTrue(texts(a).contains("Compare this phone ID"))
-            assertEquals("Only the private credential is editable before enrollment", listOf("Paste Command credential"),
+            assertTrue(texts(a).contains("Pairing code"))
+            assertEquals("Only the short code is editable before enrollment", listOf("8 characters"),
                 shown(a).filterIsInstance<android.widget.EditText>().map { it.hint.toString() })
 
             openNativeScreen(a, "Diagnostic tools")
