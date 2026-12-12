@@ -29,6 +29,25 @@ import org.robolectric.shadows.ShadowAlertDialog
 @Config(sdk = [35], application = TrackingApp::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CommandEnrollmentUiTest {
+    @Test
+    fun olderCommandDoesNotFallBackToManualProvisioning() = runBlocking {
+        val requests = mutableListOf<String>()
+        val client = PairingClient { _, path, body ->
+            requests += path
+            assertNull(body)
+            Response(404, "", null, false)
+        }
+        try {
+            client.begin(Installation(endpoint = "http://192.168.1.10:8080"), "RK7M4H2Q") {
+                fail("An unsupported Command cannot reach approval")
+            }
+            fail("An unsupported Command cannot begin pairing")
+        } catch (error: PairingProblem) {
+            assertEquals("This Command version does not support pairing codes.", error.message)
+        }
+        assertEquals(listOf("/api/v1/pair"), requests)
+    }
+
     private suspend fun settle() {
         repeat(15) {
             shadowOf(Looper.getMainLooper()).idle()

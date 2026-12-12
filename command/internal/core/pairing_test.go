@@ -48,7 +48,7 @@ type pairTestPhone struct {
 	key                            []byte
 }
 
-func startTestPair(t *testing.T, s *Store, device string) *pairTestPhone {
+func newTestPairOffer(t *testing.T, s *Store, device string) *pairTestPhone {
 	t.Helper()
 	const localhost = "127.0.0.1:45000"
 	const peer = "192.0.2.1:45000"
@@ -62,26 +62,42 @@ func startTestPair(t *testing.T, s *Store, device string) *pairTestPhone {
 		t.Fatal("LAN exposed a code, or code length changed")
 	}
 	phone.authority = discover["authority"]
-	client, ke1, err := pairing.Start(phone.authority, discover["session"], strings.ToLower(phone.seed.Code))
+	if discover["session"] != phone.seed.Session {
+		t.Fatal("discovery returned a different session")
+	}
+	return phone
+}
+
+func prepareTestPairClaim(t *testing.T, s *Store, phone *pairTestPhone) pairWire {
+	t.Helper()
+	lan := s.IngestHandler()
+	client, ke1, err := pairing.Start(phone.authority, phone.seed.Session, strings.ToLower(phone.seed.Code))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var hello pairWire
-	pairTestDecode(t, pairTestHTTP(lan, "POST", "/api/v1/pair/hello", pairWire{Session: phone.seed.Session, Data: ke1}, peer), 200, &hello)
+	pairTestDecode(t, pairTestHTTP(lan, "POST", "/api/v1/pair/hello", pairWire{Session: phone.seed.Session, Data: ke1}, phone.peer), 200, &hello)
 	ke3, key, err := client.Finish(hello.Data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	phone.token, phone.key = hello.Attempt, key
 	t.Cleanup(func() { clear(key) })
-	proof, err := pairing.Seal(key, phone.authority, phone.seed.Session, "", "", pairing.Claim, mustJSON(map[string]string{"device": device, "phone": "Ridge team"}))
+	proof, err := pairing.Seal(key, phone.authority, phone.seed.Session, "", "", pairing.Claim, mustJSON(map[string]string{"device": phone.device, "phone": "Ridge team"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	claim := pairWire{Session: phone.seed.Session, Attempt: hello.Attempt, Data: ke3, Proof: proof}
-	pairTestDecode(t, pairTestHTTP(lan, "POST", "/api/v1/pair/claim", claim, peer), 202, nil)
-	pairTestDecode(t, pairTestHTTP(lan, "POST", "/api/v1/pair/claim", claim, peer), 409, nil)
-	pairTestDecode(t, pairTestHTTP(lan, "GET", "/api/v1/pair/grant?attempt="+phone.token, nil, peer), 202, nil)
+	return pairWire{Session: phone.seed.Session, Attempt: hello.Attempt, Data: ke3, Proof: proof}
+}
+
+func startTestPair(t *testing.T, s *Store, device string) *pairTestPhone {
+	t.Helper()
+	phone := newTestPairOffer(t, s, device)
+	claim := prepareTestPairClaim(t, s, phone)
+	lan := s.IngestHandler()
+	pairTestDecode(t, pairTestHTTP(lan, "POST", "/api/v1/pair/claim", claim, phone.peer), 202, nil)
+	pairTestDecode(t, pairTestHTTP(lan, "POST", "/api/v1/pair/claim", claim, phone.peer), 409, nil)
+	pairTestDecode(t, pairTestHTTP(lan, "GET", "/api/v1/pair/grant?attempt="+phone.token, nil, phone.peer), 202, nil)
 	return phone
 }
 
@@ -148,6 +164,43 @@ func TestPairingFleetAtOneAddress(t *testing.T) {
 		t.Fatalf("fleet enrollment count %d: %v", count, err)
 	}
 	t.Logf("21 sequential phones using one source address and one admission minute in %s", time.Since(start))
+}
+
+func TestPairingOnlyOneConcurrentClaimWins(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "shared-code.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	first := newTestPairOffer(t, s, id())
+	second := &pairTestPhone{
+		seed: first.seed, authority: first.authority, peer: "192.0.2.2:45000", device: id(),
+	}
+	type result struct {
+		phone  *pairTestPhone
+		status int
+	}
+	ready, results := make(chan struct{}), make(chan result, 2)
+	lan := s.IngestHandler()
+	claims := []pairWire{prepareTestPairClaim(t, s, first), prepareTestPairClaim(t, s, second)}
+	for i, phone := range []*pairTestPhone{first, second} {
+		go func() {
+			<-ready
+			status := pairTestHTTP(lan, "POST", "/api/v1/pair/claim", claims[i], phone.peer).Code
+			results <- result{phone, status}
+		}()
+	}
+	close(ready)
+	winner, other := <-results, <-results
+	if winner.status != 202 {
+		winner, other = other, winner
+	}
+	if winner.status != 202 || other.status != 409 {
+		t.Fatalf("expected one claim and one rejection, got %d and %d", winner.status, other.status)
+	}
+	pairTestDecode(t, pairTestHTTP(lan, "GET", "/api/v1/pair/grant?attempt="+other.phone.token, nil, other.phone.peer), 409, nil)
+	grant := winner.phone.approve(t, s)
+	pairTestCommit(t, s, grant, 200)
 }
 
 func TestPairingRecoveryReplacementAndRevocation(t *testing.T) {
