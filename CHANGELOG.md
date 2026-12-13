@@ -3,7 +3,27 @@
 All notable changes to this project are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [1.1.1] — 2026-11-24 (pre-release)
+## [2.0.0] — 2026-12-13 (pre-release candidate)
+
+### Android
+- Secure eight-character Command enrollment, explicit approval at both ends, and interrupted pairing recovery (#118).
+- Authenticated SOS operator notices and event-specific persistent SOS banner; dedicated success feedback and return to Tracking (#87, #91, #125).
+- Stable readiness refresh, permanently mounted Sync now, and Command alert cue with durable read/history behavior (#119, #125).
+- Android `versionName` 2.0.0, `versionCode` 4; application ID and permanent field-key signing policy unchanged.
+
+### Command
+- Optional Enhanced MapLibre rendering, detailed vector cartography, terrain/land-cover products and validated Format 2 packages; Legacy remains the default (#93–#99).
+- Enhanced Recording, Playback and Travel Back preserve immutable map revisions and recorded availability. Existing Format 1 maps/recordings remain supported.
+- Unified Get a Map, bounded transfer consent, resumable native preparation and source acquisition, explicit progress and failure details (#111, #113, #114, #118).
+- Command-owned background acquisition, early usable vector maps, independent basic fallback and targeted layer retries (#124).
+- Pan/zoom stability in both modes and readable GNSS measurement formatting (#121, #125).
+
+### Qualification and limitations
+- Merged #126 and #127, then promoted `dev` through PR #128. Their separate software/native checks passed; #127's emulator retry passed. The combined release revision requires exact-source CI and matched artifacts.
+- Physical handset/LAN, native desktop field use, original native-pack extraction failure, live-provider acquisition and fleet/endurance acceptance remain open (#115, #124, #125, #7, #23). Fixture timings are not live download guarantees. Cached-source processing may delay fallback; partial Enhanced basic-map completion is not established. Alternative vector acquisition is not implemented.
+- Use the permanent field signer for eligible in-place Android upgrades; verify signer and back up/drain data before updating. Command binaries are unsigned, and no installer or field-stable claim is made.
+
+## [1.1.1] — 2026-11-24 (prepared pre-release)
 
 ### Changed
 - Licence: the project is now open source under the GNU General Public License v3.0

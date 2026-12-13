@@ -1,4 +1,16 @@
-# GNSS Android Tracking — Project Handoff (state at v1.1.1)
+# GNSS Android Tracking — Project Handoff
+
+## Current integration and release state — 13 December 2026
+
+- Previous main `3e2d5f6fa149853431abf9b0917eecc8951c5e3c` preserved as `release-1.0.0` (actual app version 1.1.1; existing historical v1.0.0 release is unchanged). Matching CI: [run 45340533435](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/45340533435), existing v1.1.1 draft.
+- Integrated dev `f9a0c849093731657d2d4dbf7847953fe537e060` promoted to main via [PR #128](https://github.com/suraj-singh12/gnss-android-tracking/pull/128). 2.0.0 release preparation changes version metadata and documentation only. Verify current refs rather than using this historical SHA for new work.
+- Current product adds short-code pairing, authenticated SOS acknowledgement and persistent banner, stable Sync now, alert cue, optional Enhanced MapLibre/Format 2, native preparation packs, historical map revision pins, background acquisition, vector-first fallback, targeted retries and pan/zoom corrections. See [architecture](architecture.md), [Command guide](../command/README.md), [Android guide](../android/README.md), [changelog](../CHANGELOG.md) and [UI acceptance](ui-acceptance.md).
+- #115, #124 and #125 remain open. Read the recorded limitations in the issues. Individual PR checks passed; exact combined release qualification, signing verification and publication are separate gates; physical acceptance and original native-pack failure are unverified. Prebuilt-vector acquisition is a research proposal only.
+- Android 2.0.0 uses versionCode 4. Keep package ID and existing permanent field signer; no forced uninstall of data-bearing phones. Preserve old maps, recordings, branches and tags.
+
+## Historical handoff — November 2026 baseline
+
+The remaining material below is the original November planning snapshot, retained for historical context. Its branch, issue, test and release statements are not current; use the current integration state and canonical owning documents above.
 
 > Prepared 23 Nov 2026 for a planning / brainstorming agent. The source of truth is always the repository at the SHA below, the current GitHub issues and `AGENTS.md`; this document is a map, not an authority. Verify any specific before acting on it.
 

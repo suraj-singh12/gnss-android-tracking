@@ -12,9 +12,17 @@ builds tracks and travelled distance, raises SOS alerts and shows everything on 
 map with saved terrain. Field operation needs no internet, SIM, cloud service or online
 map: the map and terrain for an area are downloaded once, before deployment.
 
-**Current release:** v1.1.1 (pre-release), open source under GPL-3.0-only. See
-[Releases](https://github.com/suraj-singh12/gnss-android-tracking/releases) and the
-known limitations below.
+**Current source version:** 2.0.0 (pre-release candidate), open source under GPL-3.0-only.
+Published downloads are listed under [Releases](https://github.com/suraj-singh12/gnss-android-tracking/releases).
+A source version is not a published or field-qualified release until its matched assets and acceptance evidence are available.
+
+## What's new in 2.0.0
+
+- Eight-character secure phone enrollment with recovery of interrupted authorization.
+- Authenticated SOS operator acknowledgement on the originating phone, persistent SOS banner, stable Sync now and a readable Command alert cue/history.
+- Default Legacy offline maps plus opt-in Enhanced MapLibre cartography, Format 2 packages, terrain and land cover, with immutable recording/playback map references.
+- Vector-first map availability, recoverable background acquisition and targeted retries; map pan/zoom and operator-facing precision fixes.
+- Additional native-platform, bridge, browser and map reliability tests. See [Changelog](CHANGELOG.md) and the limitations below.
 
 ## Demo
 
@@ -99,11 +107,13 @@ Verify downloads with `sha256sum -c SHA256SUMS` (or `shasum -a 256 -c` on macOS)
 3. Parties appear in Command's Parties panel as observations arrive.
 
 Command flags and storage locations are in the [Command guide](command/README.md).
+Legacy maps remain the default; use `-enhanced-map` explicitly to try Enhanced maps.
+For remote phone controls, enroll using the eight-character code from Phone controls → Enrollment and approve both ends. See the Android and Command guides.
 For a first real phone → Command run, follow [device acceptance](android/DEVICE-ACCEPTANCE.md).
 
 ## Build and test from source
 
-Requirements: Go 1.24.7+, JDK 17, Android SDK platform 35 and build-tools 35.0.0.
+Requirements: Go 1.26.12 (see `command/go.mod`), JDK 17, Android SDK platform 35, build-tools 35.0.0 and NDK 28.2.13676358 for Android pairing JNI.
 
 ```sh
 cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug --console=plain
@@ -136,21 +146,23 @@ Settings, Diagnostics).
 
 - `dev`: development branch. Issue branches start from `dev` and PRs target `dev`.
 - `main`: promoted from `dev` by a `dev` → `main` PR when the operator approves.
-- `release/vX.Y.Z`: cut from `main` for each release; the `vX.Y.Z` tag is on this branch.
+- `release/vX.Y.Z`: canonical CI/signing branch cut from `main` for each release; the `vX.Y.Z` tag is on its qualified release head.
+- `release-1.0.0`: operator-named preserved pre-2.0 snapshot (`3e2d5f6`), whose actual Android version is 1.1.1; it is not the historical `v1.0.0` tag.
+- `release-2.0.0`: operator-named snapshot for the 2.0.0 release, separate from the canonical build branch.
 - `integration/combined-upgrades`: kept for history; no longer a PR target.
 
 Work is issue-first, one `devX` branch per approved issue. See [AGENTS.md](AGENTS.md).
 
 ## Known limitations
 
-v1.1.1 is a pre-release. CI verifies software behaviour on Linux and an Android emulator,
-but these are not yet verified:
+2.0.0 is a pre-release candidate, not a declaration of physical field stability. Prior component candidates passed software and native-runner checks; the exact combined release revision must qualify before publication. Outstanding checks include:
 
-- Native macOS and Windows Command runtime, including the 20+1 phone Windows run ([#23](https://github.com/suraj-singh12/gnss-android-tracking/issues/23))
+- Physical macOS and Windows Command use, including the sustained 20+1 phone Windows run ([#23](https://github.com/suraj-singh12/gnss-android-tracking/issues/23))
 - Physical Android field acceptance: GNSS accuracy, Doze/OEM behaviour, multi-day offline
   sync, enrollment, alerts and SOS volume key ([#7](https://github.com/suraj-singh12/gnss-android-tracking/issues/7))
 - Physical SOS speaker output on the Command laptop
-- Live map-provider downloads (the `dem-provider` CI job reports provider refusals and limits as warnings)
+- Live map-provider downloads and exact reported physical extraction failure; the `dem-provider` CI job reports provider refusals and limits as warnings. Enhanced cached-source processing can delay basic fallback, and Enhanced Retry of a partial basic map has not demonstrated completing missing chunks ([#124](https://github.com/suraj-singh12/gnss-android-tracking/issues/124)).
+- Enhanced map mode remains opt-in. Alternative prebuilt-vector acquisition is research, not a shipped feature. Track physical acceptance in [#115](https://github.com/suraj-singh12/gnss-android-tracking/issues/115) and [#125](https://github.com/suraj-singh12/gnss-android-tracking/issues/125).
 - Command builds are unsigned; there is no installer. Android 1.0.0 used a temporary key, so it must be
   synced and uninstalled once before installing 1.1.0; later versions update in place
 
