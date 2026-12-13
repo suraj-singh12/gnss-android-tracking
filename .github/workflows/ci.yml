@@ -1,10 +1,8 @@
 name: CI
 on:
-  push:
-    branches: [main, dev, 'release/**']
   pull_request:
-    branches: [dev]
-    types: [opened, synchronize, reopened]
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       qualification_only:
@@ -15,33 +13,35 @@ on:
         description: Run only the bounded independent GLO-30 decoder and mask checks
         type: boolean
         default: false
-      integrated_only:
-        description: Run the integrated job when the other standard jobs already passed
-        type: boolean
-        default: false
-      map_browser_only:
-        description: Run only the deterministic map browser check when acquisition tests already passed
-        type: boolean
-        default: false
-      reuse_provider_evidence:
-        description: Skip provider downloads when exact terrain provider evidence already exists
-        type: boolean
-        default: false
-      reuse_verified_unit_checks:
-        description: With integrated_only, reuse verified Android unit and lint and Command race and vet results for identical application code
-        type: boolean
-        default: false
       terrain_source_only:
         description: Qualify only the #118 Skadi source and safe resume, without building application artifacts
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      release_revision:
+        required: true
+        type: string
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: true
+      ANDROID_KEYSTORE_PASSWORD:
+        required: true
+      ANDROID_KEY_ALIAS:
+        required: true
+      ANDROID_KEY_PASSWORD:
+        required: true
 concurrency:
-  group: gnss-integrated-v2-${{ github.ref }}${{ inputs.map_browser_only && '-map-browser' || inputs.integrated_only && '-integrated-only' || '' }}
-  cancel-in-progress: true
+  group: gnss-ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.release_revision || 'source' }}-${{ inputs.terrain_source_only && 'terrain' || inputs.qualification_only && 'provider' || 'full' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
+  actions: read
 env:
-  SOURCE_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+  SOURCE_REVISION: ${{ inputs.release_revision || github.sha }}
+defaults:
+  run:
+    shell: bash
 jobs:
   terrain-source-qualification:
     if: ${{ inputs.terrain_source_only }}
@@ -51,6 +51,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: command/go.mod
@@ -72,6 +73,7 @@ jobs:
     uses: ./.github/workflows/native-command-acceptance.yml
     with:
       live_providers: true
+      revision: ${{ github.sha }}
   independent-elevation-qualification:
     if: ${{ inputs.qualification_only && inputs.independent_elevation && !inputs.terrain_source_only }}
     runs-on: ubuntu-latest
@@ -80,6 +82,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -95,7 +98,7 @@ jobs:
           name: GLO30-independent-qualification
           path: ${{ runner.temp }}/glo30-independent.jsonl
   map-software-acceptance:
-    if: ${{ !inputs.qualification_only && !inputs.integrated_only && !inputs.terrain_source_only }}
+    if: ${{ !inputs.qualification_only && !inputs.terrain_source_only }}
     # Required software gate: no dependency on public-provider uptime.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -105,6 +108,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: command/go.mod
@@ -125,7 +129,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
           git rev-parse HEAD > "$RUNNER_TEMP/map-software-evidence/source-sha.txt"
       - name: Deterministic acquisition and controlled failure/recovery
-        if: ${{ !inputs.map_browser_only }}
         run: |
           set -o pipefail
           (cd command && GNSS_LARGE_CROP=1 go test -race -v ./internal/core -run 'Test(Map|Radius|DEM|CompactCrop|CropWorkRecovery|PBFCompact|PBFImport|OverpassLocal|LargeCompact)' -count=1) | tee "$RUNNER_TEMP/map-software-evidence/acquisition-race.txt"
@@ -147,7 +150,8 @@ jobs:
           path: ${{ runner.temp }}/map-software-evidence
           if-no-files-found: error
   dem-provider:
-    if: ${{ !inputs.qualification_only && !inputs.integrated_only && !inputs.terrain_source_only && !inputs.reuse_provider_evidence && !inputs.map_browser_only }}
+    if: ${{ !inputs.qualification_only && !inputs.terrain_source_only }}
+    name: Live providers (advisory)
     # Live public providers (AWS Terrain Tiles, Geofabrik, Overpass) are outside our control.
     # Their failures are reported as warnings, not errors; map-software-acceptance is the
     # required map gate. Evidence is still uploaded.
@@ -161,6 +165,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -242,14 +247,16 @@ jobs:
           fi
   integrated:
     # External provider evidence has its own job/artifact; GNSS validation is independent.
-    if: ${{ !cancelled() && !inputs.qualification_only && !inputs.terrain_source_only && !inputs.map_browser_only }}
+    if: ${{ !cancelled() && !inputs.qualification_only && !inputs.terrain_source_only }}
     runs-on: ubuntu-latest
+    timeout-minutes: 65
     steps:
       - name: Define visual evidence directory
         run: echo "GNSS_SCREENSHOT_DIR=$RUNNER_TEMP/gnss-assets/visual-evidence" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
@@ -270,36 +277,23 @@ jobs:
         with:
           node-version: "22"
       - name: Validate ancestry and source cleanliness
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           git merge-base --is-ancestor d78ef85e689ca43281127599e814b04cb99aefc8 HEAD
           test -z "$(git status --porcelain)"
-      - name: Install permanent APK signing key
-        # Never expose the key to pull-request code; only reviewed branch pushes sign.
-        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/release/'))
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            case "$GITHUB_REF" in
-              refs/heads/main|refs/heads/release/*)
-                echo "::error title=APK signing::ANDROID_KEYSTORE_BASE64 is required on main and release branches"
-                exit 1 ;;
-            esac
-            echo "::warning title=APK signing::No permanent key; this APK uses a temporary debug key and cannot update an installed field build."
-            exit 0
+          test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
+          if [[ "$BASE_REF" == main ]]; then
+            test "$HEAD_REF" = dev
+            test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+            git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
+            test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$HEAD_SHA^{tree}")"
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/gnss-release.jks"
-          {
-            echo "GNSS_KEYSTORE_FILE=$RUNNER_TEMP/gnss-release.jks"
-            echo "GNSS_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-            echo "GNSS_KEY_ALIAS=$KEY_ALIAS"
-            echo "GNSS_KEY_PASSWORD=$KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
       - name: Android tests, lint and debug APK
-        if: ${{ !(inputs.integrated_only && inputs.reuse_verified_unit_checks) }}
         env:
           GNSS_ADAPTIVE_REPORT: ${{ runner.temp }}/gnss-test-reports/adaptive-accuracy.json
         working-directory: android
@@ -317,14 +311,7 @@ jobs:
           PY
           mkdir -p "$RUNNER_TEMP/gnss-test-reports/android-full"
           cp -R app/build/reports app/build/test-results "$RUNNER_TEMP/gnss-test-reports/android-full/"
-      - name: Build matched debug APK
-        if: ${{ inputs.integrated_only && inputs.reuse_verified_unit_checks }}
-        working-directory: android
-        run: |
-          mkdir -p "$RUNNER_TEMP/gnss-test-reports"
-          ./gradlew assembleDebug --console=plain
       - name: Command race tests and vet
-        if: ${{ !(inputs.integrated_only && inputs.reuse_verified_unit_checks) }}
         run: |
           set -o pipefail
           (cd command && go test -race -v ./... | tee "$RUNNER_TEMP/gnss-test-reports/command-race.txt" && go vet ./...)
@@ -372,6 +359,25 @@ jobs:
                   assert all(int(r.get(k,0)) == 0 for k in ['failures','errors','skipped'])
           assert found, 'Real bridge result is required, not silently absent'
           PY
+      - name: Sign the release APK with the permanent field key
+        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.release_revision != '' || startsWith(github.ref, 'refs/heads/release/v')) }}
+        working-directory: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          GNSS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          GNSS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          GNSS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          test -n "$GNSS_KEYSTORE_PASSWORD"
+          test -n "$GNSS_KEY_ALIAS"
+          test -n "$GNSS_KEY_PASSWORD"
+          export GNSS_KEYSTORE_FILE
+          GNSS_KEYSTORE_FILE="$(mktemp "$RUNNER_TEMP/gnss-release.XXXXXX")"
+          trap 'rm -f "$GNSS_KEYSTORE_FILE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$GNSS_KEYSTORE_FILE"
+          unset KEYSTORE_BASE64
+          ./gradlew --no-daemon assembleDebug --console=plain
       - name: Build matched portable Command applications
         working-directory: command
         run: |
@@ -409,114 +415,35 @@ jobs:
           (cd command && go test -c -o "$RUNNER_TEMP/gnss-sync-reference" ./internal/core)
           export GNSS_SYNC_REFERENCE_BINARY="$RUNNER_TEMP/gnss-sync-reference"
           node test-tools/integration/sync-capacity.cjs
-      - name: Verify exact revisions and generate checksum manifest
+      - name: Verify build provenance and create the release manifest
         env:
           ASSET_DIR: ${{ runner.temp }}/gnss-assets
+          FIELD_BUILD: ${{ github.event_name == 'workflow_dispatch' && (inputs.release_revision != '' || startsWith(github.ref, 'refs/heads/release/v')) }}
+          RELEASE_BRANCH: ${{ github.ref_name }}
         run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
           test -z "$(git status --porcelain)"
-          for binary in "$ASSET_DIR/GNSS-Command-macos-arm64" "$ASSET_DIR/GNSS-Command-windows-x64.exe" "$ASSET_DIR/GNSS-Command-linux-x64"; do
-            go version -m "$binary" | tee "$binary.build-info.txt"
-            go version -m "$binary" | grep -F "vcs.revision=$SOURCE_REVISION"
-            go version -m "$binary" | grep -F 'vcs.modified=false'
-          done
-          cp android/app/build/outputs/apk/debug/app-debug.apk "$ASSET_DIR/GNSS-Tracker-debug.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$ASSET_DIR/GNSS-Tracker-debug.apk" | tee "$ASSET_DIR/android-alignment.txt"
-          python3 - "$ASSET_DIR/GNSS-Tracker-debug.apk" <<'PY'
-          import sys, zipfile
-          expected = {f"lib/{abi}/libgnss_pairing.so" for abi in ("armeabi-v7a", "arm64-v8a", "x86", "x86_64")}
-          with zipfile.ZipFile(sys.argv[1]) as apk:
-              actual = {n for n in apk.namelist() if n.endswith("/libgnss_pairing.so")}
-              assert actual == expected, actual
-              assert all(apk.getinfo(n).compress_type == zipfile.ZIP_STORED for n in actual)
-          print("Pairing APK contains all four API 26 ABIs, stored uncompressed")
-          PY
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$ASSET_DIR/GNSS-Tracker-debug.apk" | tee "$ASSET_DIR/android-package.txt"
-          grep -F "package: name='org.gnss.tracking'" "$ASSET_DIR/android-package.txt"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$ASSET_DIR/GNSS-Tracker-debug.apk" | tee "$ASSET_DIR/android-signing.txt"
-          cp docs/ui-acceptance.md "$ASSET_DIR/SETUP.md"
-          if [ -n "${GNSS_KEYSTORE_FILE:-}" ]; then
-            SIGNING_NOTE="Signed with the permanent field key (see android-signing.txt), so it installs over earlier builds signed with the same key."
-          else
-            SIGNING_NOTE="Signed with a temporary CI debug key (see android-signing.txt); it cannot update an installed field build."
+          release_args=()
+          if [[ "$FIELD_BUILD" == true ]]; then
+            release_args+=(--field)
+            if [[ "$RELEASE_BRANCH" == release/v* ]]; then
+              version="${RELEASE_BRANCH#release/v}"
+              code="$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' android/app/build.gradle.kts)"
+              release_args+=(--version "$version" --code "$code")
+            fi
           fi
-          cat > "$ASSET_DIR/INSTALL.md" <<EOF
-          # GNSS acceptance assets for $SOURCE_REVISION
-
-          Every application below is built from the same source revision \`$SOURCE_REVISION\`.
-          Verify downloads against SHA256SUMS before use.
-
-          - GNSS-Tracker-debug.apk: Android debug build. Install with \`adb install -r GNSS-Tracker-debug.apk\`. $SIGNING_NOTE
-          - GNSS-Command-macos-arm64: macOS Apple Silicon. Run \`chmod +x GNSS-Command-macos-arm64 && ./GNSS-Command-macos-arm64\`.
-          - GNSS-Command-windows-x64.exe: Windows x64. Run it from a terminal or by double-clicking it.
-          - GNSS-Command-linux-x64: Linux x64. Run \`chmod +x GNSS-Command-linux-x64 && ./GNSS-Command-linux-x64\`.
-
-          Command prints its local dashboard URL. Open it in a browser on the same computer.
-          Then configure the phones with the address shown under Tools → Phone controls.
-          The macOS and Windows binaries are Linux cross-builds and have not been executed natively in CI.
-          EOF
-          sed -i 's/^          //' "$ASSET_DIR/INSTALL.md"
-          python3 - <<'PY'
-          import hashlib,json,os,pathlib,zipfile
-          root=pathlib.Path(os.environ['ASSET_DIR']); sha=os.environ['SOURCE_REVISION']
-          names=['GNSS-Tracker-debug.apk','GNSS-Command-macos-arm64','GNSS-Command-windows-x64.exe','GNSS-Command-linux-x64']
-          with zipfile.ZipFile(root/names[0]) as z:
-              assert any(sha.encode() in z.read(n) for n in z.namelist() if n.endswith('.dex'))
-          assets={n:{'sha256':hashlib.sha256((root/n).read_bytes()).hexdigest(),'bytes':(root/n).stat().st_size} for n in names}
-          import platform,subprocess
-          build={'go':subprocess.run(['go','version'],capture_output=True,text=True).stdout.strip(),'runner_os':platform.platform(),
-                 'workflow_run':f"{os.environ.get('GITHUB_SERVER_URL')}/{os.environ.get('GITHUB_REPOSITORY')}/actions/runs/{os.environ.get('GITHUB_RUN_ID')}",
-                 'event':os.environ.get('GITHUB_EVENT_NAME'),'ref':os.environ.get('GITHUB_REF'),
-                 'native_runtime_verified':{'linux-x64':'browser suites executed this binary','macos-arm64':False,'windows-x64':False}}
-          manifest={'source_revision':sha,'android_version':'2.0.0','command_protocol':1,'android_min_sdk':26,'android_target_sdk':35,'build':build,'assets':assets}
-          (root/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
-          (root/'SHA256SUMS').write_text(''.join(f"{a['sha256']}  {n}\n" for n,a in assets.items()))
-          print(json.dumps(manifest,indent=2))
-          PY
-          cat "$ASSET_DIR/SHA256SUMS"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$ASSET_DIR/GNSS-Tracker-debug.apk"
+          python3 .github/release/verify.py create "$ASSET_DIR" --revision "$SOURCE_REVISION" "${release_args[@]}"
       - uses: actions/upload-artifact@v4
         with:
-          name: GNSS-Tracker-Android-debug
-          path: ${{ runner.temp }}/gnss-assets/GNSS-Tracker-debug.apk
-          if-no-files-found: error
-          retention-days: 30
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GNSS-Command-macOS-arm64
-          path: ${{ runner.temp }}/gnss-assets/GNSS-Command-macos-arm64
-          if-no-files-found: error
-          retention-days: 30
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GNSS-Command-Windows-x64
-          path: ${{ runner.temp }}/gnss-assets/GNSS-Command-windows-x64.exe
-          if-no-files-found: error
-          retention-days: 30
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GNSS-Command-Linux-x64
-          path: ${{ runner.temp }}/gnss-assets/GNSS-Command-linux-x64
-          if-no-files-found: error
-          retention-days: 30
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GNSS-Acceptance-Evidence-${{ env.SOURCE_REVISION }}
+          name: GNSS-release-${{ env.SOURCE_REVISION }}-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/gnss-assets/*.txt
-            ${{ runner.temp }}/gnss-assets/*.json
-            ${{ runner.temp }}/gnss-assets/*.md
+            ${{ runner.temp }}/gnss-assets/GNSS-Tracker-debug.apk
+            ${{ runner.temp }}/gnss-assets/GNSS-Command-*
+            ${{ runner.temp }}/gnss-assets/manifest.json
             ${{ runner.temp }}/gnss-assets/SHA256SUMS
-            ${{ runner.temp }}/gnss-assets/visual-evidence
           if-no-files-found: error
           retention-days: 30
-      - name: Download the four uploaded acceptance binaries
-        uses: actions/download-artifact@v4
-        with:
-          pattern: 'GNSS-{Command-*,Tracker-Android-debug}'
-          merge-multiple: true
-          path: ${{ runner.temp }}/gnss-artifact-check
-      - name: Verify uploaded acceptance checksums
-        working-directory: ${{ runner.temp }}/gnss-artifact-check
-        run: sha256sum --strict --check "$RUNNER_TEMP/gnss-assets/SHA256SUMS"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -527,7 +454,7 @@ jobs:
             android/app/build/test-results
             ${{ runner.temp }}/gnss-assets/visual-evidence
   android-emulator-ui:
-    if: ${{ !inputs.qualification_only && !inputs.integrated_only && !inputs.terrain_source_only && !inputs.map_browser_only }}
+    if: ${{ !inputs.qualification_only && !inputs.terrain_source_only }}
     # Live rendering of the actual debug APK on an Android emulator (not a physical device).
     # Captures every destination in Day/Night and at 1.0/1.5 font scale with UI Automator
     # bounds, using android/tools/ui-inspect.sh. See android/UI-DEVELOPMENT.md.
@@ -537,6 +464,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -577,3 +505,41 @@ jobs:
           path: ${{ runner.temp }}/emulator-ui
           if-no-files-found: warn
           retention-days: 30
+
+  native-pr:
+    if: ${{ github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/native-command-acceptance.yml
+    with:
+      revision: ${{ github.sha }}
+
+  native-release:
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.qualification_only && !inputs.terrain_source_only }}
+    needs: integrated
+    uses: ./.github/workflows/native-command-acceptance.yml
+    with:
+      revision: ${{ inputs.release_revision || github.sha }}
+      asset_attempt: ${{ github.run_attempt }}
+
+  qualification:
+    name: GNSS qualification
+    if: ${{ always() && !inputs.qualification_only && !inputs.terrain_source_only }}
+    needs: [integrated, android-emulator-ui, map-software-acceptance, native-pr, native-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      INTEGRATED: ${{ needs.integrated.result }}
+      EMULATOR: ${{ needs.android-emulator-ui.result }}
+      MAPS: ${{ needs.map-software-acceptance.result }}
+      NATIVE_PR: ${{ needs.native-pr.result }}
+      NATIVE_RELEASE: ${{ needs.native-release.result }}
+    steps:
+      - name: Require successful mandatory jobs
+        run: |
+          test "$INTEGRATED" = success
+          test "$EMULATOR" = success
+          test "$MAPS" = success
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            test "$NATIVE_PR" = success
+          else
+            test "$NATIVE_RELEASE" = success
+          fi

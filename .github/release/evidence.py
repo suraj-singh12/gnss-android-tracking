@@ -1,0 +1,153 @@
+"""Select GitHub-recorded qualification and recover the retained 1.1.1 archives."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import zipfile
+
+from verify import RELEASE_FILES, REVISION, VERSION, require, run
+
+LEGACY_REVISION = "3e2d5f6fa149853431abf9b0917eecc8951c5e3c"
+LEGACY_RUN = 45340533435
+LEGACY_ATTEMPT = 3
+# Artifact IDs and archive digests from GitHub's retained run, not release uploads.
+LEGACY_ARCHIVES = (
+    (15649355412, "765f149faf968753245c83c27ed62deb8260289a331cf53501c6c2bd466b972a"),
+    (15648101804, "006abfa286c418cf6e07c0c409cab20ad41530df06a25e5d06fd07b57bba2ef2"),
+    (15648031932, "bbc89fea61c77284f031fafe3372eb63bf6899ff3cf656d46cf1f912b195f88a"),
+    (15648227801, "71cfc1302daf21b5e74d35041b262efb066fd66cd22a533f70759733cc44426c"),
+    (15648091787, "04da44a28860dd55133fb2b0ce54d636fdda3fa98282441264e090b6dc40b1ba"),
+)
+NATIVE_JOBS = ("Linux x64 native runner", "Windows x64 native runner", "macOS ARM64 native runner")
+SOFTWARE_JOBS = ("integrated", "android-emulator-ui", "map-software-acceptance")
+
+
+def api(path, paginate=False):
+    command = ["gh", "api"]
+    if paginate:
+        command += ["--paginate", "--slurp"]
+    return json.loads(run(*command, f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}"))
+
+
+def require_jobs(jobs, required):
+    by_name = {job["name"]: job for job in jobs if job["name"] in required}
+    require(len(by_name) == len(required), "Missing mandatory qualification jobs")
+    for name in sorted(required):
+        job = by_name[name]
+        require(job["status"] == "completed" and job["conclusion"] == "success",
+                f"Mandatory qualification did not pass: {name} ({job['conclusion']})")
+        print(f"{name}: success ({job['html_url']})")
+
+
+def check_run(run_data, revision, branch, event):
+    require(run_data["head_sha"] == revision and run_data["head_branch"] == branch
+            and run_data["event"] == event and run_data["path"] == ".github/workflows/ci.yml"
+            and run_data["head_repository"]["full_name"] == os.environ["GITHUB_REPOSITORY"],
+            "Qualification source, branch, workflow or repository differs")
+    require(run_data["status"] == "completed" and run_data["conclusion"] == "success",
+            "Qualification run did not complete successfully")
+
+
+def version_key(tag):
+    return tuple(map(int, tag.removeprefix("v").split(".")))
+
+
+def source_version(revision):
+    gradle = run("git", "show", f"{revision}:android/app/build.gradle.kts")
+    name = re.findall(r'^\s*versionName\s*=\s*"([^"]+)"\s*$', gradle, re.M)
+    code = re.findall(r"^\s*versionCode\s*=\s*([0-9]+)\s*$", gradle, re.M)
+    require(len(name) == len(code) == 1, "Could not resolve Android version from candidate source")
+    return name[0], int(code[0])
+
+
+def candidate(version, revision):
+    require(VERSION.fullmatch(version) and REVISION.fullmatch(revision), "Invalid version or revision")
+    branch = f"release/v{version}"
+    require(api(f"git/ref/heads/{branch}")["object"]["sha"] == revision,
+            "Canonical release branch differs from the requested revision")
+    subprocess.run(["git", "merge-base", "--is-ancestor", revision, os.environ["GITHUB_SHA"]],
+                   check=True)
+    name, code = source_version(revision)
+    require(name == version, "Candidate source versionName differs from the requested version")
+    if version == "1.1.1":
+        require(revision == LEGACY_REVISION and code == 3, "Unexpected historical candidate")
+        return code, 2
+    published = [release["tag_name"] for page in api("releases?per_page=100", True)
+                 for release in page if not release["draft"]
+                 and VERSION.fullmatch(release["tag_name"].removeprefix("v"))
+                 and release["tag_name"].startswith("v") and release["tag_name"] != f"v{version}"]
+    require(bool(published), "No earlier published GNSS release to compare")
+    previous = max(published, key=version_key)
+    require(version_key(version) > version_key(previous), "Release version must increase")
+    _, previous_code = source_version(f"refs/tags/{previous}")
+    require(code > previous_code, "Android versionCode must increase")
+    return code, previous_code
+
+
+def select(version, revision):
+    code, previous_code = candidate(version, revision)
+    branch = f"release/v{version}"
+    if version == "1.1.1":
+        run_data = api(f"actions/runs/{LEGACY_RUN}/attempts/{LEGACY_ATTEMPT}")
+        check_run(run_data, revision, branch, "push")
+        jobs = api(f"actions/runs/{LEGACY_RUN}/attempts/{LEGACY_ATTEMPT}/jobs")["jobs"]
+        require_jobs(jobs, SOFTWARE_JOBS)
+        run_id, attempt = LEGACY_RUN, LEGACY_ATTEMPT
+    else:
+        path = ("actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success"
+                f"&head_sha={revision}&branch=release%2Fv{version}&per_page=30")
+        run_id, attempt = "", ""
+        for run_data in api(path)["workflow_runs"]:
+            check_run(run_data, revision, branch, "workflow_dispatch")
+            run_id, attempt = run_data["id"], run_data["run_attempt"]
+            jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs")["jobs"]
+            require_jobs(jobs, (*SOFTWARE_JOBS, "GNSS qualification",
+                                *(f"native-release / {name}" for name in NATIVE_JOBS)))
+            artifacts = api(f"actions/runs/{run_id}/artifacts")["artifacts"]
+            matching = [a for a in artifacts if a["name"] == f"GNSS-release-{revision}-{attempt}"
+                        and not a["expired"]]
+            if len(matching) == 1:
+                break
+            run_id, attempt = "", ""
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        print(f"code={code}\nprevious_code={previous_code}\nrun_id={run_id}\nattempt={attempt}",
+              file=output)
+
+
+def recover_legacy(root):
+    root.mkdir(parents=True, exist_ok=True)
+    found = set()
+    for artifact_id, digest in LEGACY_ARCHIVES:
+        prefix = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{artifact_id}"
+        artifact = api(f"actions/artifacts/{artifact_id}")
+        provenance = artifact["workflow_run"]
+        require(not artifact["expired"] and provenance["id"] == LEGACY_RUN
+                and provenance["head_sha"] == LEGACY_REVISION and artifact["digest"] == f"sha256:{digest}",
+                f"Unexpected provenance for retained archive {artifact_id}")
+        archive = subprocess.check_output(["gh", "api", f"{prefix}/zip"])
+        require(hashlib.sha256(archive).hexdigest() == digest, f"Archive checksum mismatch: {artifact_id}")
+        with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
+            for member in zipped.namelist():
+                name = Path(member).name
+                if name in RELEASE_FILES:
+                    require(name not in found, f"Retained assets contain a duplicate {name}")
+                    (root / name).write_bytes(zipped.read(member))
+                    found.add(name)
+    require(found == RELEASE_FILES, "Retained archives lack required files")
+    manifest = json.loads((root / "manifest.json").read_text())
+    expected = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{LEGACY_RUN}"
+    require(manifest["build"]["workflow_run"] == expected
+            and manifest["build"]["ref"] == "refs/heads/release/v1.1.1", "Legacy build provenance differs")
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "select":
+        select(*sys.argv[2:])
+    elif sys.argv[1] == "recover-legacy":
+        recover_legacy(Path(sys.argv[2]))
+    else:
+        raise SystemExit("Unknown evidence operation")
