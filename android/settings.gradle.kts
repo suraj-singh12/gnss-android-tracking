@@ -1,7 +1,8 @@
 pluginManagement {
     repositories {
-        google()
+        // KSP's plugin marker and implementation are published on Maven Central.
         mavenCentral()
+        google()
         gradlePluginPortal()
     }
 }

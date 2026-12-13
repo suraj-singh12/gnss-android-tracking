@@ -1,6 +1,6 @@
 # GNSS Android Tracking
 
-[![CI](https://github.com/suraj-singh12/gnss-android-tracking/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/suraj-singh12/gnss-android-tracking/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI](https://github.com/suraj-singh12/gnss-android-tracking/actions/workflows/ci.yml/badge.svg)](https://github.com/suraj-singh12/gnss-android-tracking/actions/workflows/ci.yml)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
 Offline-first team tracking for places with no internet and no cellular network.
@@ -12,7 +12,7 @@ builds tracks and travelled distance, raises SOS alerts and shows everything on 
 map with saved terrain. Field operation needs no internet, SIM, cloud service or online
 map: the map and terrain for an area are downloaded once, before deployment.
 
-**Current source version:** 2.0.0 (pre-release candidate), open source under GPL-3.0-only.
+**Current source version:** 2.0.0, open source under GPL-3.0-only.
 Published downloads are listed under [Releases](https://github.com/suraj-singh12/gnss-android-tracking/releases).
 A source version is not a published or field-qualified release until its matched assets and acceptance evidence are available.
 
@@ -83,7 +83,7 @@ Command: validate → SQLite commit (before ACK, deduplicated) → quality polic
 
 ## Download
 
-Each release publishes assets built by CI from one commit on its `release/vX.Y.Z` branch:
+Each release publishes CI assets built from one commit preserved on its `release/vX.Y.Z` branch:
 
 | Asset | Platform |
 | --- | --- |
@@ -123,8 +123,8 @@ test-tools/integration/run.sh --console=plain   # real Android Room/Sender → C
 ```
 
 Browser suites (Playwright) are described in [integration tests](test-tools/integration/README.md).
-CI ([workflow](.github/workflows/ci.yml)) runs on pushes to `main`, `dev` and
-`release/**` branches and on pull requests into `dev`, and uploads the release assets above.
+GitHub Actions qualifies proposed PR integrations and explicitly requested release candidates.
+See the Build and release verification section.
 
 ## Documentation
 
@@ -144,18 +144,41 @@ Settings, Diagnostics).
 
 ## Branches and contributions
 
-- `dev`: development branch. Issue branches start from `dev` and PRs target `dev`.
-- `main`: promoted from `dev` by a `dev` → `main` PR when the operator approves.
-- `release/vX.Y.Z`: canonical CI/signing branch cut from `main` for each release; the `vX.Y.Z` tag is on its qualified release head.
-- `release-1.0.0`: operator-named preserved pre-2.0 snapshot (`3e2d5f6`), whose actual Android version is 1.1.1; it is not the historical `v1.0.0` tag.
-- `release-2.0.0`: operator-named snapshot for the 2.0.0 release, separate from the canonical build branch.
-- `integration/combined-upgrades`: kept for history; no longer a PR target.
+Latest remote `dev` → issue-specific `devX` → reviewed PR into `dev` → integrated
+qualification → owner-approved `dev`-to-`main` promotion PR → `release/vX.Y.Z` →
+exact-revision qualification → immutable `vX.Y.Z` tag → verified GitHub release.
 
-Work is issue-first, one `devX` branch per approved issue. See [AGENTS.md](AGENTS.md).
+Fetch and verify the latest remote `dev` before creating an issue branch. Feature
+PRs target `dev`. Prepare versions and release documentation in `dev` before
+promotion. Main represents the approved baseline. Reconcile release-only
+corrections into `dev` before further development. See [AGENTS.md](AGENTS.md).
+
+`release-1.0.0` preserves the pre-2.0 snapshot (`3e2d5f6`, Android 1.1.1).
+`release-2.0.0` is the compatibility alias for 2.0.0. Use `release/vX.Y.Z` for new
+releases. `integration/combined-upgrades` is a historical ref.
+
+## Build and release verification
+
+- Require the GitHub Actions `GNSS qualification` check on PRs into `dev` and
+  `main`. Use strict branch protection so the check covers the current base.
+- From the GitHub Actions tab, the owner runs **Publish GNSS pre-release** on
+  `main`, entering `X.Y.Z`, `release/vX.Y.Z` and the branch’s full commit SHA.
+  The workflow validates the candidate and reuses exact, retained release-branch
+  qualification when available. Otherwise it qualifies the candidate itself.
+- Release qualification checks Android unit tests, lint, the emulator tour and the
+  actual Android-to-Command bridge, plus Command race tests, vet, browser,
+  operational and deterministic map regressions. Native smoke and preparation-pack
+  compatibility run on Linux x64, Windows x64 and macOS ARM64 using the exact
+  Command binaries staged for publication. Live provider results appear separately
+  in the workflow summary. The optional preparation pack has its own workflow.
+- The publication job verifies the permanent field signing certificate, Android
+  version and app ID, source metadata, and the six staged files. It checks draft
+  downloads before publication and downloads the published files again. Re-dispatch
+  with the same candidate to recover a draft or verify an existing release.
 
 ## Known limitations
 
-2.0.0 is a pre-release candidate, not a declaration of physical field stability. Prior component candidates passed software and native-runner checks; the exact combined release revision must qualify before publication. Outstanding checks include:
+2.0.0 follows the software-qualified pre-release process. Physical field acceptance remains open. See the GitHub release for exact-revision qualification evidence. Outstanding checks include:
 
 - Physical macOS and Windows Command use, including the sustained 20+1 phone Windows run ([#23](https://github.com/suraj-singh12/gnss-android-tracking/issues/23))
 - Physical Android field acceptance: GNSS accuracy, Doze/OEM behaviour, multi-day offline
