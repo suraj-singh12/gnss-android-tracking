@@ -1730,7 +1730,7 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 			job.mu.Lock()
 			job.state.Products["map_data"] = prepProduct{State: "done"}
 			job.state.Products["features"] = prepProduct{State: "done"}
-			if products[productDEM] != nil {
+			if products[productDEM] != nil && len(gterr) > 0 {
 				job.state.Products["terrain"] = prepProduct{State: "done"}
 			}
 			if products[productLandcover] != nil {
@@ -1921,7 +1921,7 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	partErrors := map[string]string{}
 	var terrainSources *demProvenance
 	var hgtPaths []string
-	if products[productDEM] == nil {
+	if products[productDEM] == nil || (len(gterr) == 0 && slices.Contains(prevSnap.FailedParts, "terrain")) {
 		job.part("terrain")
 		job.set(prepStageTerrain, "acquiring elevation data")
 		hgtPaths, err = s.acquireDEMTiles(ctx, p, work, plan.Bounds, func(ev DEMProgress) {
@@ -2351,6 +2351,7 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 			initState.BasicMapID = prev.BasicMapID
 			initState.VectorReady = prev.VectorReady
 			initState.EnhancedReady = prev.EnhancedReady
+			initState.FailedParts = append([]string(nil), prev.FailedParts...)
 			initState.DeterministicFailure = prev.DeterministicFailure
 			initState.FailedSourceSHA = prev.FailedSourceSHA
 			initState.Diagnostic = prev.Diagnostic
