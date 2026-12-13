@@ -139,6 +139,8 @@ exit 1
 		case strings.HasPrefix(r.URL.Path, "/dem/"):
 			demHits.Add(1)
 			if !demOK.Load() {
+				// Slow outage so the UI can observe vector readiness before terrain fails.
+				time.Sleep(2 * time.Second)
 				http.Error(w, "simulated DEM outage", 503)
 				return
 			}

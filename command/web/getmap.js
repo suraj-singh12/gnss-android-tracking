@@ -910,6 +910,9 @@ const GetMap = (() => {
     state.estimate = null;
     invalidatePreparation(false);
     await refreshMaps(activeMapID).catch(() => {});
+    // An operator may already be using this map (opened at vector readiness);
+    // reload it so its coverage, layers and status reflect the completed layers.
+    if (result.id && result.id === activeMapID) await loadSavedMap(result.id).catch(() => {});
     $("tab-maps-library")?.click();
     const library = $("maps-library");
     const banner = node("div", "getmap-banner");
