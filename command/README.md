@@ -71,6 +71,36 @@ The same Get a Map flow serves the default (legacy, Format 1) launch and the
 The terrain toggle is shown in legacy mode only; enhanced maps always include terrain
 and land cover. Installing preparation tools never switches the mode.
 
+### Vector-first delivery, Command-owned background work and recovery (#124)
+
+Both Legacy and Enhanced modes prioritize delivering a verified, offline-usable basic
+vector map before optional elevation, land cover or richer enrichment gates availability:
+
+- **Command-owned background acquisition:** Legacy jobs run inside Command via
+  `POST /local/maps/{id}/acquire`, `GET /local/maps/{id}/acquire-status`,
+  `POST /local/maps/{id}/acquire-cancel` and `GET /local/map-acquisition-active`
+  (with chunk-level compatibility retained). Enhanced jobs continue to run in Command
+  via `/local/map-prepare*`. Closing or reloading the browser does not stop active work.
+- **Durable restart recovery:** Active and failed job states are persisted in
+  `offline_map_jobs`. On Command restart (`SweepPrepJobRows`), interrupted jobs are
+  marked `paused` (`paused_on_restart: true`) with all verified outputs preserved; the
+  dashboard reattaches and offers **Resume** / **Retry** under the same 1 GB cumulative
+  transfer ledger.
+- **Vector-first readiness:** In Legacy mode, vector chunks complete and become usable
+  before terrain downloads; terrain failures keep the verified vector map usable and
+  retry only terrain. In Enhanced mode, when a regional PBF is not cached locally,
+  Command attempts a bounded Overpass basic vector map first while the regional extract
+  downloads, then publishes verified Enhanced MVT vectors atomically before terrain and
+  land cover. Optional terrain/land-cover failures preserve the published vector revision
+  and allow stage-aware Retry without re-running vector extraction. Unpinned intermediate
+  revisions are reclaimed atomically upon enrichment; pinned revisions remain immutable.
+- **Truthful extraction diagnostics:** Native tool failures preserve exit status,
+  termination reason, elapsed time, pack version, source SHA-256 and bounded stderr tail
+  in expandable **Technical details**. `osmium extract` falls back from `smart` to
+  `complete_ways` on non-disk/non-cancel failures, validates PBF integrity before blaming
+  a regional extract, quarantines only proven-corrupt cached regions, and refuses blind
+  repeated extraction of the exact same deterministically failing source and pack.
+
 Preparation automatically reuses verified exact geographic chunks and covering indexed sources, then tries bounded Overpass (OSM ways only) and independent Skadi/HGT terrain. A valid empty OSM response is successfully acquired sparse
 coverage; missing `elements`, incomplete remarks, malformed geometry, timeouts and
 HTTP errors are failures. On Overpass failure, Command automatically discovers the smallest single covering Geofabrik regional polygon from its machine-readable index and tries its supported `.osm.pbf` extract. Polygon holes/boundaries are checked, not merely overlapping bounding boxes. A larger parent region may be necessary at borders. Unsupported boundary/dateline geometries remain gaps rather than invented coverage. Public providers have no SLA. HTTP 429/503 Retry-After extends the local cooldown; explicit

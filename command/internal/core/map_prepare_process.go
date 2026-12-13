@@ -50,11 +50,46 @@ func (b *nativeCapture) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+type prepToolError struct {
+	Tool      string
+	ExitCode  int
+	Reason    string
+	ElapsedMS int64
+	Stderr    string
+	Truncated bool
+	DiskFree  uint64
+	Err       error
+}
+
+func (e *prepToolError) Error() string {
+	if e.Stderr != "" {
+		msg := e.Stderr
+		truncated := e.Truncated
+		if len(msg) > 400 {
+			msg = msg[len(msg)-400:]
+			truncated = true
+		}
+		prefix := ""
+		if truncated {
+			prefix = "[diagnostics truncated] "
+		}
+		return fmt.Sprintf("%s failed: %v — %s%s", e.Tool, e.Err, prefix, msg)
+	}
+	return fmt.Sprintf("%s failed: %v", e.Tool, e.Err)
+}
+
+func (e *prepToolError) Unwrap() error { return e.Err }
+
 func runPreparationTool(parent context.Context, pack, name string, output bool, args ...string) ([]byte, error) {
+	started := time.Now()
 	ctx, cancel := context.WithTimeout(parent, prepToolTimeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		reason := "timeout"
+		if errors.Is(err, context.Canceled) {
+			reason = "cancelled"
+		}
+		return nil, &prepToolError{Tool: name, ExitCode: -1, Reason: reason, Err: err}
 	}
 	tool := filepath.Join(pack, "bin", name)
 	if runtime.GOOS == "windows" {
@@ -66,7 +101,8 @@ func runPreparationTool(parent context.Context, pack, name string, output bool, 
 	work, _ := ctx.Value(prepWorkKey{}).(string)
 	if work != "" {
 		if err := checkPrepDisk(work); err != nil {
-			return nil, err
+			free, _ := mapDiskFree(filepath.Join(work, "scratch"))
+			return nil, &prepToolError{Tool: name, ExitCode: -1, Reason: "disk_space", DiskFree: free, Err: err}
 		}
 		cmd.Env = append(cmd.Env, "CPL_TMPDIR="+work, "TMPDIR="+work, "TMP="+work, "TEMP="+work)
 	}
@@ -78,7 +114,7 @@ func runPreparationTool(parent context.Context, pack, name string, output bool, 
 	}
 	process, err := startPreparationProcess(cmd)
 	if err != nil {
-		return nil, fmt.Errorf("start %s in preparation process group: %w", name, err)
+		return nil, &prepToolError{Tool: name, ExitCode: -1, Reason: "start_error", ElapsedMS: time.Since(started).Milliseconds(), Err: fmt.Errorf("start %s in preparation process group: %w", name, err)}
 	}
 	defer process.close()
 	done, watched := make(chan struct{}), make(chan error, 1)
@@ -108,10 +144,12 @@ func runPreparationTool(parent context.Context, pack, name string, output bool, 
 			}
 		}
 	}()
-	err = cmd.Wait()
+	waitErr := cmd.Wait()
 	close(done)
-	if reason := <-watched; reason != nil {
-		err = reason
+	watchErr := <-watched
+	err = waitErr
+	if watchErr != nil {
+		err = watchErr
 	}
 	if err == nil {
 		err = ctx.Err()
@@ -120,19 +158,44 @@ func runPreparationTool(parent context.Context, pack, name string, output bool, 
 		err = errors.New("native output exceeded its bounded capture")
 	}
 	if err != nil {
-		diagnostic := bytes.TrimSpace(stderr.data[max(len(stderr.data)-600, 0):])
-		if len(diagnostic) != 0 {
-			prefix := ""
-			if stderr.truncated || len(stderr.data) > 600 {
-				prefix = "[diagnostics truncated] "
-			}
-			return nil, fmt.Errorf("%s failed: %w — %s%s", name, err, prefix, strings.TrimSpace(string(diagnostic)))
+		exitCode := -1
+		var ee *exec.ExitError
+		if errors.As(waitErr, &ee) {
+			exitCode = ee.ExitCode()
 		}
-		return nil, fmt.Errorf("%s failed: %w", name, err)
+		reason := "exit_error"
+		switch {
+		case errors.Is(err, context.Canceled):
+			reason = "cancelled"
+		case errors.Is(err, context.DeadlineExceeded):
+			reason = "timeout"
+		case strings.Contains(err.Error(), "memory budget"):
+			reason = "memory_budget"
+		case strings.Contains(err.Error(), "disk"):
+			reason = "disk_space"
+		case strings.Contains(err.Error(), "bounded capture"):
+			reason = "output_limit"
+		}
+		var free uint64
+		if work != "" {
+			free, _ = mapDiskFree(filepath.Join(work, "scratch"))
+		}
+		diagnostic := strings.TrimSpace(string(bytes.TrimSpace(stderr.data[max(len(stderr.data)-2048, 0):])))
+		return nil, &prepToolError{
+			Tool:      name,
+			ExitCode:  exitCode,
+			Reason:    reason,
+			ElapsedMS: time.Since(started).Milliseconds(),
+			Stderr:    diagnostic,
+			Truncated: stderr.truncated || len(stderr.data) > 2048,
+			DiskFree:  free,
+			Err:       err,
+		}
 	}
 	if work != "" {
 		if err := checkPrepDisk(work); err != nil {
-			return nil, err
+			free, _ := mapDiskFree(filepath.Join(work, "scratch"))
+			return nil, &prepToolError{Tool: name, ExitCode: 0, Reason: "disk_space", ElapsedMS: time.Since(started).Milliseconds(), DiskFree: free, Err: err}
 		}
 	}
 	return stdout.data, nil

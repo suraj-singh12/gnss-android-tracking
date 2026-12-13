@@ -273,6 +273,10 @@ func Open(path string) (*Store, error) {
  PRIMARY KEY(map_id,revision,kind))`); err != nil {
 		return fail(err)
 	}
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS offline_map_jobs (
+ id TEXT PRIMARY KEY, mode TEXT NOT NULL, state TEXT NOT NULL, updated TEXT NOT NULL)`); err != nil {
+		return fail(err)
+	}
 	if err = sourceSchema(&Store{db: db}); err != nil {
 		return fail(err)
 	}
@@ -467,6 +471,7 @@ func (s *Store) Close() error {
 	s.closeOnce.Do(func() {
 		close(s.stop)
 		s.stopPreparation()
+		s.stopLegacyAcquisition()
 		<-s.done
 		<-s.presentationDone
 		if s.viewDB != nil {

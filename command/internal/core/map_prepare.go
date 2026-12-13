@@ -32,6 +32,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	pb "github.com/qedus/osmpbf/OSMPBF"
 )
 
 // ---- operator-facing job model ----
@@ -48,20 +50,31 @@ const (
 )
 
 type prepJobState struct {
-	ID          string     `json:"id"`
-	Stage       string     `json:"stage"`
-	Detail      string     `json:"detail,omitempty"`
-	Error       string     `json:"error,omitempty"`
-	Consent     bool       `json:"awaiting_consent,omitempty"`
-	Cancelled   bool       `json:"cancelled,omitempty"`
-	MapID       string     `json:"map_id,omitempty"`
-	Missing     []string   `json:"missing,omitempty"`
-	Started     string     `json:"started"`
-	Updated     string     `json:"updated"`
-	Received    int64      `json:"received_bytes"`
-	Circle      [2]float64 `json:"centre"`
-	RadiusM     float64    `json:"radius_m"`
-	Recoverable bool       `json:"recoverable,omitempty"`
+	ID                   string            `json:"id"`
+	Mode                 string            `json:"mode,omitempty"`
+	Stage                string            `json:"stage"`
+	Detail               string            `json:"detail,omitempty"`
+	Error                string            `json:"error,omitempty"`
+	Consent              bool              `json:"awaiting_consent,omitempty"`
+	Cancelled            bool              `json:"cancelled,omitempty"`
+	MapID                string            `json:"map_id,omitempty"`
+	UsableMapID          string            `json:"usable_map_id,omitempty"`
+	BasicMapID           string            `json:"basic_map_id,omitempty"`
+	VectorReady          bool              `json:"vector_ready,omitempty"`
+	EnhancedReady        bool              `json:"enhanced_ready,omitempty"`
+	Missing              []string          `json:"missing,omitempty"`
+	FailedParts          []string          `json:"failed_parts,omitempty"`
+	PartErrors           map[string]string `json:"part_errors,omitempty"`
+	Diagnostic           *prepDiagnostic   `json:"diagnostic,omitempty"`
+	DeterministicFailure bool              `json:"deterministic_failure,omitempty"`
+	FailedSourceSHA      string            `json:"failed_source_sha,omitempty"`
+	PausedOnRestart      bool              `json:"paused_on_restart,omitempty"`
+	Started              string            `json:"started"`
+	Updated              string            `json:"updated"`
+	Received             int64             `json:"received_bytes"`
+	Circle               [2]float64        `json:"centre"`
+	RadiusM              float64           `json:"radius_m"`
+	Recoverable          bool              `json:"recoverable,omitempty"`
 	// Products is the per-part progress for the unified progress bar (#111):
 	// network bytes received for each download part in this attempt, and the
 	// state of every part. A part completed with zero network bytes was served
@@ -100,7 +113,35 @@ func (j *prepJob) snapshot() prepJobState {
 			st.Products[k] = v
 		}
 	}
+	if j.state.PartErrors != nil {
+		st.PartErrors = map[string]string{}
+		for k, v := range j.state.PartErrors {
+			st.PartErrors[k] = v
+		}
+	}
+	if j.state.FailedParts != nil {
+		st.FailedParts = append([]string(nil), j.state.FailedParts...)
+	}
+	if j.state.Missing != nil {
+		st.Missing = append([]string(nil), j.state.Missing...)
+	}
+	if j.state.Diagnostic != nil {
+		d := *j.state.Diagnostic
+		if d.Attempts != nil {
+			d.Attempts = append([]prepDiagnosticAttempt(nil), d.Attempts...)
+		}
+		st.Diagnostic = &d
+	}
 	return st
+}
+
+func (j *prepJob) persist() {
+	if j.owner != nil {
+		st := j.snapshot()
+		if st.ID != "" {
+			j.owner.saveMapJobRecord(st.ID, "enhanced", st)
+		}
+	}
 }
 
 // part marks key active (closing any other active part as done).
@@ -149,7 +190,30 @@ func (j *prepJob) fail(err error) {
 	j.state.Error = err.Error()
 	j.state.Stage = prepStageFailed
 	j.state.Updated = time.Now().UTC().Format(wireTime)
+	var extErr *prepExtractionError
+	if errors.As(err, &extErr) {
+		d := extErr.Diagnostic
+		j.state.Diagnostic = &d
+		j.state.DeterministicFailure = d.Deterministic
+		if d.SourceSHA256 != "" {
+			j.state.FailedSourceSHA = d.SourceSHA256
+		}
+	} else {
+		var toolErr *prepToolError
+		if errors.As(err, &toolErr) {
+			j.state.Diagnostic = &prepDiagnostic{
+				Stage:         j.state.Stage,
+				Tool:          toolErr.Tool,
+				ExitCode:      toolErr.ExitCode,
+				Reason:        toolErr.Reason,
+				ElapsedMS:     toolErr.ElapsedMS,
+				DiskFreeBytes: toolErr.DiskFree,
+				Stderr:        toolErr.Stderr,
+			}
+		}
+	}
 	j.mu.Unlock()
+	j.persist()
 }
 
 // prepJobRegistry tracks the single active preparation (the existing
@@ -304,15 +368,112 @@ func hashFile(path string) (string, error) {
 
 // ---- pipeline stages ----
 
+type prepExtractionError struct {
+	Message    string
+	Diagnostic prepDiagnostic
+	Err        error
+}
+
+func (e *prepExtractionError) Error() string { return e.Message }
+func (e *prepExtractionError) Unwrap() error { return e.Err }
+
+func toolErrAttempt(strategy string, err error) prepDiagnosticAttempt {
+	a := prepDiagnosticAttempt{Tool: "osmium", Strategy: strategy, ExitCode: -1, Reason: "exit_error", Error: err.Error()}
+	var te *prepToolError
+	if errors.As(err, &te) {
+		a.Tool = te.Tool
+		a.ExitCode = te.ExitCode
+		a.Reason = te.Reason
+		a.ElapsedMS = te.ElapsedMS
+		a.Stderr = te.Stderr
+	}
+	return a
+}
+
+// quarantineRegionalCache removes ONLY the verified cache pointer for a single
+// corrupt regional PBF while preserving the evidence file and leaving all
+// healthy cached regions untouched.
+func quarantineRegionalCache(r preparedRegion) bool {
+	meta := r.file + ".json"
+	if _, err := os.Lstat(meta); err != nil {
+		return false
+	}
+	_ = os.Rename(meta, r.file+".quarantined.json")
+	return true
+}
+
 // osmiumToGeoJSONSeq crops, filters and exports the regional PBF through the
-// pack osmium, reproducing the qualified POC invocation exactly.
+// pack osmium. It preserves actual native diagnostics, attempts the bounded
+// complete_ways fallback when smart extraction fails on non-disk/non-cancel
+// causes, and validates source integrity before blaming the regional extract.
 func osmiumToGeoJSONSeq(ctx context.Context, packDir, pbfPath string, bounds [4]float64, work string, emit func(string)) error {
 	crop := filepath.Join(work, "crop.osm.pbf")
 	envelope := regionalEnvelope(bounds)
 	bbox := fmt.Sprintf("%g,%g,%g,%g", envelope[0], envelope[1], envelope[2], envelope[3])
 	emit("cropping regional data to your area")
-	if e := runPack(ctx, packDir, "osmium", "extract", "-b", bbox, "-s", "smart", "--overwrite", "-o", crop, pbfPath); e != nil {
-		return errors.New("geographical data could not be prepared for this area — the regional extract may be incomplete")
+	e := runPack(ctx, packDir, "osmium", "extract", "-b", bbox, "-s", "smart", "--overwrite", "-o", crop, pbfPath)
+	if e != nil {
+		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(e, context.Canceled) {
+			return ctx.Err()
+		}
+		first := toolErrAttempt("smart", e)
+		attempts := []prepDiagnosticAttempt{first}
+		lastErr := e
+		lastAttempt := first
+		if first.Reason != "disk_space" && first.Reason != "cancelled" {
+			emit("retrying area crop with lower-memory strategy")
+			e2 := runPack(ctx, packDir, "osmium", "extract", "-b", bbox, "-s", "complete_ways", "--overwrite", "-o", crop, pbfPath)
+			if e2 == nil {
+				return exportPreparationFeatures(ctx, packDir, crop, work, false, emit)
+			}
+			if errors.Is(ctx.Err(), context.Canceled) || errors.Is(e2, context.Canceled) {
+				return ctx.Err()
+			}
+			second := toolErrAttempt("complete_ways", e2)
+			attempts = append(attempts, second)
+			lastErr = e2
+			lastAttempt = second
+		}
+		// Distinguish actual source corruption from memory/timeout/disk/tool defects.
+		sourceCorrupt := false
+		if _, herr := pbfHeader(pbfPath); herr != nil {
+			sourceCorrupt = true
+		} else if serr := scanPBF(ctx, pbfPath, func(*pb.PrimitiveBlock) error { return nil }); serr != nil && ctx.Err() == nil {
+			sourceCorrupt = true
+		}
+		var diskFree uint64
+		var te *prepToolError
+		if errors.As(lastErr, &te) {
+			diskFree = te.DiskFree
+		}
+		diag := prepDiagnostic{
+			Stage:         prepStageFeatures,
+			Tool:          lastAttempt.Tool,
+			Strategy:      lastAttempt.Strategy,
+			ExitCode:      lastAttempt.ExitCode,
+			Reason:        lastAttempt.Reason,
+			ElapsedMS:     lastAttempt.ElapsedMS,
+			PackVersion:   filepath.Base(packDir),
+			DiskFreeBytes: diskFree,
+			Stderr:        lastAttempt.Stderr,
+			Attempts:      attempts,
+		}
+		var msg string
+		switch {
+		case sourceCorrupt:
+			diag.Reason = "source_corrupt"
+			msg = fmt.Sprintf("cached regional extract failed integrity validation during extraction (%s)", lastErr.Error())
+		case diag.Reason == "memory_budget":
+			msg = fmt.Sprintf("geographical extraction exceeded the 1.5 GB native memory budget (%s)", lastErr.Error())
+		case diag.Reason == "timeout":
+			msg = fmt.Sprintf("geographical extraction timed out after %s (%s)", prepToolTimeout, lastErr.Error())
+		case diag.Reason == "disk_space":
+			msg = fmt.Sprintf("geographical extraction stopped due to disk space limits (%s)", lastErr.Error())
+		default:
+			diag.Deterministic = true
+			msg = fmt.Sprintf("geographical extraction failed on verified regional source (%s)", lastErr.Error())
+		}
+		return &prepExtractionError{Message: msg, Diagnostic: diag, Err: lastErr}
 	}
 	return exportPreparationFeatures(ctx, packDir, crop, work, false, emit)
 }
@@ -327,7 +488,7 @@ func exportPreparationFeatures(ctx context.Context, packDir, pbf string, work st
 	}
 	if verifyRefs {
 		if err := runPack(ctx, packDir, "osmium", "check-refs", "-r", filt); err != nil {
-			return errors.New("regional sources have incomplete geographical references; choose a smaller area or move away from the boundary")
+			return fmt.Errorf("regional sources have incomplete geographical references; choose a smaller area or move away from the boundary: %w", err)
 		}
 	}
 	seq := filepath.Join(work, "all.geojsonseq")
@@ -1144,6 +1305,17 @@ type mapPreparationReceipt struct {
 // and publishes atomically through one transaction — mirroring the Format 2
 // admission ownership exactly, without round-tripping untrusted containers.
 func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleID string, products map[string]*admittedProduct, gterr []byte, missing []string, provenance map[string]string, attribution string, requested json.RawMessage) (savedMap, error) {
+	return s.publishPreparedMapRevision(ctx, jobRowID, "", source, styleID, products, gterr, missing, provenance, attribution, requested, true)
+}
+
+// publishPreparedMapRevision atomically publishes a compatible immutable Format 2
+// revision. When finalize is false (intermediate vector-first or partial
+// enrichment publication), the job's transfer ledger and hidden prep-* marker
+// remain intact so remaining layers or Retry share the same cumulative 1 GB
+// ledger. When prevMapID is set and has zero pins in offline_map_pins, the
+// superseded intermediate revision is removed in the same transaction to avoid
+// duplicate library rows; pinned revisions remain completely untouched.
+func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMapID, source, styleID string, products map[string]*admittedProduct, gterr []byte, missing []string, provenance map[string]string, attribution string, requested json.RawMessage, finalize bool) (savedMap, error) {
 	d := enhancedMapDoc{
 		Type: "GNSS-enhanced-map", Version: 2, Style: styleID,
 		Products: map[string]enhancedProduct{}, Missing: missing,
@@ -1189,13 +1361,36 @@ func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleI
 	if e = writeEvidence(tx, Evidence{At: m.Created, Kind: "map_preparation", Preparation: &mapPreparationReceipt{MapID: id, Revision: d.Revision, Reused: exists > 0, ReceivedBytes: ledger.Received}}); e != nil {
 		return m, e
 	}
-	if _, e = tx.Exec(`DELETE FROM offline_map_transfers WHERE map_id=?`, jobRowID); e != nil {
-		return m, e
+	if finalize {
+		if _, e = tx.Exec(`DELETE FROM offline_map_transfers WHERE map_id=?`, jobRowID); e != nil {
+			return m, e
+		}
+		if _, e = tx.Exec(`DELETE FROM offline_maps WHERE id=?`, jobRowID); e != nil {
+			return m, e
+		}
 	}
-	if _, e = tx.Exec(`DELETE FROM offline_maps WHERE id=?`, jobRowID); e != nil {
-		return m, e
+	// Check whether an unpinned superseded intermediate revision can be reclaimed.
+	reclaimPrev := false
+	var prevBytes int64
+	if prevMapID != "" && prevMapID != id && strings.HasPrefix(prevMapID, "prepared-") {
+		var pins int
+		if e = tx.QueryRow(`SELECT count(*) FROM offline_map_pins WHERE map_id=?`, prevMapID).Scan(&pins); e != nil {
+			return m, e
+		}
+		if pins == 0 {
+			var pb int
+			if tx.QueryRow(`SELECT coalesce(length(data),0)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles WHERE map_id=?)+(SELECT coalesce(sum(length(data)),0) FROM offline_terrain WHERE map_id=?) FROM offline_maps WHERE id=?`, prevMapID, prevMapID, prevMapID).Scan(&pb) == nil {
+				reclaimPrev = true
+				prevBytes = int64(pb)
+			}
+		}
 	}
 	if exists > 0 {
+		if reclaimPrev {
+			_, _ = tx.Exec(`DELETE FROM offline_map_tiles WHERE map_id=?`, prevMapID)
+			_, _ = tx.Exec(`DELETE FROM offline_terrain WHERE map_id=?`, prevMapID)
+			_, _ = tx.Exec(`DELETE FROM offline_maps WHERE id=?`, prevMapID)
+		}
 		if e = tx.QueryRow(`SELECT source,created FROM offline_maps WHERE id=?`, id).Scan(&m.Source, &m.Created); e != nil {
 			return m, e
 		}
@@ -1209,7 +1404,13 @@ func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleI
 	for _, ap := range products {
 		incoming += int64(ap.bytes)
 	}
-	if count >= 64 || int64(total)+incoming > mapAssetBudget {
+	effectiveCount := count
+	effectiveTotal := int64(total)
+	if reclaimPrev {
+		effectiveCount = max(0, effectiveCount-1)
+		effectiveTotal = max(0, effectiveTotal-prevBytes)
+	}
+	if effectiveCount >= 64 || effectiveTotal+incoming > mapAssetBudget {
 		return m, errors.New("map library capacity exceeded — delete unused maps and retry; existing maps are unchanged")
 	}
 	if _, e = tx.Exec(`INSERT INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, id, m.Source, doc, m.Created); e != nil {
@@ -1227,8 +1428,137 @@ func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleI
 			}
 		}
 	}
+	if reclaimPrev {
+		if _, e = tx.Exec(`DELETE FROM offline_map_tiles WHERE map_id=?`, prevMapID); e != nil {
+			return m, e
+		}
+		if _, e = tx.Exec(`DELETE FROM offline_terrain WHERE map_id=?`, prevMapID); e != nil {
+			return m, e
+		}
+		if _, e = tx.Exec(`DELETE FROM offline_maps WHERE id=?`, prevMapID); e != nil {
+			return m, e
+		}
+	}
 	e = tx.Commit()
 	return m, e
+}
+
+// loadPublishedProducts reloads verified immutable products from an already
+// published Format 2 revision so stage-aware Retry/Resume skips finished work.
+func (s *Store) loadPublishedProducts(ctx context.Context, mapID string) (map[string]*admittedProduct, []byte, map[string]string, string, error) {
+	if mapID == "" || !strings.HasPrefix(mapID, "prepared-") {
+		return nil, nil, nil, "", errors.New("not a prepared map")
+	}
+	doc, err := s.readEnhanced(ctx, mapID)
+	if err != nil || doc == nil {
+		return nil, nil, nil, "", errors.New("published revision unavailable")
+	}
+	products := map[string]*admittedProduct{}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for name, meta := range doc.Products {
+		if name == productGterr {
+			continue
+		}
+		rows, err := s.db.QueryContext(ctx, `SELECT z,x,y,data,sha FROM offline_map_tiles WHERE map_id=? AND product=?`, mapID, name)
+		if err != nil {
+			return nil, nil, nil, "", err
+		}
+		ap := &admittedProduct{minzoom: meta.Minzoom, maxzoom: meta.Maxzoom, bounds: meta.Bounds, setHash: meta.SHA}
+		var hashRows [][5]any
+		for rows.Next() {
+			var t admittedTile
+			if err := rows.Scan(&t.z, &t.x, &t.y, &t.data, &t.sha); err != nil {
+				rows.Close()
+				return nil, nil, nil, "", err
+			}
+			ap.tiles = append(ap.tiles, t)
+			ap.bytes += len(t.data)
+			hashRows = append(hashRows, [5]any{t.z, t.x, t.y, t.sha, len(t.data)})
+		}
+		rows.Close()
+		if len(ap.tiles) != meta.Tiles || tileSetHash(hashRows) != meta.SHA {
+			return nil, nil, nil, "", errors.New("published product integrity mismatch")
+		}
+		products[name] = ap
+	}
+	var gterr []byte
+	if _, ok := doc.Products[productGterr]; ok {
+		if err := s.db.QueryRowContext(ctx, `SELECT data FROM offline_terrain WHERE map_id=?`, mapID).Scan(&gterr); err != nil {
+			return nil, nil, nil, "", err
+		}
+	}
+	prov := map[string]string{}
+	for k, v := range doc.Provenance {
+		prov[k] = v
+	}
+	return products, gterr, prov, doc.Attribution, nil
+}
+
+// tryFastBasicVector attempts a bounded, fast Overpass basic vector acquisition
+// so the operator gets an immediately usable offline basic vector map while a
+// large regional PBF downloads and Enhanced cartography prepares. Bytes count
+// against the same job transfer ledger. Failures never block Enhanced mode.
+func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, jobID string, plan mapPlan) (string, bool) {
+	if p == nil || p.overpass == "" || len(plan.Chunks) == 0 || len(plan.Chunks) > 4 {
+		return "", false
+	}
+	// Quick bounded timeout: never delay the Enhanced pipeline if Overpass is slow.
+	fastCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
+	defer cancel()
+	basicMap, err := s.createMapJob(plan.Request, map[string]bool{}, true)
+	if err != nil {
+		return "", false
+	}
+	// Check if already complete in local library.
+	j, err := s.readMapJob(basicMap.ID)
+	if err != nil {
+		return "", false
+	}
+	statuses, err := s.mapChunkStatuses(basicMap.ID, j)
+	if err != nil {
+		return "", false
+	}
+	allDone := true
+	for _, st := range statuses {
+		if st.Vector.Status != "complete" {
+			allDone = false
+			break
+		}
+	}
+	if allDone {
+		return basicMap.ID, true
+	}
+	// Fetch only missing chunks via bounded Overpass (no regional PBF fallback).
+	for i, st := range statuses {
+		if st.Vector.Status == "complete" {
+			continue
+		}
+		if fastCtx.Err() != nil {
+			return "", false
+		}
+		b, err := p.areaBounds(fastCtx, st.Bounds)
+		if err != nil {
+			return "", false
+		}
+		ev := chunkEvidence{
+			Status:      "complete",
+			Attempts:    st.Vector.Attempts + 1,
+			Bytes:       len(b),
+			At:          s.Now().UTC().Format(wireTime),
+			SourceURL:   p.overpass,
+			SourceBytes: int64(len(b)),
+		}
+		if err := s.writeChunk(fastCtx, basicMap.ID, st.Key, "vector", b, ev); err != nil {
+			return "", false
+		}
+		if i < len(statuses)-1 {
+			if err := sleepWithContext(fastCtx, 10050*time.Millisecond); err != nil {
+				return "", false
+			}
+		}
+	}
+	return basicMap.ID, true
 }
 
 // SweepPrepJobRows drops old staging markers without a ledger. An interrupted
@@ -1238,6 +1568,7 @@ func (s *Store) SweepPrepJobRows() {
 		s.sweepAbandonedPreparationWork()
 		terrainPreparation.Unlock()
 	}
+	s.markInterruptedMapJobsOnRestart()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, _ = s.db.Exec(`DELETE FROM offline_map_tiles WHERE map_id LIKE 'prep-%'`)
@@ -1331,9 +1662,15 @@ func (s *Store) runPrepJob(ctx context.Context, p *mapProvider, job *prepJob, c 
 		job.mu.Lock()
 		job.closeActiveLocked("failed")
 		job.state.Stage = prepStageCancelled
-		job.state.Error = "preparation cancelled — reusable verified data was kept"
+		job.state.Cancelled = true
+		if job.state.UsableMapID != "" {
+			job.state.Error = "preparation stopped — your verified map and reusable data were kept"
+		} else {
+			job.state.Error = "preparation cancelled — reusable verified data was kept"
+		}
 		job.state.Updated = time.Now().UTC().Format(wireTime)
 		job.mu.Unlock()
+		job.persist()
 		return
 	}
 	job.fail(err)
@@ -1388,144 +1725,361 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	}}
 	ctx = context.WithValue(ctx, mapBudgetKey{}, budget)
 
-	// 1. OSM acquisition (cache-first)
+	// Check if this job is resuming a previously published vector-first or
+	// partially enriched revision so completed stages are never redone.
+	prevSnap := job.snapshot()
+	prevMapID := prevSnap.UsableMapID
+	prevFailedSHA := prevSnap.FailedSourceSHA
+	prevDeterministic := prevSnap.DeterministicFailure
+
+	// 1. OSM acquisition & vector pipeline (skip if verified vector revision exists)
 	job.mu.Lock()
+	job.state.Mode = "enhanced"
+	job.state.PausedOnRestart = false
 	job.state.Products = map[string]prepProduct{}
 	for _, k := range prepParts {
 		job.state.Products[k] = prepProduct{State: "waiting"}
 	}
 	job.mu.Unlock()
-	job.set(prepStageDownload, "locating geographical data for your area")
-	job.part("map_data")
-	regions := p.rememberedPreparationRegions(plan.Bounds)
-	var err error
-	if regions == nil {
-		regions, err = s.planPreparationRegions(ctx, p, plan.Bounds)
-		if err != nil {
-			return err
+	job.persist()
+
+	products := map[string]*admittedProduct{}
+	var gterr []byte
+	provenance := map[string]string{"pack": filepath.Base(packDir)}
+	attribution := "© OpenStreetMap contributors · ODbL"
+	missing := []string{}
+	c := plan.Request
+	source := fmt.Sprintf("Enhanced OSM %.7f, %.7f · %g m radius", c.Lat, c.Lon, c.Radius)
+	requested, _ := json.Marshal(c)
+
+	havePublishedVector := false
+	if prevMapID != "" && strings.HasPrefix(prevMapID, "prepared-") {
+		if loadedProducts, loadedGterr, loadedProv, loadedAttr, lerr := s.loadPublishedProducts(ctx, prevMapID); lerr == nil && loadedProducts[productVector] != nil {
+			products = loadedProducts
+			gterr = loadedGterr
+			for k, v := range loadedProv {
+				provenance[k] = v
+			}
+			if loadedAttr != "" {
+				attribution = loadedAttr
+			}
+			havePublishedVector = true
+			job.mu.Lock()
+			job.state.Products["map_data"] = prepProduct{State: "done"}
+			job.state.Products["features"] = prepProduct{State: "done"}
+			if products[productDEM] != nil {
+				job.state.Products["terrain"] = prepProduct{State: "done"}
+			}
+			if products[productLandcover] != nil {
+				job.state.Products["landcover"] = prepProduct{State: "done"}
+			}
+			job.state.VectorReady = true
+			job.state.EnhancedReady = true
+			job.state.MapID = prevMapID
+			job.state.UsableMapID = prevMapID
+			job.mu.Unlock()
+			job.persist()
 		}
-		p.rememberPreparationRegions(plan.Bounds, regions)
-	}
-	entries := make([]pbfCacheEntry, 0, len(regions))
-	regionalRemaining := pbfFileLimit
-	if len(regions) > 1 {
-		regionalRemaining = maxRegionalPairBytes
-	}
-	for i, r := range regions {
-		if r.bytes > regionalRemaining && r.cached == nil {
-			return errors.New("regional sources exceed the supported processing limit")
-		}
-		entry, err := s.acquirePreparationRegion(ctx, p, job, r, regionalRemaining)
-		if err != nil {
-			return err
-		}
-		regionalRemaining -= entry.Bytes
-		entries = append(entries, entry)
-		regions[i].cached = &entries[len(entries)-1]
 	}
 
-	if len(regions) == 2 {
-		if err := mapDiskReserve(s.path, uint64(3*pbfFileLimit)); err != nil {
-			return err
-		}
-		var available [2][4]float64
-		for i, r := range regions {
-			material, err := pbfHeader(r.sourcePath())
+	var regions []preparedRegion
+	var entries []pbfCacheEntry
+	var err error
+	if !havePublishedVector {
+		job.set(prepStageDownload, "locating geographical data for your area")
+		job.part("map_data")
+		regions = p.rememberedPreparationRegions(plan.Bounds)
+		if regions == nil {
+			regions, err = s.planPreparationRegions(ctx, p, plan.Bounds)
 			if err != nil {
 				return err
 			}
-			available[i] = material.Bounds
+			p.rememberPreparationRegions(plan.Bounds, regions)
 		}
-		if !footprintsCoverAvailablePair(regions[0].feature.Geometry, regions[1].feature.Geometry, regionalEnvelope(plan.Bounds), available) {
-			return errors.New("local regional extracts do not cover the requested area and its surroundings")
-		}
-	}
-	// 2. vector pipeline
-	job.part("features")
-	job.set(prepStageFeatures, "reading geographical features")
-	featureProgress := func(d string) { job.set(prepStageFeatures, d) }
-	if len(regions) == 1 {
-		err = osmiumToGeoJSONSeq(ctx, packDir, regions[0].sourcePath(), plan.Bounds, work, featureProgress)
-	} else {
-		err = prepareRegionalPair(ctx, packDir, regions, plan.Bounds, work, featureProgress)
-	}
-	if err != nil {
-		return err
-	}
-	job.set(prepStageFeatures, "classifying map features")
-	bands, err := classifyBands(ctx, work)
-	if err != nil {
-		return err
-	}
-	mvtDir, err := tileVector(ctx, packDir, work, bands, func(d string) { job.set(prepStageFeatures, d) })
-	if err != nil {
-		return err
-	}
-	job.set(prepStageQuality, "validating map tiles")
-	vector, err := ingestVectorDir(mvtDir)
-	if err != nil {
-		return err
-	}
 
-	// 3. terrain products (display hillshade + numeric elevation)
-	products := map[string]*admittedProduct{productVector: vector}
-	missing := []string{}
-	var gterr []byte
-	var terrainSources *demProvenance
-	job.part("terrain")
-	job.set(prepStageTerrain, "acquiring elevation data")
-	hgtPaths, err := s.acquireDEMTiles(ctx, p, work, plan.Bounds, func(ev DEMProgress) {
-		if ev.SourceRetained != nil {
-			job.mu.Lock()
-			terrain := job.state.Products["terrain"]
-			terrain.Retained = *ev.SourceRetained
-			job.state.Products["terrain"] = terrain
-			job.mu.Unlock()
+		// If a regional PBF still needs to be downloaded and we don't yet have a
+		// usable basic vector map, try the fast bounded Overpass vector route
+		// first so the operator gets a verified offline map quickly while the
+		// larger regional extract downloads in the background.
+		needsRegionalDownload := false
+		for _, r := range regions {
+			if r.cached == nil || r.refresh {
+				needsRegionalDownload = true
+				break
+			}
 		}
-	})
-	if err != nil {
-		if errors.Is(err, errDEMNoData) {
-			job.partAbsent("terrain")
-			missing = append(missing, productDEM, productGterr)
+		if needsRegionalDownload && prevSnap.BasicMapID == "" && prevSnap.UsableMapID == "" {
+			job.set(prepStageDownload, "acquiring fast basic vector map while regional data prepares")
+			if basicID, ok := s.tryFastBasicVector(ctx, p, id, plan); ok {
+				job.mu.Lock()
+				job.state.BasicMapID = basicID
+				if job.state.UsableMapID == "" {
+					job.state.UsableMapID = basicID
+				}
+				job.state.VectorReady = true
+				job.state.Updated = time.Now().UTC().Format(wireTime)
+				job.mu.Unlock()
+				job.persist()
+			}
+		}
+
+		entries = make([]pbfCacheEntry, 0, len(regions))
+		regionalRemaining := pbfFileLimit
+		if len(regions) > 1 {
+			regionalRemaining = maxRegionalPairBytes
+		}
+		for i, r := range regions {
+			if r.bytes > regionalRemaining && r.cached == nil {
+				return errors.New("regional sources exceed the supported processing limit")
+			}
+			entry, err := s.acquirePreparationRegion(ctx, p, job, r, regionalRemaining)
+			if err != nil {
+				return err
+			}
+			regionalRemaining -= entry.Bytes
+			entries = append(entries, entry)
+			regions[i].cached = &entries[len(entries)-1]
+		}
+
+		// Refuse blind deterministic re-extraction of the exact same failing
+		// regional source SHA unless the source or pack changed.
+		sourceSHA := ""
+		if len(entries) > 0 {
+			sourceSHA = entries[0].SHA256
+			if len(entries) > 1 {
+				sourceSHA += "+" + entries[1].SHA256
+			}
+		}
+		if prevDeterministic && prevFailedSHA != "" && sourceSHA == prevFailedSHA && prevSnap.Diagnostic != nil && prevSnap.Diagnostic.PackVersion == filepath.Base(packDir) {
+			diag := *prevSnap.Diagnostic
+			return &prepExtractionError{
+				Message:    "same verified regional extract previously failed extraction deterministically — refusing blind retry; inspect diagnostics or change area/pack",
+				Diagnostic: diag,
+				Err:        errors.New("deterministic extraction failure"),
+			}
+		}
+
+		if len(regions) == 2 {
+			if err := mapDiskReserve(s.path, uint64(3*pbfFileLimit)); err != nil {
+				return err
+			}
+			var available [2][4]float64
+			for i, r := range regions {
+				material, err := pbfHeader(r.sourcePath())
+				if err != nil {
+					return err
+				}
+				available[i] = material.Bounds
+			}
+			if !footprintsCoverAvailablePair(regions[0].feature.Geometry, regions[1].feature.Geometry, regionalEnvelope(plan.Bounds), available) {
+				return errors.New("local regional extracts do not cover the requested area and its surroundings")
+			}
+		}
+		// 2. vector pipeline
+		job.part("features")
+		job.set(prepStageFeatures, "reading geographical features")
+		featureProgress := func(d string) { job.set(prepStageFeatures, d) }
+		if len(regions) == 1 {
+			err = osmiumToGeoJSONSeq(ctx, packDir, regions[0].sourcePath(), plan.Bounds, work, featureProgress)
 		} else {
+			err = prepareRegionalPair(ctx, packDir, regions, plan.Bounds, work, featureProgress)
+		}
+		if err != nil {
+			var ee *prepExtractionError
+			if errors.As(err, &ee) && len(entries) > 0 {
+				ee.Diagnostic.SourceURL = entries[0].URL
+				ee.Diagnostic.SourceName = regions[0].feature.Properties.Name
+				ee.Diagnostic.SourceBytes = entries[0].Bytes
+				ee.Diagnostic.SourceSHA256 = sourceSHA
+				if ee.Diagnostic.Reason == "source_corrupt" && len(regions) == 1 {
+					ee.Diagnostic.Quarantined = quarantineRegionalCache(regions[0])
+				}
+			}
 			return err
 		}
-	} else {
-		dem, derr := terrariumProduct(ctx, packDir, work, hgtPaths, plan.Bounds, func(d string) { job.set(prepStageTerrain, d) })
-		if derr != nil {
-			return derr // processing failure of acquired data is a job failure
-		}
-		products[productDEM] = dem
-		job.set(prepStageTerrain, "encoding numeric elevation")
-		terrainSources, err = preparationDEMProvenance(p.dem, hgtPaths)
+		job.set(prepStageFeatures, "classifying map features")
+		bands, err := classifyBands(ctx, work)
 		if err != nil {
 			return err
 		}
-		gterr, err = assembleElevationGrid(ctx, hgtPaths, plan.Bounds, map[string]bool{"hillshade": true, "elevation": true}, terrainSources)
-		if errors.Is(err, errDEMNoData) {
-			missing = append(missing, productGterr)
-		} else if err != nil {
+		mvtDir, err := tileVector(ctx, packDir, work, bands, func(d string) { job.set(prepStageFeatures, d) })
+		if err != nil {
 			return err
+		}
+		job.set(prepStageQuality, "validating map tiles")
+		vector, err := ingestVectorDir(mvtDir)
+		if err != nil {
+			return err
+		}
+		if len(vector.tiles) == 0 {
+			return errors.New("no map tiles produced — nothing published")
+		}
+		products[productVector] = vector
+		for i, entry := range entries {
+			suffix := ""
+			if i > 0 {
+				suffix = fmt.Sprintf("_%d", i+1)
+			}
+			provenance["osm"+suffix] = entry.URL + " · acquired " + entry.Acquired
+			provenance["osm_sha256"+suffix] = entry.SHA256
+		}
+		if len(regions) > 1 {
+			provenance["osm_snapshot"], err = checkRegionalSnapshot(regions)
+			if err != nil {
+				return err
+			}
+		}
+
+		// Vector-first atomic publication: publish the verified Enhanced vector
+		// map immediately before optional terrain and land-cover enrichment so
+		// the operator can open and use it right away.
+		vecMissing := []string{productDEM, productGterr, productLandcover}
+		sort.Strings(vecMissing)
+		mVec, err := s.publishPreparedMapRevision(ctx, id, prevMapID, source, enhancedStyleV1, products, nil, vecMissing, provenance, attribution, requested, false)
+		if err != nil {
+			return err
+		}
+		prevMapID = mVec.ID
+		job.mu.Lock()
+		job.state.MapID = mVec.ID
+		job.state.UsableMapID = mVec.ID
+		job.state.VectorReady = true
+		job.state.EnhancedReady = true
+		job.state.Missing = vecMissing
+		job.state.DeterministicFailure = false
+		job.state.FailedSourceSHA = ""
+		job.state.Updated = time.Now().UTC().Format(wireTime)
+		job.mu.Unlock()
+		job.persist()
+	}
+
+	// 3. terrain products (display hillshade + numeric elevation — optional enrichment)
+	failedParts := []string{}
+	partErrors := map[string]string{}
+	var terrainSources *demProvenance
+	var hgtPaths []string
+	if products[productDEM] == nil {
+		job.part("terrain")
+		job.set(prepStageTerrain, "acquiring elevation data")
+		hgtPaths, err = s.acquireDEMTiles(ctx, p, work, plan.Bounds, func(ev DEMProgress) {
+			if ev.SourceRetained != nil {
+				job.mu.Lock()
+				terrain := job.state.Products["terrain"]
+				terrain.Retained = *ev.SourceRetained
+				job.state.Products["terrain"] = terrain
+				job.mu.Unlock()
+			}
+		})
+		if err != nil {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return ctx.Err()
+			}
+			if errors.Is(err, errDEMNoData) {
+				job.partAbsent("terrain")
+				missing = append(missing, productDEM, productGterr)
+			} else {
+				failedParts = append(failedParts, "terrain")
+				partErrors["terrain"] = err.Error()
+				missing = append(missing, productDEM, productGterr)
+				job.mu.Lock()
+				t := job.state.Products["terrain"]
+				t.State = "failed"
+				job.state.Products["terrain"] = t
+				job.mu.Unlock()
+				job.persist()
+			}
+		} else {
+			dem, derr := terrariumProduct(ctx, packDir, work, hgtPaths, plan.Bounds, func(d string) { job.set(prepStageTerrain, d) })
+			if derr != nil {
+				if errors.Is(ctx.Err(), context.Canceled) {
+					return ctx.Err()
+				}
+				failedParts = append(failedParts, "terrain")
+				partErrors["terrain"] = derr.Error()
+				missing = append(missing, productDEM, productGterr)
+			} else {
+				products[productDEM] = dem
+				job.set(prepStageTerrain, "encoding numeric elevation")
+				terrainSources, err = preparationDEMProvenance(p.dem, hgtPaths)
+				if err != nil {
+					failedParts = append(failedParts, "terrain")
+					partErrors["terrain"] = err.Error()
+					delete(products, productDEM)
+					missing = append(missing, productDEM, productGterr)
+				} else {
+					gterr, err = assembleElevationGrid(ctx, hgtPaths, plan.Bounds, map[string]bool{"hillshade": true, "elevation": true}, terrainSources)
+					if errors.Is(err, errDEMNoData) {
+						missing = append(missing, productGterr)
+					} else if err != nil {
+						if errors.Is(ctx.Err(), context.Canceled) {
+							return ctx.Err()
+						}
+						failedParts = append(failedParts, "terrain")
+						partErrors["terrain"] = err.Error()
+						missing = append(missing, productGterr)
+					}
+				}
+			}
+		}
+		if terrainSources != nil {
+			provenance["dem"] = "Mapzen Terrain Tiles (Skadi composite) · EGM96"
+			var identities []string
+			for i, tile := range terrainSources.Tiles {
+				identities = append(identities, filepath.Base(hgtPaths[i])+" SHA-256 "+tile.SHA256)
+			}
+			provenance["dem_sources"] = strings.Join(identities, " | ")
+			if !strings.Contains(attribution, demAttribution) {
+				attribution += "; DEM: " + demAttribution
+			}
 		}
 	}
 
-	// 4. land cover (honestly optional)
-	job.part("landcover")
-	job.set(prepStageTerrain, "acquiring land cover data")
-	wcPaths, wcIdentities, wcErr := s.acquireWorldCover(ctx, p, packDir, work, plan.Bounds, func(d string) { job.set(prepStageTerrain, d) })
-	if wcErr != nil {
-		if errors.Is(wcErr, errWorldCoverNoData) {
-			job.partAbsent("landcover")
-			missing = append(missing, productLandcover)
+	// 4. land cover (optional enrichment)
+	var wcPaths []string
+	var wcIdentities []string
+	if products[productLandcover] == nil {
+		job.part("landcover")
+		job.set(prepStageTerrain, "acquiring land cover data")
+		var wcErr error
+		wcPaths, wcIdentities, wcErr = s.acquireWorldCover(ctx, p, packDir, work, plan.Bounds, func(d string) { job.set(prepStageTerrain, d) })
+		if wcErr != nil {
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return ctx.Err()
+			}
+			if errors.Is(wcErr, errWorldCoverNoData) {
+				job.partAbsent("landcover")
+				missing = append(missing, productLandcover)
+			} else {
+				failedParts = append(failedParts, "landcover")
+				partErrors["landcover"] = wcErr.Error()
+				missing = append(missing, productLandcover)
+				job.mu.Lock()
+				lc := job.state.Products["landcover"]
+				lc.State = "failed"
+				job.state.Products["landcover"] = lc
+				job.mu.Unlock()
+				job.persist()
+			}
 		} else {
-			return wcErr
+			lc, lerr := landcoverProduct(ctx, packDir, work, wcPaths, plan.Bounds, func(d string) { job.set(prepStageTerrain, d) })
+			if lerr != nil {
+				if errors.Is(ctx.Err(), context.Canceled) {
+					return ctx.Err()
+				}
+				failedParts = append(failedParts, "landcover")
+				partErrors["landcover"] = lerr.Error()
+				missing = append(missing, productLandcover)
+			} else {
+				products[productLandcover] = lc
+			}
 		}
-	} else {
-		lc, lerr := landcoverProduct(ctx, packDir, work, wcPaths, plan.Bounds, func(d string) { job.set(prepStageTerrain, d) })
-		if lerr != nil {
-			return lerr
+		if len(wcPaths) > 0 && products[productLandcover] != nil {
+			provenance["landcover"] = "ESA WorldCover 2021 v200 10m"
+			provenance["landcover_sources"] = strings.Join(wcIdentities, " | ")
+			if !strings.Contains(attribution, "ESA WorldCover") {
+				attribution += "; Land cover: ESA WorldCover 2021 © ESA and the WorldCover consortium, CC BY 4.0"
+			}
 		}
-		products[productLandcover] = lc
 	}
 
 	// 5. validation + atomic publication
@@ -1534,60 +2088,51 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	if err := checkPrepDisk(work); err != nil {
 		return err
 	}
-	if len(vector.tiles) == 0 {
+	if products[productVector] == nil || len(products[productVector].tiles) == 0 {
 		return errors.New("no map tiles produced — nothing published")
 	}
 	sort.Strings(missing)
-	provenance := map[string]string{"pack": filepath.Base(packDir)}
-	for i, entry := range entries {
-		suffix := ""
-		if i > 0 {
-			suffix = fmt.Sprintf("_%d", i+1)
-		}
-		provenance["osm"+suffix] = entry.URL + " · acquired " + entry.Acquired
-		provenance["osm_sha256"+suffix] = entry.SHA256
-	}
-	if terrainSources != nil {
-		provenance["dem"] = "Mapzen Terrain Tiles (Skadi composite) · EGM96"
-		var identities []string
-		for i, tile := range terrainSources.Tiles {
-			identities = append(identities, filepath.Base(hgtPaths[i])+" SHA-256 "+tile.SHA256)
-		}
-		provenance["dem_sources"] = strings.Join(identities, " | ")
-	}
-	if len(regions) > 1 {
-		provenance["osm_snapshot"], err = checkRegionalSnapshot(regions)
-		if err != nil {
-			return err
-		}
-	}
-	if len(wcPaths) > 0 {
-		provenance["landcover"] = "ESA WorldCover 2021 v200 10m"
-		provenance["landcover_sources"] = strings.Join(wcIdentities, " | ")
-	}
-	attribution := "© OpenStreetMap contributors · ODbL"
-	if len(hgtPaths) > 0 {
-		attribution += "; DEM: " + demAttribution
-	}
-	if len(wcPaths) > 0 {
-		attribution += "; Land cover: ESA WorldCover 2021 © ESA and the WorldCover consortium, CC BY 4.0"
-	}
-	c := plan.Request
-	source := fmt.Sprintf("Enhanced OSM %.7f, %.7f · %g m radius", c.Lat, c.Lon, c.Radius)
-	requested, _ := json.Marshal(c)
-	m, err := s.publishPreparedMap(ctx, id, source, enhancedStyleV1, products, gterr, missing, provenance, attribution, requested)
+	finalize := len(failedParts) == 0
+	m, err := s.publishPreparedMapRevision(ctx, id, prevMapID, source, enhancedStyleV1, products, gterr, missing, provenance, attribution, requested, finalize)
 	if err != nil {
 		return err
 	}
-	s.prunePreparationSources()
+	if finalize {
+		s.prunePreparationSources()
+		job.mu.Lock()
+		job.closeActiveLocked("done")
+		job.state.Stage = prepStageComplete
+		job.state.MapID = m.ID
+		job.state.UsableMapID = m.ID
+		job.state.VectorReady = true
+		job.state.EnhancedReady = true
+		job.state.Missing = missing
+		job.state.FailedParts = nil
+		job.state.PartErrors = nil
+		job.state.Error = ""
+		job.state.Updated = time.Now().UTC().Format(wireTime)
+		job.mu.Unlock()
+		job.persist()
+		return nil
+	}
+	// Optional enrichment failed, but the verified vector map (and any
+	// succeeded enrichment) is published and usable. Keep the job recoverable
+	// so Retry only finishes the missing optional parts under the same ledger.
 	job.mu.Lock()
-	job.closeActiveLocked("done")
-	job.state.Stage = prepStageComplete
+	job.closeActiveLocked("failed")
+	job.state.Stage = prepStageFailed
 	job.state.MapID = m.ID
+	job.state.UsableMapID = m.ID
+	job.state.VectorReady = true
+	job.state.EnhancedReady = true
 	job.state.Missing = missing
-	job.state.Error = ""
+	job.state.FailedParts = failedParts
+	job.state.PartErrors = partErrors
+	job.state.Recoverable = true
+	job.state.Error = fmt.Sprintf("map is ready for offline use; optional layers could not be prepared (%s) — retry will only finish missing layers", strings.Join(failedParts, ", "))
 	job.state.Updated = time.Now().UTC().Format(wireTime)
 	job.mu.Unlock()
+	job.persist()
 	return nil
 }
 
@@ -1833,11 +2378,25 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 			failure(w, 500, "ledger_failed", err)
 			return true
 		}
-		job := &prepJob{owner: s, done: make(chan struct{}), state: prepJobState{
-			ID: jobID, Stage: prepStageDownload, Detail: "starting preparation",
+		initState := prepJobState{
+			ID: jobID, Mode: "enhanced", Stage: prepStageDownload, Detail: "starting preparation",
 			Started: time.Now().UTC().Format(wireTime), Updated: time.Now().UTC().Format(wireTime),
 			Circle: [2]float64{c.Lon, c.Lat}, RadiusM: c.Radius, Recoverable: true, Received: transfer.Received,
-		}}
+		}
+		if prev, err := s.loadPrepJobRecord(jobID); err == nil && prev != nil {
+			initState.UsableMapID = prev.UsableMapID
+			initState.BasicMapID = prev.BasicMapID
+			initState.VectorReady = prev.VectorReady
+			initState.EnhancedReady = prev.EnhancedReady
+			initState.DeterministicFailure = prev.DeterministicFailure
+			initState.FailedSourceSHA = prev.FailedSourceSHA
+			initState.Diagnostic = prev.Diagnostic
+			if prev.UsableMapID != "" && initState.MapID == "" {
+				initState.MapID = prev.UsableMapID
+			}
+		}
+		job := &prepJob{owner: s, done: make(chan struct{}), state: initState}
+		job.persist()
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
 		job.cancel = cancel
 		prepJobs.Lock()
@@ -1867,6 +2426,14 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 		}
 		job := currentPrepJob()
 		if job == nil || job.owner != s {
+			if _, raw, err := s.latestPersistedMapJob("enhanced"); err == nil && len(raw) > 0 {
+				var st prepJobState
+				if json.Unmarshal(raw, &st) == nil && st.ID != "" {
+					transfer, _ := s.transferState(st.ID)
+					respond(w, 200, map[string]any{"state": st, "transfer": transfer})
+					return true
+				}
+			}
 			respond(w, 200, map[string]any{"state": "none"})
 			return true
 		}
