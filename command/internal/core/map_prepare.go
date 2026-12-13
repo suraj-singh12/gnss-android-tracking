@@ -1329,6 +1329,8 @@ func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleI
 // ledger. Previously published revisions remain immutable so an active map
 // opened via Open map or pinned by a recording is never deleted out from under
 // the operator.
+var errLibrarySlotReserved = errors.New("final map library slot reserved for enriched revision")
+
 func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMapID, source, styleID string, products map[string]*admittedProduct, gterr []byte, missing []string, provenance map[string]string, attribution string, requested json.RawMessage, finalize bool) (savedMap, error) {
 	_ = prevMapID
 	d := enhancedMapDoc{
@@ -1400,6 +1402,11 @@ func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMa
 	}
 	if count >= 64 || int64(total)+incoming > mapAssetBudget {
 		return m, errors.New("map library capacity exceeded — delete unused maps and retry; existing maps are unchanged")
+	}
+	if !finalize && count == 63 {
+		// Reserve the final library slot for the enriched final revision so
+		// intermediate vector-only publication never blocks final completion.
+		return m, errLibrarySlotReserved
 	}
 	if _, e = tx.Exec(`INSERT INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, id, m.Source, doc, m.Created); e != nil {
 		return m, e
@@ -1947,20 +1954,23 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		sort.Strings(vecMissing)
 		mVec, err := s.publishPreparedMapRevision(ctx, id, prevMapID, source, enhancedStyleV1, products, nil, vecMissing, provenance, attribution, requested, false)
 		if err != nil {
-			return err
+			if !errors.Is(err, errLibrarySlotReserved) {
+				return err
+			}
+		} else {
+			prevMapID = mVec.ID
+			job.mu.Lock()
+			job.state.MapID = mVec.ID
+			job.state.UsableMapID = mVec.ID
+			job.state.VectorReady = true
+			job.state.EnhancedReady = true
+			job.state.Missing = vecMissing
+			job.state.DeterministicFailure = false
+			job.state.FailedSourceSHA = ""
+			job.state.Updated = time.Now().UTC().Format(wireTime)
+			job.mu.Unlock()
+			job.persist()
 		}
-		prevMapID = mVec.ID
-		job.mu.Lock()
-		job.state.MapID = mVec.ID
-		job.state.UsableMapID = mVec.ID
-		job.state.VectorReady = true
-		job.state.EnhancedReady = true
-		job.state.Missing = vecMissing
-		job.state.DeterministicFailure = false
-		job.state.FailedSourceSHA = ""
-		job.state.Updated = time.Now().UTC().Format(wireTime)
-		job.mu.Unlock()
-		job.persist()
 	}
 
 	// 3. terrain products (display hillshade + numeric elevation — optional enrichment)
