@@ -135,6 +135,7 @@ async function wait(fn) {
       ),
     ),
     ids = Array.from({ length: 21 }, () => randomUUID());
+  base.fix.horizontal_accuracy_m = 9.935046195983887;
   for (let seq = 1; seq <= 5; seq++)
     for (let i = 0; i < ids.length; i++) {
       const m = structuredClone(base);
@@ -159,6 +160,8 @@ async function wait(fn) {
   await mapAction("fit"); // Fit the newly received fleet; LIVE preserves operator viewport.
   for (const [width, height] of [[1920,1080],[1440,900],[1280,720],[1100,800],[960,720],[760,900],[430,900],[390,844]]) {
     await page.setViewportSize({width, height});
+    // Let the resize handler move Details into its drawer before testing its close button.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
     await page.evaluate(() => draw());
     const labels = await page.evaluate(() => {
       const rects = [...document.querySelectorAll('[data-party-label]')].map(e => { const r=e.getBoundingClientRect(); return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}; });
@@ -726,6 +729,7 @@ async function wait(fn) {
       assert.deepEqual(problems, []);
     }
     const inspectedDetails=await inspectPanel('.party-detail','playback',width,'day');
+    assert.match(await page.locator(".party-detail").innerText(), /±9\.9 m/, "recorded accuracy uses operator precision");
     await assertPlaybackLayout();
     await page.screenshot({
       path: path.join(out, `playback-day-${width}.png`),

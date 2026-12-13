@@ -285,7 +285,7 @@ async function wait(check, message = "Timed out waiting for real state") {
   assert(await page.locator("#phone-tab-results").evaluate((e) => e === document.activeElement && e.getAttribute("aria-selected") === "true"), "End selects Results");
   await page.evaluate(() => document.querySelector("#phone-control").close());
   // History: layer tabs, structured entries (never a bare JSON dump) and close.
-  await page.locator("#devices .device .party-select").first().click();
+  await page.getByRole("button", { name: "Bravo", exact: true }).click();
   await page.locator("#inspect-history").click();
   await wait(async () => (await page.locator("#history-inspection").getAttribute("aria-busy")) === null);
   assert.equal(await page.locator("#inspection-qualified").getAttribute("aria-selected"), "true");
@@ -293,6 +293,8 @@ async function wait(check, message = "Timed out waiting for real state") {
   await page.locator("#inspection-raw").click();
   await wait(async () => (await page.locator("#inspection-raw").getAttribute("aria-selected")) === "true" && (await page.locator("#history-inspection").getAttribute("aria-busy")) === null);
   assert((await page.locator("#inspection-list .history-row").count()) > 0, "original observations are listed");
+  assert.match(await page.locator("#inspection-list").innerText(), /±9\.9 m/);
+  await page.screenshot({path: path.join(out, "history-accuracy.png")});
   assert.equal(await page.locator(".history-raw").evaluate((d) => d.open), false, "page data stays collapsed");
   const historyAxe = await new AxeBuilder({ page }).include("#history-inspection").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   await page.locator('[data-close="history-inspection"]').click();
