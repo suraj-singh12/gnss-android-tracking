@@ -55,7 +55,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
-          published="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100"             --jq "any(.[][]; .tag_name == \"v$VERSION\" and .draft == false)")"
+          published="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | \
+            jq -s --arg tag "v$VERSION" 'any(.[][]; .tag_name == $tag and .draft == false)')"
           echo "published=$published" >> "$GITHUB_OUTPUT"
 
   qualify:
@@ -114,7 +115,7 @@ jobs:
         if: ${{ needs.qualify.result == 'success' }}
         uses: actions/download-artifact@v4
         with:
-          name: GNSS-release-${{ inputs.revision }}-${{ github.run_attempt }}
+          name: GNSS-release-${{ inputs.revision }}-${{ needs.qualify.outputs.asset_attempt }}
           path: ${{ runner.temp }}/verified
       - name: Verify source, APK metadata and every file
         env:
@@ -123,7 +124,7 @@ jobs:
           CODE: ${{ needs.plan.outputs.code }}
           PREVIOUS_CODE: ${{ needs.plan.outputs.previous_code }}
           EVIDENCE_RUN: ${{ needs.plan.outputs.run_id || github.run_id }}
-          EVIDENCE_ATTEMPT: ${{ needs.plan.outputs.attempt || github.run_attempt }}
+          EVIDENCE_ATTEMPT: ${{ needs.plan.outputs.attempt || needs.qualify.outputs.asset_attempt || github.run_attempt }}
           PUBLISHED: ${{ needs.plan.outputs.published }}
         run: |
           legacy=()
@@ -140,7 +141,8 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: [plan, verify]
+    needs: [plan, qualify, verify]
+    if: ${{ always() && needs.verify.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -160,6 +162,6 @@ jobs:
           VERSION: ${{ inputs.version }}
           REVISION: ${{ inputs.revision }}
           EVIDENCE_RUN: ${{ needs.plan.outputs.run_id || github.run_id }}
-          EVIDENCE_ATTEMPT: ${{ needs.plan.outputs.attempt || github.run_attempt }}
+          EVIDENCE_ATTEMPT: ${{ needs.plan.outputs.attempt || needs.qualify.outputs.asset_attempt || github.run_attempt }}
         run: |
           python3 .github/release/publish.py "$VERSION" "$REVISION" "$RUNNER_TEMP/verified"             "$EVIDENCE_RUN" "$EVIDENCE_ATTEMPT" | tee -a "$GITHUB_STEP_SUMMARY"

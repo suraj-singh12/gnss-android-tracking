@@ -18,6 +18,10 @@ on:
         type: boolean
         default: false
   workflow_call:
+    outputs:
+      asset_attempt:
+        description: Attempt that built the qualified release assets
+        value: ${{ jobs.integrated.outputs.asset_attempt }}
     inputs:
       release_revision:
         required: true
@@ -250,6 +254,8 @@ jobs:
     if: ${{ !cancelled() && !inputs.qualification_only && !inputs.terrain_source_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 65
+    outputs:
+      asset_attempt: ${{ steps.build_attempt.outputs.value }}
     steps:
       - name: Define visual evidence directory
         run: echo "GNSS_SCREENSHOT_DIR=$RUNNER_TEMP/gnss-assets/visual-evidence" >> "$GITHUB_ENV"
@@ -315,6 +321,8 @@ jobs:
         run: |
           set -o pipefail
           (cd command && go test -race -v ./... | tee "$RUNNER_TEMP/gnss-test-reports/command-race.txt" && go vet ./...)
+      - name: Verify release gate rejection cases
+        run: python3 -B .github/release/test_gate.py
       - name: Test tools and protocol checks
         run: |
           (cd test-tools && go test -race ./... && go vet ./...)
@@ -360,7 +368,7 @@ jobs:
           assert found, 'Real bridge result is required, not silently absent'
           PY
       - name: Sign the release APK with the permanent field key
-        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.release_revision != '' || startsWith(github.ref, 'refs/heads/release/v')) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (inputs.release_revision != '' || startsWith(github.ref, 'refs/heads/release/v')) }}
         working-directory: android
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -418,7 +426,7 @@ jobs:
       - name: Verify build provenance and create the release manifest
         env:
           ASSET_DIR: ${{ runner.temp }}/gnss-assets
-          FIELD_BUILD: ${{ github.event_name == 'workflow_dispatch' && (inputs.release_revision != '' || startsWith(github.ref, 'refs/heads/release/v')) }}
+          FIELD_BUILD: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (inputs.release_revision != '' || startsWith(github.ref, 'refs/heads/release/v')) }}
           RELEASE_BRANCH: ${{ github.ref_name }}
         run: |
           test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
@@ -434,6 +442,9 @@ jobs:
           fi
           cp android/app/build/outputs/apk/debug/app-debug.apk "$ASSET_DIR/GNSS-Tracker-debug.apk"
           python3 .github/release/verify.py create "$ASSET_DIR" --revision "$SOURCE_REVISION" "${release_args[@]}"
+      - name: Record the asset build attempt
+        id: build_attempt
+        run: echo "value=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: GNSS-release-${{ env.SOURCE_REVISION }}-${{ github.run_attempt }}
@@ -518,7 +529,7 @@ jobs:
     uses: ./.github/workflows/native-command-acceptance.yml
     with:
       revision: ${{ inputs.release_revision || github.sha }}
-      asset_attempt: ${{ github.run_attempt }}
+      asset_attempt: ${{ needs.integrated.outputs.asset_attempt }}
 
   qualification:
     name: GNSS qualification

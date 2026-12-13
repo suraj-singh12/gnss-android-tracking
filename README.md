@@ -123,8 +123,8 @@ test-tools/integration/run.sh --console=plain   # real Android Room/Sender → C
 ```
 
 Browser suites (Playwright) are described in [integration tests](test-tools/integration/README.md).
-CI ([workflow](.github/workflows/ci.yml)) runs on pushes to `main`, `dev` and
-`release/**` branches and on pull requests into `dev`, and uploads the release assets above.
+GitHub Actions qualifies proposed PR integrations and explicitly requested release candidates.
+See [Build and release verification](#build-and-release-verification).
 
 ## Documentation
 
@@ -154,7 +154,7 @@ promotion. Main represents the approved baseline. Reconcile release-only
 corrections into `dev` before further development. See [AGENTS.md](AGENTS.md).
 
 `release-1.0.0` preserves the pre-2.0 snapshot (`3e2d5f6`, Android 1.1.1).
-`release-2.0.0` is the historical alias for 2.0.0. Use `release/vX.Y.Z` for new
+`release-2.0.0` is the compatibility alias for 2.0.0. Use `release/vX.Y.Z` for new
 releases. `integration/combined-upgrades` is a historical ref.
 
 ## Build and release verification

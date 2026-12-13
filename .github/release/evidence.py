@@ -29,8 +29,17 @@ SOFTWARE_JOBS = ("integrated", "android-emulator-ui", "map-software-acceptance")
 def api(path, paginate=False):
     command = ["gh", "api"]
     if paginate:
-        command += ["--paginate", "--slurp"]
-    return json.loads(run(*command, f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}"))
+        command.append("--paginate")
+    response = run(*command, f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}")
+    if not paginate:
+        return json.loads(response)
+    pages = []
+    decoder = json.JSONDecoder()
+    while response.strip():
+        page, offset = decoder.raw_decode(response.lstrip())
+        pages.append(page)
+        response = response.lstrip()[offset:]
+    return pages
 
 
 def require_jobs(jobs, required):
@@ -88,6 +97,33 @@ def candidate(version, revision):
     return code, previous_code
 
 
+def matching_attempt(run_id, attempt, revision):
+    artifacts = api(f"actions/runs/{run_id}/artifacts?per_page=100")["artifacts"]
+    name = f"GNSS-release-{revision}-{attempt}"
+    return sum(a["name"] == name and not a["expired"] for a in artifacts) == 1
+
+
+def reusable_publication(revision):
+    # A prior publication may have qualified successfully before a network or
+    # permission failure. Match the current protected workflow revision.
+    path = ("actions/workflows/release.yml/runs?event=workflow_dispatch&status=completed"
+            f"&head_sha={os.environ['GITHUB_SHA']}&branch=main&per_page=30")
+    required = ("qualify / GNSS qualification", *(f"qualify / {name}" for name in SOFTWARE_JOBS),
+                *(f"qualify / native-release / {name}" for name in NATIVE_JOBS))
+    for record in api(path)["workflow_runs"]:
+        if (record["head_repository"]["full_name"] != os.environ["GITHUB_REPOSITORY"]
+                or record["path"] != ".github/workflows/release.yml"
+                or record["id"] == int(os.environ["GITHUB_RUN_ID"])):
+            continue
+        run_id, attempt = record["id"], record["run_attempt"]
+        if not matching_attempt(run_id, attempt, revision):
+            continue
+        jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs")["jobs"]
+        require_jobs(jobs, required)
+        return run_id, attempt
+    return "", ""
+
+
 def select(version, revision):
     code, previous_code = candidate(version, revision)
     branch = f"release/v{version}"
@@ -107,12 +143,11 @@ def select(version, revision):
             jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs")["jobs"]
             require_jobs(jobs, (*SOFTWARE_JOBS, "GNSS qualification",
                                 *(f"native-release / {name}" for name in NATIVE_JOBS)))
-            artifacts = api(f"actions/runs/{run_id}/artifacts")["artifacts"]
-            matching = [a for a in artifacts if a["name"] == f"GNSS-release-{revision}-{attempt}"
-                        and not a["expired"]]
-            if len(matching) == 1:
+            if matching_attempt(run_id, attempt, revision):
                 break
             run_id, attempt = "", ""
+        if not run_id:
+            run_id, attempt = reusable_publication(revision)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print(f"code={code}\nprevious_code={previous_code}\nrun_id={run_id}\nattempt={attempt}",
               file=output)
