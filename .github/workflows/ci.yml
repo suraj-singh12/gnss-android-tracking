@@ -154,7 +154,7 @@ jobs:
           path: ${{ runner.temp }}/map-software-evidence
           if-no-files-found: error
   dem-provider:
-    if: ${{ !inputs.qualification_only && !inputs.terrain_source_only }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.qualification_only && !inputs.terrain_source_only }}
     name: Live providers (advisory)
     # Live public providers (AWS Terrain Tiles, Geofabrik, Overpass) are outside our control.
     # Their failures are reported as warnings, not errors; map-software-acceptance is the

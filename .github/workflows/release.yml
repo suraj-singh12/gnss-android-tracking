@@ -25,7 +25,6 @@ permissions:
 
 jobs:
   plan:
-    if: ${{ github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -41,7 +40,7 @@ jobs:
           persist-credentials: false
       - name: Require owner dispatch from main
         env:
-          OWNER: \${{ github.repository_owner }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_ACTOR" = "$OWNER"
