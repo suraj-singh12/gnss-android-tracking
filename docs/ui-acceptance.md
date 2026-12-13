@@ -2113,9 +2113,10 @@ local Command + Chromium only; no physical device, emulator, IME or TalkBack run
 
 ## Issue #125 · Production polish (Android V3, Command V5.14)
 
-Parent `origin/dev` 2a9859016ef849ffa67594ed70b88adc2c5836b1. Robolectric (SDK 35) and
-local Command + SQLite + Chromium only; no physical device, emulator, IME, TalkBack or
-native macOS/Windows Command run. Acquisition (Get a Map) corrections belong to #124.
+Parent `origin/dev` 2a9859016ef849ffa67594ed70b88adc2c5836b1. The local evidence uses
+Robolectric, Room and a macOS arm64 Command process with SQLite and Chromium. See
+[PR #127](https://github.com/suraj-singh12/gnss-android-tracking/pull/127) for the
+tested revisions, paired captures, operator design decision and CI results.
 
 - **A1 · SOS card.** The Tracking card was hidden 30 minutes after an SOS was received by
   Command, acknowledged or not, and showed only the newest SOS. It now shows the newest SOS
@@ -2125,13 +2126,19 @@ native macOS/Windows Command run. Acquisition (Get a Map) corrections belong to 
   even after a wall-clock correction.
 - **A2 · Sync now.** The button was removed from Delivery when nothing waited, moving the
   content below it. It is now always mounted at the same size: disabled at zero, enabled
-  with waiting data, "Syncing…" / "Waiting for Command" (disabled) while the Sender's manual
-  drain runs. `TrackingApp.syncAllNow` → `Sender.requestDrain` remains the only sync path.
+  for eligible history, "Syncing…" / "Waiting for Command" (disabled) while the Sender's
+  manual drain runs. `TrackingApp.syncAllNow` → `Sender.requestDrain` remains the only
+  sync path. Saved data can continue an existing drain via `RetainedTransferService`.
+  At 200% font the offline hint needs a second line. Reserving it keeps Sync now at
+  the same bounds. The dock caption wraps fully and navigation labels fit one line
+  using the existing segmented control text minimum.
 - **A3 · Command alerts.** The alert block drawn below Delivery (off screen on a 360×800
   phone with an SOS card) is replaced by one warning cue row above the status card, built
   from the existing `ui.menu` row and the retained Room journal. It opens the existing
-  alert dialog; only recipient acknowledgement clears it. The Activity alert record now
-  shows the message text. No schema, protocol or notification change.
+  alert dialog. A local preference stores opened command IDs, pruned against pending
+  Room records on the next read. Opening a record or dialog advances the cue through
+  unread messages, urgent first. Recipient acknowledgement remains a separate journal
+  action. The Activity alert record shows the message text.
 - **Command.** Operator-facing accuracy is formatted to one decimal place in the inspector,
   party summary, SOS, event details, history and playback; stored values are unchanged.
   The empty map readout (`#hover`) no longer draws an empty chip.
@@ -2142,3 +2149,47 @@ native macOS/Windows Command run. Acquisition (Get a Map) corrections belong to 
 - **Rendered self-review.** Day 360×800 and night 800×360 alert cue with SOS card, Sync now
   idle/pending/working, SOS pending/received/acknowledged, and Command 1440×900 inspector
   before/after. In landscape with an SOS card the cue is reached by scrolling.
+
+### #125 audit checklist
+
+Android paths start at a bottom tab. The navigation suite covers Day and Night,
+compact and wide screens, portrait and landscape, normal and 150% text. The 200%
+check covers Tracking at 360×800 dp. Command paths use the local dashboard with
+synthetic parties, recordings and offline map fixtures. The PR links the evidence.
+
+| Path and state | Disposition | Component, evidence or remaining check |
+|---|---|---|
+| Tracking → SOS card, dock and Diagnostics → Activity → SOS → details | Fixed and verified | Existing checkpoint rows and wrapping dock. Compare A1 recent and aged receipts. Check exact event ID after reconnect, older notice, relaunch and replay in ProductionPolishTest and CommandIntegrationTest. |
+| Tracking → Delivery and Diagnostics → Health → Saved data & sync | Fixed and verified | Existing Sync action, ACK caption and transfer service. A2 traces compare bounds at idle, pending and offline. Tests cover repeated taps, quarantined, paused, background continuation and durable completion. |
+| Tracking → alert cue → dialog and Diagnostics → Activity → Alerts → instruction details | Fixed and verified | Existing warning menu row and alert actions. A3 compares arrival, Activity detail, read and next alert. Tests cover duplicate, long, empty, blocked, urgent, relaunch, stop and acknowledge. Placement awaits #62 review. |
+| Tracking → bottom tabs at 200% | Fixed and verified | Segmented label sizing. Compare 200% A3 footer and check one-line Diagnostics. |
+| Tracking → status, Position, readiness, start, stop confirmation, stopped last fix, offline, error | Audited unchanged | UiNavigationVisualTest, TrackingLifecycleTest and RefreshStabilityTest cover operational transitions, mounted actions and refresh. |
+| Settings → Party & Command, Tracking policy, adaptive options, policy details, save, invalid interval, discard | Audited unchanged | Native navigation and dialog captures, draft isolation and Back in V46RefinementTest. |
+| Settings → Command access, enroll, review authorization, manage, change, disable and evidence | Audited unchanged | Native views, dialogs and CommandControlTest. Check keyboard and clipboard with the field handset. |
+| Settings → Appearance, Field readiness, Emergency and physical button test | Audited unchanged | Day/Night captures, readiness refresh, listening and event states, clear results dialog. |
+| Diagnostics → Activity → Instructions, search, filters, details and full record | Audited unchanged | Console copy, outcome filters and restored state. The local night digest discrepancy above remains open. |
+| Diagnostics → Health, retry, Tools → Advanced logs, copy, export evidence and test results | Audited unchanged | Native routes and dialogs, export checks on APIs 26, 28 and 35. |
+| Android system permission prompts, file picker, IME/caret, TalkBack, alert output, hardware buttons, background limits | Not verified | OS and hardware can affect focus, output or service lifetime. Use the physical retest below. |
+| Command LIVE → party list, inspector, point readout, history layers and Playback → details | Fixed and verified | V5.14 fact rows use one formatter. Workspace and playback fixtures check displayed accuracy and the empty readout. The local state response retains full precision. |
+| Command → SOS drawer, expanded evidence and Event History | Fixed and verified | Same formatter in event facts. SOS dashboard exercises reload, blocked audio, focus, duplicate, acknowledgement and history. |
+| LIVE → Legacy and Enhanced → map, controls, layers, search, fit and resize | Audited unchanged | Map rendering and isolation tests cover Legacy chunks and MapLibre overlay alignment, restart, pan and zoom. |
+| Command → mode menu, devices, party filters, settings, reporting, quality, sound, tools and dialogs | Audited unchanged | Workspace and UI dashboard cover Day/Night, 390–1440 px widths, keyboard, Escape, focus return, axe, provider failure and empty/live states. |
+| Command → phone controls, enrollment, messages, results, confirmation and cancellation | Audited unchanged | Control UI and real bridge cover normal/urgent delivery, selected and frozen recipients, late join and unknown outcomes. |
+| Command → Get a Map → preview, offline, estimate, progress, failure, report export, retry and My Maps | Audited unchanged | getmap-flow and map-download-ui use local fixtures and scripted transfer responses. #124 owns acquisition corrections. |
+| My Maps → real pack import/export round trip, live provider and publication | Not verified | Offline fixtures cover software behavior. Check real pack portability and acquisition outcomes under #124. |
+| Recording → pause/resume, stop, clear, Library, details and actions, Playback, Travel Back, historical availability | Audited unchanged | Recording playback, history dashboard and Travel Back cover 21 parties, late join, gaps, delayed history, revision pins, restart, resize and rewind. |
+| Packaged desktop field use, speaker output and offline handset LAN | Not verified | Browser and bridge checks cannot establish physical connectivity or audibility. Exercise the matched builds on the target machines. |
+
+### Physical retest
+
+1. Enroll a test phone, disconnect Wi-Fi and raise an SOS. Reconnect and check
+   receipt. Acknowledge that event in Command with the phone offline. Raise a
+   second SOS, reconnect and verify the second card persists. Acknowledge it,
+   restart the app and inspect both events in Activity.
+2. At 100%, 150% and 200%, queue observations offline and tap Sync now repeatedly.
+   Check position, focus and waiting state. Restore Wi-Fi, stop tracking, continue
+   the transfer from Health if offered, lock the phone and compare durable counts.
+3. Deny notifications, send an urgent alert followed by a normal one and open each.
+   Close and relaunch, reopen in Activity and acknowledge explicitly. Check the
+   separate Command receipt. Repeat with notifications enabled and check audio,
+   vibration, TalkBack, keyboard focus, Back and the system export picker.

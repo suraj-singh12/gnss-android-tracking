@@ -23,13 +23,15 @@ Approved overrides of earlier #39/V4.6 rules:
   "G" badge or "Operator device" line). Nested pages keep Back plus the page title.
 - **Bottom navigation** uses icon + label tabs: Tracking · Settings · Diagnostics.
 - **Sync now** lives in the Delivery card and stays mounted at a fixed size (#125): disabled
-  while nothing waits, enabled with waiting data, and reading "Syncing…" or "Waiting for
-  Command" (disabled) only while the Sender's own manual drain is active.
+  while nothing is eligible, enabled for eligible history or resume, and reading "Syncing…"
+  or "Waiting for Command" while the Sender's manual drain is active. Saved data & sync
+  offers "Continue in background" when that drain lacks a foreground service.
 - **Command alerts** arrive on Tracking as one warning-tinted cue row directly above the
   status card (below any SOS card): "Command alert" / "Urgent alert", the message, and
-  "Open" or "N new" (#125). It opens the alert with Stop output / Acknowledge / Close; only
-  the recipient acknowledgement clears the cue. The record stays in Diagnostics → Activity →
-  Alerts. No alert block is drawn below Delivery.
+  "Open", "N new" or "Read" (#125). Opening the alert dialog or record advances the cue
+  through unread alerts, urgent first. Stop output, Acknowledge and Close keep their
+  separate meanings. The cue clears once the recipient has acknowledged all pending
+  alerts. The records stay in Diagnostics → Activity → Alerts.
 - **Diagnostics** sub-pages become the Health / Activity / Tools segments. Old routes
   (Saved data & sync, Diagnostic tools, Command Instructions, Phone Alerts, SOS event
   history) open the owning segment.
