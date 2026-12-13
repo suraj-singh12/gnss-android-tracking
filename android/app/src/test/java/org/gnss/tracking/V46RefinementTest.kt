@@ -135,7 +135,7 @@ class V46RefinementTest {
     }
 
     @Test
-    fun deliveredSosCardExpiresOnItsDeadlineWithoutADatabaseEmission() = runBlocking {
+    fun deliveredSosCardSurvivesTheFormerDeadlineWithoutADatabaseEmission() = runBlocking {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         try {
             val a = controller.get()
@@ -146,9 +146,11 @@ class V46RefinementTest {
                 app.repository.dao.updateRow(app.repository.dao.row(row.sequence)!!.copy(deliveredAt = "2026-11-22T00:00:00Z"))
             }
             until { texts(a).any { it.startsWith("Raised ") } }
-            // No further outbox write: only the scheduled deadline can hide the card.
-            until { texts(a).none { it.startsWith("Raised ") } }
-            assertTrue("Needs attention returns once the card is gone", texts(a).contains("Add a Command address"))
+            // Pass the old 30-minute deadline while the outbox stays quiet.
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4))
+            settle()
+            assertTrue(texts(a).any { it.startsWith("Raised ") })
+            assertTrue(texts(a).contains("SOS received · ACK not shown on phone"))
         } finally {
             controller.pause().stop().destroy()
         }
