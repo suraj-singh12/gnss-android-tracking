@@ -161,6 +161,8 @@ releases. `integration/combined-upgrades` is a historical ref.
 
 - Require the GitHub Actions `GNSS qualification` check on PRs into `dev` and
   `main`. Use strict branch protection so the check covers the current base.
+  Promotion reuses qualification only when the proposed merge tree exactly matches
+  a verified dev integration. Otherwise it runs the full suite.
 - From the GitHub Actions tab, the owner runs **Publish GNSS pre-release** on
   `main`, entering `X.Y.Z`, `release/vX.Y.Z` and the branch’s full commit SHA.
   The workflow validates the candidate and reuses exact, retained release-branch

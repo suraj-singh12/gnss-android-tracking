@@ -17,6 +17,23 @@ def release_for(tag):
     return matches[0] if matches else None
 
 
+def clear_empty_uploads(release):
+    """GitHub can leave an empty starter after a failed upload to a draft."""
+    require(release["draft"], "Only a draft can recover an incomplete upload")
+    for asset in release["assets"]:
+        if asset["name"] in RELEASE_FILES and asset["state"] == "starter" and asset["size"] == 0:
+            latest = release_for(release["tag_name"])
+            require(latest and latest["id"] == release["id"] and latest["draft"],
+                    "Release changed during upload recovery")
+            current = next((item for item in latest["assets"] if item["id"] == asset["id"]), None)
+            require(current == asset, f"Asset changed during upload recovery: {asset['name']}")
+            run("gh", "api",
+                f"repos/{os.environ['GITHUB_REPOSITORY']}/releases/assets/{asset['id']}",
+                "--method", "DELETE")
+            print(f"Removed empty draft upload placeholder: {asset['name']}")
+    return release_for(release["tag_name"])
+
+
 def check_assets(release, root, complete):
     assets = {asset["name"]: asset for asset in release["assets"]}
     require(len(assets) == len(release["assets"]) and assets.keys() <= RELEASE_FILES,
@@ -117,6 +134,7 @@ def publish(version, revision, root, run_id, attempt):
                 "--title", f"{tag} (pre-release)", "--target", revision,
                 "--notes-file", notes, "--repo", repo)
         release = release_for(tag)
+    release = clear_empty_uploads(release)
     current = check_assets(release, root, complete=False)
     for name in sorted(RELEASE_FILES - current):
         run("gh", "release", "upload", tag, root / name, "--repo", repo)

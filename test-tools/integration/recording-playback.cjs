@@ -52,7 +52,9 @@ async function mapAction(id) { await page.locator(`#${id}`).click(); }
 async function openDetails() {
   if (await page.locator('#close-details').isVisible()) await page.locator('#close-details').click();
   if (await page.locator('#collapse-parties').isVisible() === false) await page.locator('#toggle-parties').click();
-  await page.locator('.historical-party-name:not(:disabled)').first().click();
+  // Bravo's location retains the precision fixture. Alpha also submits a
+  // separate SOS fix, so the first party can show a different recorded value.
+  await page.getByRole('button', { name: 'Details for Bravo', exact: true }).click();
 }
 // The narrow Details drawer overlays the rail; close it like an operator would.
 async function exitPlayback() {
@@ -729,7 +731,9 @@ async function wait(fn) {
       assert.deepEqual(problems, []);
     }
     const inspectedDetails=await inspectPanel('.party-detail','playback',width,'day');
-    assert.match(await page.locator(".party-detail").innerText(), /±9\.9 m/, "recorded accuracy uses operator precision");
+    const accuracy = page.locator('#selected-detail .historical-values')
+      .getByText('Accuracy at time', { exact: true }).locator('xpath=following-sibling::dd[1]');
+    assert.equal(await accuracy.innerText(), '±9.9 m', 'recorded accuracy uses operator precision');
     await assertPlaybackLayout();
     await page.screenshot({
       path: path.join(out, `playback-day-${width}.png`),

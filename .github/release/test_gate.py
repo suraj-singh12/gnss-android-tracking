@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from evidence import check_run, eligible_jobs, require_jobs
+from evidence import check_run, eligible_jobs, require_jobs, source_tree_matches
+from publish import clear_empty_uploads
 from verify import APK, FIELD_SIGNER, android_metadata, check_version, verify_manifest
 
 REVISION = "a" * 40
@@ -70,6 +71,36 @@ class ReleaseGateTest(unittest.TestCase):
         with patch("evidence.api", side_effect=OSError("GitHub API unavailable")):
             with self.assertRaisesRegex(OSError, "GitHub API unavailable"):
                 eligible_jobs(1, 1, ("integrated",))
+
+    def test_release_evidence_requires_successful_field_signing(self):
+        step = {"name": "Sign the release APK with the permanent field key", "conclusion": "success"}
+        job = {"name": "integrated", "status": "completed", "conclusion": "success",
+               "html_url": "integrated", "steps": [step]}
+        require_jobs([job], ("integrated",), "integrated")
+        with self.assertRaisesRegex(ValueError, "permanent APK signing step"):
+            require_jobs([{**job, "steps": [{**step, "conclusion": "skipped"}]}],
+                         ("integrated",), "integrated")
+
+    def test_promotion_reuse_requires_matching_tree_and_parents(self):
+        tested = {"tree": {"sha": REVISION}, "parents": [{"sha": REVISION}, {"sha": OTHER_REVISION}]}
+        self.assertTrue(source_tree_matches(tested, [REVISION, OTHER_REVISION], REVISION))
+        self.assertFalse(source_tree_matches(tested, [REVISION, OTHER_REVISION], OTHER_REVISION))
+        self.assertFalse(source_tree_matches(tested, [OTHER_REVISION, REVISION], REVISION))
+
+    def test_only_empty_draft_upload_placeholders_can_be_removed(self):
+        starter = {"id": 1, "name": APK, "state": "starter", "size": 0}
+        complete = {"id": 2, "name": "manifest.json", "state": "uploaded", "size": 2}
+        draft = {"id": 1, "draft": True, "tag_name": "v2.0.0", "assets": [starter, complete]}
+        recovered = {**draft, "assets": [complete]}
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "owner/repo"}):
+            with patch("publish.release_for", side_effect=[draft, recovered]), patch("publish.run") as send:
+                self.assertEqual(clear_empty_uploads(draft), recovered)
+                send.assert_called_once_with("gh", "api", "repos/owner/repo/releases/assets/1",
+                                             "--method", "DELETE")
+            with patch("publish.run") as send:
+                with self.assertRaisesRegex(ValueError, "Only a draft"):
+                    clear_empty_uploads({**draft, "draft": False})
+                send.assert_not_called()
 
     def test_wrong_run_revision_cannot_qualify(self):
         repo = "owner/repo"
