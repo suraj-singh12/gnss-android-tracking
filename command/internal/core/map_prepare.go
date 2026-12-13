@@ -1480,13 +1480,44 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, jobID st
 	if p == nil || p.overpass == "" || len(plan.Chunks) == 0 || len(plan.Chunks) > 4 {
 		return "", false
 	}
+	// Compute the canonical Legacy map ID used by createMapJob so we never
+	// overwrite an already-saved Legacy map for this circle.
+	canonical := plan.Request
+	canonical.Lon = wrapLongitude(canonical.Lon)
+	if canonical.Lon == 0 {
+		canonical.Lon = 0
+	}
+	if canonical.Lat == 0 {
+		canonical.Lat = 0
+	}
+	identity, _ := json.Marshal(canonical)
+	h := sha256.Sum256(identity)
+	existingID := "radius-" + hex.EncodeToString(h[:16])
+
 	// Reserve library headroom for the upcoming Enhanced map revisions so a
 	// fast basic preview can never starve Enhanced publication of slots.
 	s.mu.Lock()
-	var count int
-	err := s.db.QueryRow(`SELECT count(*) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&count)
+	var existingCount, existingVecChunks, count int
+	err := s.db.QueryRow(`SELECT count(*) FROM offline_maps WHERE id = ?`, existingID).Scan(&existingCount)
+	if err == nil && existingCount > 0 {
+		_ = s.db.QueryRow(`SELECT count(*) FROM offline_map_chunks WHERE map_id = ? AND vector IS NOT NULL AND length(vector) > 0`, existingID).Scan(&existingVecChunks)
+	}
+	if err == nil && existingCount == 0 {
+		err = s.db.QueryRow(`SELECT count(*) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&count)
+	}
 	s.mu.Unlock()
-	if err != nil || count >= 62 {
+	if err != nil {
+		return "", false
+	}
+	if existingCount > 0 {
+		// Reuse existing saved Legacy map if it already has verified vectors;
+		// never overwrite or mutate an existing saved Legacy map.
+		if existingVecChunks > 0 {
+			return existingID, true
+		}
+		return "", false
+	}
+	if count >= 62 {
 		return "", false
 	}
 	// Quick bounded timeout: never delay the Enhanced pipeline if Overpass is slow.
