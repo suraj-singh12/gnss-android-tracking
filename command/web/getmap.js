@@ -388,7 +388,33 @@ const GetMap = (() => {
       c.append(node("p", "getmap-note getmap-strong", `This area needs more than estimated. Command continues without asking again; the map stays within the ${mb(LIMIT)} limit.`));
     if (opts.total > received) c.append(node("p", "getmap-note", `Transferred for this map across attempts: ${mb(opts.total)}.`));
     if (opts.detail) c.append(node("p", "getmap-note", opts.detail));
-    if (!opts.failed) c.append(node("p", "getmap-note", "You can close this window; the download continues. Stop download keeps verified data for next time."));
+    if (opts.usableMapId) {
+      const ready = node("div", "getmap-note getmap-strong");
+      const isEnhanced = parts.some((p) => p.key === "map_data" || p.key === "landcover");
+      const unfinishedWhat = isEnhanced ? "Enhanced preparation did not finish" : "remaining layers did not finish";
+      const partialBasic = !opts.enhancedReady && opts.basicCoverage === "partial" && opts.basicChunksReady && opts.basicChunksTotal;
+      const label = opts.enhancedReady
+        ? "Enhanced vector map ready — verified map is saved in My Maps."
+        : partialBasic
+          ? opts.failed
+            ? `Partial basic vector map ready (${opts.basicChunksReady} of ${opts.basicChunksTotal} areas verified) — ${unfinishedWhat}; open this partial basic map or inspect details.`
+            : `Partial basic vector map ready (${opts.basicChunksReady} of ${opts.basicChunksTotal} areas verified) — saved in My Maps while remaining layers prepare.`
+          : opts.failed
+            ? `Basic vector map ready — ${unfinishedWhat}; open the verified basic map now or inspect details.`
+            : "Basic vector map ready — saved in My Maps while remaining layers prepare.";
+      ready.append(document.createTextNode(label + " "));
+      const btn = node("button", "ghost-btn", "Open map");
+      btn.type = "button";
+      btn.onclick = () => {
+        const id = opts.usableMapId;
+        refreshMaps(id)
+          .then(() => loadSavedMap(id))
+          .catch(() => {});
+      };
+      ready.append(btn);
+      c.append(ready);
+    }
+    if (!opts.failed) c.append(node("p", "getmap-note", "You can close this window; the download continues in Command. Stop download keeps verified data for next time."));
     return c;
   }
 
@@ -447,7 +473,27 @@ const GetMap = (() => {
         // An aborted stream cannot report the final state kept by Command.
         if (run.abort.signal.aborted) p.retained = 0;
       }
-      state.failed = { mode: run.mode, key: run.key, request: run.request, components: run.components, id: run.id, data: run.estimate, message: run.abort.signal.aborted ? null : e.message, parts: run.parts, steps: run.steps, total: run.total, stopped: run.abort.signal.aborted };
+      state.failed = {
+        mode: run.mode,
+        key: run.key,
+        request: run.request,
+        components: run.components,
+        id: run.id,
+        data: run.estimate,
+        message: run.abort.signal.aborted ? null : e.message,
+        diagnostic: e.diagnostic || run.diagnostic || null,
+        usableMapId: e.usableMapId || run.usableMapId || null,
+        enhancedReady: !!(e.enhancedReady || run.enhancedReady),
+        basicCoverage: e.basicCoverage || run.basicCoverage || null,
+        basicChunksReady: e.basicChunksReady || run.basicChunksReady || 0,
+        basicChunksTotal: e.basicChunksTotal || run.basicChunksTotal || 0,
+        deterministic: !!(e.deterministic || run.deterministic),
+        pausedOnRestart: !!(e.pausedOnRestart || run.pausedOnRestart),
+        parts: run.parts,
+        steps: run.steps,
+        total: run.total,
+        stopped: run.abort.signal.aborted,
+      };
       persist();
       showFailure();
     }
@@ -458,36 +504,79 @@ const GetMap = (() => {
     run.abort.abort();
     if (run.mode === "enhanced") {
       await fetch(run.stage === "tools" ? "/local/preparation-pack-download-cancel" : "/local/map-prepare-cancel", { method: "POST" }).catch(() => {});
+    } else if (run.id) {
+      await fetch(`/local/maps/${encodeURIComponent(run.id)}/acquire-cancel`, { method: "POST" }).catch(() => {});
     }
+  }
+  function formatDiagnostic(message, diag) {
+    const lines = [];
+    if (message) lines.push(message);
+    if (diag && typeof diag === "object") {
+      if (diag.stage) lines.push(`Stage: ${diag.stage}`);
+      if (diag.tool) lines.push(`Tool: ${diag.tool}${diag.strategy ? " (" + diag.strategy + ")" : ""} · exit ${diag.exit_code}${diag.reason ? " · " + diag.reason : ""}${diag.elapsed_ms ? " · " + diag.elapsed_ms + " ms" : ""}`);
+      if (diag.pack_version) lines.push(`Pack: ${diag.pack_version}`);
+      if (diag.source_name || diag.source_url) lines.push(`Source: ${diag.source_name || diag.source_url}${diag.source_bytes ? " (" + mb(diag.source_bytes) + ")" : ""}`);
+      if (diag.source_sha256) lines.push(`Source SHA-256: ${diag.source_sha256}`);
+      if (diag.quarantined) lines.push("Cache action: quarantined corrupt regional extract");
+      if (diag.deterministic) lines.push("Retry guidance: deterministic failure on verified source");
+      if (diag.stderr) lines.push(`Native stderr:\n${diag.stderr}`);
+      if (Array.isArray(diag.attempts) && diag.attempts.length > 1) {
+        lines.push("Attempts:");
+        for (const a of diag.attempts) {
+          lines.push(`  - ${a.tool || "tool"} [${a.strategy || "default"}] exit=${a.exit_code} reason=${a.reason || ""} (${a.elapsed_ms || 0} ms)`);
+        }
+      }
+    }
+    return lines.join("\n");
   }
   function showFailure() {
     const f = state.failed;
     const parts = f.parts || [];
-    const c = renderProgress(parts, f.steps || [], { failed: true, total: f.total, title: f.stopped ? "Map download stopped" : "Map download did not finish" });
+    const c = renderProgress(parts, f.steps || [], {
+      failed: true,
+      total: f.total,
+      usableMapId: f.usableMapId,
+      enhancedReady: f.enhancedReady,
+      basicCoverage: f.basicCoverage,
+      basicChunksReady: f.basicChunksReady,
+      basicChunksTotal: f.basicChunksTotal,
+      title: f.stopped ? "Map download stopped" : f.pausedOnRestart ? "Map download paused on restart" : "Map download did not finish",
+    });
     c.append(node("p", "getmap-note getmap-strong", f.stopped ? "You stopped the download." : `${plainCause(f.message)}`));
     c.append(
       node(
         "p",
         "getmap-note",
         "Your saved maps are unchanged. Retry uses verified areas and any partial source the provider can safely continue, with the original approval." +
-          (f.mode === "legacy" && f.id ? " The partly downloaded map stays in My Maps marked as partial until Retry completes it." : ""),
+          (f.usableMapId ? " Your verified map is ready in My Maps and can be opened now." : f.mode === "legacy" && f.id ? " The partly downloaded map stays in My Maps marked as partial until Retry completes it." : ""),
       ),
     );
-    if (f.message) {
+    const tech = formatDiagnostic(f.message, f.diagnostic);
+    if (tech) {
       const d = node("details", "getmap-technical");
-      d.append(node("summary", undefined, "Technical details"), node("pre", undefined, f.message));
+      d.append(node("summary", undefined, "Technical details"), node("pre", undefined, tech));
       c.append(d);
     }
-    primary("Retry");
+    primary(f.pausedOnRestart ? "Resume" : "Retry");
   }
   function plainCause(message) {
     const m = String(message || "");
+    if (/restarted while/i.test(m))
+      return "Command restarted while this map was in progress. Verified data was kept; press Resume to continue.";
+    if (/map is ready for offline use; optional layers/i.test(m))
+      return "Your vector map is ready for offline use, but optional elevation or land-cover layers could not be finished right now. Retry will only finish the missing layers.";
+    if (/memory budget/i.test(m))
+      return "Preparing this area exceeded the native memory limit. Try a smaller radius; verified data was kept.";
+    if (/cached regional extract failed integrity/i.test(m))
+      return "The cached regional extract failed verification and was quarantined. Retry will download a clean copy.";
+    if (/same verified regional extract previously failed/i.test(m))
+      return "This verified regional extract failed extraction on a previous attempt. Inspect Technical details or choose a smaller area.";
     if (/regional fallback/i.test(m) && /budget|exceeds|cache full/i.test(m))
       return "Overpass, the usual source of this map data, is unavailable, and the regional extract used instead is too large for the standard map engine to process for this area. Retry when Overpass is available again; the extract is kept and is not downloaded again.";
     if (/inconsistent resumed range|could not continue the retained partial|could not continue the partial/i.test(m))
       return "The map data provider could not continue the part already downloaded, so that part was discarded. Retry downloads it again from the start.";
     if (/cooldown/i.test(m)) return "A map data provider asked Command to wait before the next request. Retry in a minute.";
-    if (/insufficient disk/i.test(m)) return "There is not enough free disk space on this computer for this map.";
+    if (/insufficient disk|disk space/i.test(m)) return "There is not enough free disk space on this computer for this map.";
     if (/1 GB|approved map transfer limit/i.test(m)) return `This map would need more than its approved transfer limit of ${mb(LIMIT)}. Choose a smaller area.`;
     if (/interrupted|EOF|reset|timeout|deadline|dial|lookup|connection|unreachable|no data for/i.test(m))
       return "The connection to the map data provider was lost.";
@@ -515,9 +604,32 @@ const GetMap = (() => {
     if (terrainWanted) parts.push({ key: "terrain", label: "Terrain & elevation", expected: est.terrain_bytes || 0, received: 0, state: "waiting" });
     run.parts = parts;
     run.steps = [];
-    const draw = (detail) => renderProgress(parts, [], { detail, total: run.total });
+    const draw = (detail) =>
+      renderProgress(parts, [], {
+        detail,
+        total: run.total,
+        usableMapId: run.usableMapId,
+        enhancedReady: false,
+      });
     let ledger = manifest.transfer?.received_bytes || 0;
     run.total = ledger;
+
+    // Prefer Command-owned background acquisition so closing or reloading the
+    // browser never stops the download (#124). Fall back to chunk streaming
+    // only if a test harness has not mounted the /acquire endpoint.
+    const bgStart = await fetch(`/local/maps/${encodeURIComponent(run.id)}/acquire`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ approved_bytes: LIMIT }),
+    });
+    if (bgStart.ok || bgStart.status === 409) {
+      return followLegacy(run, parts, terrainWanted, draw);
+    }
+    if (bgStart.status !== 404) {
+      const b = await bgStart.json().catch(() => ({}));
+      throw Error(b.message || `HTTP ${bgStart.status}`);
+    }
+
     let failure;
     for (const part of parts) {
       const base = ledger;
@@ -625,6 +737,50 @@ const GetMap = (() => {
     return { id: run.id, notes, received: parts.reduce((n, p) => n + p.received, 0) };
   }
 
+  async function followLegacy(run, parts, terrainWanted, draw) {
+    const signal = run.abort.signal;
+    let refreshedForVector = false;
+    for (;;) {
+      await wait(700, signal);
+      const d = await (await fetch(`/local/maps/${encodeURIComponent(run.id)}/acquire-status`)).json();
+      const st = d.state;
+      if (!st || typeof st === "string") throw Error("the map download is no longer running");
+      run.total = st.received_bytes || d.transfer?.received_bytes || run.total || 0;
+      if (st.vector_ready && (st.usable_map_id || st.map_id)) {
+        run.usableMapId = st.usable_map_id || st.map_id;
+        if (!refreshedForVector) {
+          refreshedForVector = true;
+          refreshMaps(activeMapID).catch(() => {});
+        }
+      }
+      for (const p of parts) {
+        const s = st.products?.[p.key];
+        if (!s) continue;
+        p.received = s.received_bytes || 0;
+        p.retained = s.retained_bytes || 0;
+        p.state = s.state === "done" ? (p.received ? "done" : "reused") : s.state;
+      }
+      draw(st.detail || "");
+      if (st.stage === "complete") {
+        const final = await (await fetch(`/local/maps/${encodeURIComponent(run.id)}/manifest`)).json().catch(() => null);
+        const notes = [];
+        if (final?.chunks) {
+          const voids = final.chunks.reduce((n, c) => n + (c.terrain.void_dem_cells || 0), 0);
+          const unsupported = terrainWanted && final.chunks.some((c) => c.bounds[1] < -56 || c.bounds[3] > 60);
+          if (voids) notes.push(`the elevation source has no data for ${voids.toLocaleString()} terrain cells (source voids)`);
+          if (unsupported) notes.push("terrain is not available beyond 56° S – 60° N");
+        }
+        return { id: st.map_id || run.id, notes, received: parts.reduce((n, p) => n + p.received, 0) };
+      }
+      if (st.stage === "failed" || st.stage === "cancelled" || st.stage === "paused") {
+        const err = Error(st.error || "map download " + st.stage);
+        err.usableMapId = st.usable_map_id || (st.vector_ready ? run.id : null);
+        err.pausedOnRestart = !!st.paused_on_restart || st.stage === "paused";
+        throw err;
+      }
+    }
+  }
+
   // ---- enhanced pipeline (Format 2, -enhanced-map) ------------------------
   const wait = (ms, signal) =>
     new Promise((resolve, reject) => {
@@ -651,7 +807,15 @@ const GetMap = (() => {
     if (!toolsNeeded && priorTools) parts.unshift({ ...priorTools, state: "reused", received: 0 });
     run.parts = parts;
     run.steps = steps;
-    const draw = () => renderProgress(parts, steps, { total: run.total });
+    const draw = () =>
+      renderProgress(parts, steps, {
+        total: run.total,
+        usableMapId: run.usableMapId,
+        enhancedReady: run.enhancedReady,
+        basicCoverage: run.basicCoverage,
+        basicChunksReady: run.basicChunksReady,
+        basicChunksTotal: run.basicChunksTotal,
+      });
     if (toolsNeeded) {
       run.stage = "tools";
       const tools = parts[0];
@@ -690,12 +854,24 @@ const GetMap = (() => {
   }
   async function followEnhanced(run, parts, steps, draw) {
     const signal = run.abort.signal;
+    let lastUsable = run.usableMapId || "";
     for (;;) {
       await wait(900, signal);
       const d = await (await fetch("/local/map-prepare-status")).json();
       const st = d.state;
       if (!st || typeof st === "string") throw Error("the preparation is no longer running");
       run.total = st.received_bytes || 0;
+      if (st.usable_map_id) {
+        run.usableMapId = st.usable_map_id;
+        run.enhancedReady = !!st.enhanced_ready;
+        run.basicCoverage = st.basic_coverage || run.basicCoverage || null;
+        run.basicChunksReady = st.basic_chunks_ready || run.basicChunksReady || 0;
+        run.basicChunksTotal = st.basic_chunks_total || run.basicChunksTotal || 0;
+        if (st.usable_map_id !== lastUsable) {
+          lastUsable = st.usable_map_id;
+          refreshMaps(activeMapID).catch(() => {});
+        }
+      }
       for (const p of parts) {
         const s = st.products?.[p.key];
         if (!s) continue;
@@ -712,7 +888,18 @@ const GetMap = (() => {
         const notes = (st.missing || []).length ? [`${st.missing.join(", ")} could not be prepared for this area and is absent`] : [];
         return { id: st.map_id, notes, received: parts.reduce((n, p) => n + p.received, 0) };
       }
-      if (st.stage === "failed" || st.stage === "cancelled") throw Error(st.error || "preparation " + st.stage);
+      if (st.stage === "failed" || st.stage === "cancelled" || st.stage === "paused") {
+        const err = Error(st.error || "preparation " + st.stage);
+        err.diagnostic = st.diagnostic || null;
+        err.usableMapId = st.usable_map_id || null;
+        err.enhancedReady = !!st.enhanced_ready;
+        err.basicCoverage = st.basic_coverage || null;
+        err.basicChunksReady = st.basic_chunks_ready || 0;
+        err.basicChunksTotal = st.basic_chunks_total || 0;
+        err.deterministic = !!st.deterministic_failure;
+        err.pausedOnRestart = !!st.paused_on_restart || st.stage === "paused";
+        throw err;
+      }
     }
   }
 
@@ -723,6 +910,11 @@ const GetMap = (() => {
     state.estimate = null;
     invalidatePreparation(false);
     await refreshMaps(activeMapID).catch(() => {});
+    // Update coverage for the open Legacy map without reactivating it or
+    // changing the operator's viewport and map mode.
+    if (result.id && result.id === activeMapID && offlineMap?.plan) {
+      await loadRadiusManifest(result.id).catch(() => {});
+    }
     $("tab-maps-library")?.click();
     const library = $("maps-library");
     const banner = node("div", "getmap-banner");
@@ -754,51 +946,142 @@ const GetMap = (() => {
     state.lastFinished = result;
   }
 
-  // ---- restore after reload ----------------------------------------------
+  // ---- restore after reload / Command restart -----------------------------
   async function restore() {
     let last;
     try {
       last = JSON.parse(localStorage.getItem("gnss-getmap-last") || "null");
     } catch {}
-    if (!last) return;
-    const job = last.failed || last.running;
-    if (!job) return;
-    $("map-lat").value = job.request.lat;
-    $("map-lon").value = job.request.lon;
-    $("map-radius").value = job.request.radius_m;
-    $("radius-unit").value = "1";
-    if (last.running && job.mode === "enhanced") {
+    // Even if localStorage is empty (fresh tab or after Command restart),
+    // inspect Command's durable job state for both modes.
+    const job = last?.failed || last?.running || null;
+    if (job?.request) {
+      $("map-lat").value = job.request.lat;
+      $("map-lon").value = job.request.lon;
+      $("map-radius").value = job.request.radius_m;
+      $("radius-unit").value = "1";
+    }
+    let isEnhanced = typeof enhancedPrep === "object" && enhancedPrep.capable === true;
+    if (typeof enhancedPrep === "object" && enhancedPrep.capable === undefined) {
+      const cap = await fetch("/local/enhanced-map-capability")
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}));
+      isEnhanced = !!cap.enabled;
+    }
+    if (isEnhanced && (!last || (last.running && job?.mode === "enhanced"))) {
       const d = await (await fetch("/local/map-prepare-status")).json().catch(() => ({}));
-      if (d.state && typeof d.state === "object" && !["complete", "failed", "cancelled"].includes(d.state.stage)) {
-        // the server-side preparation kept running while the page was away
-        const run = { ...job, abort: new AbortController(), estimate: {} };
-        state.run = run;
-        lock(true);
-        primary("Stop download", { primary: false });
-        const parts = ["map_data", "terrain", "landcover"].map((k, i) => ({ key: k, label: ["Map data", "Terrain & elevation", "Land cover"][i], expected: 0, received: 0, state: "waiting" }));
+      const st = d.state;
+      if (st && typeof st === "object" && st.id) {
+        const req = job?.request || { lat: st.centre?.[1] || 0, lon: st.centre?.[0] || 0, radius_m: st.radius_m || 1000 };
+        if (!job?.request && st.centre) {
+          $("map-lat").value = req.lat;
+          $("map-lon").value = req.lon;
+          $("map-radius").value = req.radius_m;
+          $("radius-unit").value = "1";
+        }
+        const parts = ["map_data", "terrain", "landcover"].map((k, i) => ({
+          key: k,
+          label: ["Map data", "Terrain & elevation", "Land cover"][i],
+          expected: 0,
+          received: st.products?.[k]?.received_bytes || 0,
+          retained: st.products?.[k]?.retained_bytes || 0,
+          state: st.products?.[k]?.state || "waiting",
+        }));
         const steps = [
-          { key: "features", label: "Processing map features", state: "waiting" },
-          { key: "quality", label: "Checking map quality", state: "waiting" },
+          { key: "features", label: "Processing map features", state: st.products?.features?.state || "waiting" },
+          { key: "quality", label: "Checking map quality", state: st.products?.quality?.state || "waiting" },
         ];
-        run.parts = parts;
-        run.steps = steps;
-        followEnhanced(run, parts, steps, () => renderProgress(parts, steps, { total: run.total }))
-          .then(async (r) => {
-            state.run = null;
-            persist();
-            lock(false);
-            await finished(r);
-          })
-          .catch((e) => {
-            state.run = null;
-            lock(false);
-            state.failed = { ...job, message: e.message, parts, steps, stopped: run.abort.signal.aborted };
-            persist();
-            showFailure();
-          });
-        return;
+        if (!["complete", "failed", "cancelled", "paused"].includes(st.stage)) {
+          const run = { mode: "enhanced", key: job?.key || keyOf("enhanced", req, {}), request: req, components: {}, id: st.id, abort: new AbortController(), estimate: {}, usableMapId: st.usable_map_id || null, enhancedReady: !!st.enhanced_ready, basicCoverage: st.basic_coverage || null, basicChunksReady: st.basic_chunks_ready || 0, basicChunksTotal: st.basic_chunks_total || 0, parts, steps, total: st.received_bytes || 0 };
+          state.run = run;
+          lock(true);
+          primary("Stop download", { primary: false });
+          followEnhanced(run, parts, steps, () => renderProgress(parts, steps, { total: run.total, usableMapId: run.usableMapId, enhancedReady: run.enhancedReady, basicCoverage: run.basicCoverage, basicChunksReady: run.basicChunksReady, basicChunksTotal: run.basicChunksTotal }))
+            .then(async (r) => {
+              state.run = null;
+              persist();
+              lock(false);
+              await finished(r);
+            })
+            .catch((e) => {
+              state.run = null;
+              lock(false);
+              state.failed = { mode: "enhanced", key: run.key, request: req, components: {}, id: st.id, message: e.message, diagnostic: e.diagnostic || null, usableMapId: e.usableMapId || run.usableMapId || null, enhancedReady: !!(e.enhancedReady || run.enhancedReady), basicCoverage: e.basicCoverage || run.basicCoverage || null, basicChunksReady: e.basicChunksReady || run.basicChunksReady || 0, basicChunksTotal: e.basicChunksTotal || run.basicChunksTotal || 0, pausedOnRestart: !!e.pausedOnRestart, parts, steps, total: run.total, stopped: run.abort.signal.aborted };
+              persist();
+              showFailure();
+            });
+          return;
+        }
+        if (st.stage === "complete") {
+          state.failed = null;
+          persist();
+          if (last?.running) {
+            const notes = (st.missing || []).length ? [`${st.missing.join(", ")} could not be prepared for this area and is absent`] : [];
+            await finished({ id: st.map_id || st.usable_map_id || st.id, notes, received: st.received_bytes || 0 });
+          }
+          return;
+        }
+        if (st.paused_on_restart || st.stage === "paused" || (st.stage === "failed" && st.recoverable)) {
+          state.failed = { mode: "enhanced", key: job?.key || keyOf("enhanced", req, {}), request: req, components: {}, id: st.id, message: st.error || "Command restarted while this map was in progress.", diagnostic: st.diagnostic || null, usableMapId: st.usable_map_id || null, enhancedReady: !!st.enhanced_ready, basicCoverage: st.basic_coverage || null, basicChunksReady: st.basic_chunks_ready || 0, basicChunksTotal: st.basic_chunks_total || 0, pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps, total: st.received_bytes || 0 };
+          persist();
+          showFailure();
+          return;
+        }
       }
     }
+    if (!last || (last.running && job?.mode === "legacy")) {
+      const url = job?.id ? `/local/maps/${encodeURIComponent(job.id)}/acquire-status` : "/local/map-acquisition-active";
+      const d = await (await fetch(url)).json().catch(() => ({}));
+      const st = d.state;
+      if (st && typeof st === "object" && st.id) {
+        const req = job?.request || { lat: st.centre?.[1] || 0, lon: st.centre?.[0] || 0, radius_m: st.radius_m || 1000 };
+        if (!job?.request && st.centre) {
+          $("map-lat").value = req.lat;
+          $("map-lon").value = req.lon;
+          $("map-radius").value = req.radius_m;
+          $("radius-unit").value = "1";
+        }
+        const terrainWanted = !!(st.products?.terrain || Object.values(job?.components || {}).some(Boolean));
+        const parts = [{ key: "vector", label: "Map data", expected: 0, received: st.products?.vector?.received_bytes || 0, state: st.products?.vector?.state || "waiting" }];
+        if (terrainWanted) parts.push({ key: "terrain", label: "Terrain & elevation", expected: 0, received: st.products?.terrain?.received_bytes || 0, state: st.products?.terrain?.state || "waiting" });
+        if (!["complete", "failed", "cancelled", "paused"].includes(st.stage)) {
+          const run = { mode: "legacy", key: job?.key || keyOf("legacy", req, job?.components || {}), request: req, components: job?.components || {}, id: st.id, abort: new AbortController(), estimate: {}, usableMapId: st.usable_map_id || null, parts, steps: [], total: st.received_bytes || 0 };
+          state.run = run;
+          lock(true);
+          primary("Stop download", { primary: false });
+          followLegacy(run, parts, terrainWanted, (detail) => renderProgress(parts, [], { detail, total: run.total, usableMapId: run.usableMapId }))
+            .then(async (r) => {
+              state.run = null;
+              persist();
+              lock(false);
+              await finished(r);
+            })
+            .catch((e) => {
+              state.run = null;
+              lock(false);
+              state.failed = { mode: "legacy", key: run.key, request: req, components: run.components, id: st.id, message: e.message, usableMapId: e.usableMapId || run.usableMapId || null, pausedOnRestart: !!e.pausedOnRestart, parts, steps: [], total: run.total, stopped: run.abort.signal.aborted };
+              persist();
+              showFailure();
+            });
+          return;
+        }
+        if (st.stage === "complete") {
+          state.failed = null;
+          persist();
+          if (last?.running) {
+            await finished({ id: st.map_id || st.usable_map_id || st.id, notes: st.notes || [], received: st.received_bytes || 0 });
+          }
+          return;
+        }
+        if (st.paused_on_restart || st.stage === "paused" || (st.stage === "failed" && st.recoverable)) {
+          state.failed = { mode: "legacy", key: job?.key || keyOf("legacy", req, job?.components || {}), request: req, components: job?.components || {}, id: st.id, message: st.error || "Command restarted while this map was in progress.", usableMapId: st.usable_map_id || null, pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps: [], total: st.received_bytes || 0 };
+          persist();
+          showFailure();
+          return;
+        }
+      }
+    }
+    if (!last || !job) return;
     state.failed = last.failed || { ...job, message: "The download was interrupted because Command or this page was closed.", parts: [], steps: [] };
     persist();
     showFailure();
