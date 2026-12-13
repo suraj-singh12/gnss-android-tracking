@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from evidence import check_run, require_jobs
+from evidence import check_run, eligible_jobs, require_jobs
 from verify import APK, FIELD_SIGNER, android_metadata, check_version, verify_manifest
 
 REVISION = "a" * 40
@@ -63,6 +63,13 @@ class ReleaseGateTest(unittest.TestCase):
                     require_jobs([jobs[0], {**jobs[1], "conclusion": result}], names)
         with self.assertRaisesRegex(ValueError, "Missing mandatory"):
             require_jobs(jobs[:1], names)
+
+    def test_disqualified_run_can_fall_back_to_fresh_qualification(self):
+        with patch("evidence.api", return_value={"jobs": []}):
+            self.assertFalse(eligible_jobs(1, 1, ("integrated",)))
+        with patch("evidence.api", side_effect=OSError("GitHub API unavailable")):
+            with self.assertRaisesRegex(OSError, "GitHub API unavailable"):
+                eligible_jobs(1, 1, ("integrated",))
 
     def test_wrong_run_revision_cannot_qualify(self):
         repo = "owner/repo"

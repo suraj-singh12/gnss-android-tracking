@@ -7,13 +7,12 @@ import sys
 import tempfile
 import urllib.request
 
-from evidence import api, candidate
+from evidence import api, candidate, releases
 from verify import RELEASE_FILES, file_info, require, run
 
 
 def release_for(tag):
-    matches = [release for page in api("releases?per_page=100", True)
-               for release in page if release["tag_name"] == tag]
+    matches = [release for release in releases() if release["tag_name"] == tag]
     require(len(matches) <= 1, "Multiple releases use the requested tag")
     return matches[0] if matches else None
 
@@ -93,10 +92,10 @@ GPL-3.0-only. See `LICENSE` and `THIRD_PARTY_NOTICES.md`.
 
 
 def publish(version, revision, root, run_id, attempt):
-    candidate(version, revision)
     repo = os.environ["GITHUB_REPOSITORY"]
     tag = f"v{version}"
     release = release_for(tag)
+    candidate(version, revision, bool(release and not release["draft"]))
     current_tag = tag_revision(tag)
     require(current_tag in (None, revision), "Existing tag points to another revision")
     if release and not release["draft"]:
@@ -124,7 +123,7 @@ def publish(version, revision, root, run_id, attempt):
     release = release_for(tag)
     require(release["draft"], "Release state changed during upload")
     check_assets(release, root, complete=True)
-    candidate(version, revision)
+    candidate(version, revision, published=False)
     require(tag_revision(tag) == revision, "Release tag changed before publishing")
     run("gh", "release", "edit", tag, "--draft=false", "--prerelease", "--latest=false", "--repo", repo)
     release = release_for(tag)

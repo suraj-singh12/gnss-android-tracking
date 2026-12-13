@@ -299,6 +299,14 @@ jobs:
             git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"
             test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$HEAD_SHA^{tree}")"
           fi
+      - name: Verify release gate rejection cases
+        run: |
+          verifier="$RUNNER_TEMP/gnss-release-verifier"
+          mkdir -p "$verifier"
+          for script in evidence.py verify.py test_gate.py; do
+            git show "$GITHUB_SHA:.github/release/$script" > "$verifier/$script"
+          done
+          python3 -B "$verifier/test_gate.py"
       - name: Android tests, lint and debug APK
         env:
           GNSS_ADAPTIVE_REPORT: ${{ runner.temp }}/gnss-test-reports/adaptive-accuracy.json
@@ -321,8 +329,6 @@ jobs:
         run: |
           set -o pipefail
           (cd command && go test -race -v ./... | tee "$RUNNER_TEMP/gnss-test-reports/command-race.txt" && go vet ./...)
-      - name: Verify release gate rejection cases
-        run: python3 -B .github/release/test_gate.py
       - name: Test tools and protocol checks
         run: |
           (cd test-tools && go test -race ./... && go vet ./...)
@@ -441,7 +447,7 @@ jobs:
             fi
           fi
           cp android/app/build/outputs/apk/debug/app-debug.apk "$ASSET_DIR/GNSS-Tracker-debug.apk"
-          python3 .github/release/verify.py create "$ASSET_DIR" --revision "$SOURCE_REVISION" "${release_args[@]}"
+          python3 "$RUNNER_TEMP/gnss-release-verifier/verify.py" create "$ASSET_DIR" --revision "$SOURCE_REVISION" "${release_args[@]}"
       - name: Record the asset build attempt
         id: build_attempt
         run: echo "value=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"

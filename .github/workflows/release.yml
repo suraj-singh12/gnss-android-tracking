@@ -32,7 +32,7 @@ jobs:
       previous_code: ${{ steps.evidence.outputs.previous_code }}
       run_id: ${{ steps.evidence.outputs.run_id }}
       attempt: ${{ steps.evidence.outputs.attempt }}
-      published: ${{ steps.published.outputs.published }}
+      published: ${{ steps.evidence.outputs.published }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,15 +55,6 @@ jobs:
         run: |
           test "$BRANCH" = "release/v$VERSION"
           python3 .github/release/evidence.py select "$VERSION" "$REVISION"
-      - name: Detect an existing published release
-        id: published
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          published="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | \
-            jq -s --arg tag "v$VERSION" 'any(.[][]; .tag_name == $tag and .draft == false)')"
-          echo "published=$published" >> "$GITHUB_OUTPUT"
 
   qualify:
     if: ${{ needs.plan.result == 'success' && needs.plan.outputs.run_id == '' && needs.plan.outputs.published != 'true' }}

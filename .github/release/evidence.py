@@ -42,14 +42,29 @@ def api(path, paginate=False):
     return pages
 
 
+class QualificationRejected(ValueError):
+    """GitHub returned job evidence that does not qualify the candidate."""
+
+
 def require_jobs(jobs, required):
     by_name = {job["name"]: job for job in jobs if job["name"] in required}
-    require(len(by_name) == len(required), "Missing mandatory qualification jobs")
+    if len(by_name) != len(required):
+        raise QualificationRejected("Missing mandatory qualification jobs")
     for name in sorted(required):
         job = by_name[name]
-        require(job["status"] == "completed" and job["conclusion"] == "success",
-                f"Mandatory qualification did not pass: {name} ({job['conclusion']})")
+        if job["status"] != "completed" or job["conclusion"] != "success":
+            raise QualificationRejected(f"Mandatory qualification did not pass: {name} ({job['conclusion']})")
         print(f"{name}: success ({job['html_url']})")
+
+
+def eligible_jobs(run_id, attempt, required):
+    jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs")["jobs"]
+    try:
+        require_jobs(jobs, required)
+    except QualificationRejected as rejection:
+        print(f"Rejecting evidence from run {run_id}, attempt {attempt}: {rejection}")
+        return False
+    return True
 
 
 def check_run(run_data, revision, branch, event):
@@ -73,7 +88,12 @@ def source_version(revision):
     return name[0], int(code[0])
 
 
-def candidate(version, revision):
+def releases():
+    return [release for page in api("releases?per_page=100", True) for release in page]
+
+
+def candidate(version, revision, published):
+    """Validate immutable identity, and version progression for a new publication."""
     require(VERSION.fullmatch(version) and REVISION.fullmatch(revision), "Invalid version or revision")
     branch = f"release/v{version}"
     require(api(f"git/ref/heads/{branch}")["object"]["sha"] == revision,
@@ -85,12 +105,13 @@ def candidate(version, revision):
     if version == "1.1.1":
         require(revision == LEGACY_REVISION and code == 3, "Unexpected historical candidate")
         return code, 2
-    published = [release["tag_name"] for page in api("releases?per_page=100", True)
-                 for release in page if not release["draft"]
-                 and VERSION.fullmatch(release["tag_name"].removeprefix("v"))
-                 and release["tag_name"].startswith("v") and release["tag_name"] != f"v{version}"]
-    require(bool(published), "No earlier published GNSS release to compare")
-    previous = max(published, key=version_key)
+    if published:
+        return code, 0
+    older = [release["tag_name"] for release in releases() if not release["draft"]
+             and VERSION.fullmatch(release["tag_name"].removeprefix("v"))
+             and release["tag_name"].startswith("v") and release["tag_name"] != f"v{version}"]
+    require(bool(older), "No earlier published GNSS release to compare")
+    previous = max(older, key=version_key)
     require(version_key(version) > version_key(previous), "Release version must increase")
     _, previous_code = source_version(f"refs/tags/{previous}")
     require(code > previous_code, "Android versionCode must increase")
@@ -118,39 +139,40 @@ def reusable_publication(revision):
         run_id, attempt = record["id"], record["run_attempt"]
         if not matching_attempt(run_id, attempt, revision):
             continue
-        jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs")["jobs"]
-        require_jobs(jobs, required)
-        return run_id, attempt
+        if eligible_jobs(run_id, attempt, required):
+            return run_id, attempt
     return "", ""
 
 
 def select(version, revision):
-    code, previous_code = candidate(version, revision)
+    published = any(release["tag_name"] == f"v{version}" and not release["draft"]
+                    for release in releases())
+    code, previous_code = candidate(version, revision, published)
     branch = f"release/v{version}"
-    if version == "1.1.1":
+    run_id, attempt = "", ""
+    if not published and version == "1.1.1":
         run_data = api(f"actions/runs/{LEGACY_RUN}/attempts/{LEGACY_ATTEMPT}")
         check_run(run_data, revision, branch, "push")
         jobs = api(f"actions/runs/{LEGACY_RUN}/attempts/{LEGACY_ATTEMPT}/jobs")["jobs"]
         require_jobs(jobs, SOFTWARE_JOBS)
         run_id, attempt = LEGACY_RUN, LEGACY_ATTEMPT
-    else:
+    elif not published:
         path = ("actions/workflows/ci.yml/runs?event=workflow_dispatch&status=success"
                 f"&head_sha={revision}&branch=release%2Fv{version}&per_page=30")
-        run_id, attempt = "", ""
+        required = (*SOFTWARE_JOBS, "GNSS qualification",
+                    *(f"native-release / {name}" for name in NATIVE_JOBS))
         for run_data in api(path)["workflow_runs"]:
             check_run(run_data, revision, branch, "workflow_dispatch")
-            run_id, attempt = run_data["id"], run_data["run_attempt"]
-            jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs")["jobs"]
-            require_jobs(jobs, (*SOFTWARE_JOBS, "GNSS qualification",
-                                *(f"native-release / {name}" for name in NATIVE_JOBS)))
-            if matching_attempt(run_id, attempt, revision):
+            candidate_id, candidate_attempt = run_data["id"], run_data["run_attempt"]
+            if (matching_attempt(candidate_id, candidate_attempt, revision)
+                    and eligible_jobs(candidate_id, candidate_attempt, required)):
+                run_id, attempt = candidate_id, candidate_attempt
                 break
-            run_id, attempt = "", ""
         if not run_id:
             run_id, attempt = reusable_publication(revision)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        print(f"code={code}\nprevious_code={previous_code}\nrun_id={run_id}\nattempt={attempt}",
-              file=output)
+        print(f"code={code}\nprevious_code={previous_code}\nrun_id={run_id}\nattempt={attempt}"
+              f"\npublished={str(published).lower()}", file=output)
 
 
 def recover_legacy(root):

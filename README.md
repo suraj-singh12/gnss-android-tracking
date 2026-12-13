@@ -12,7 +12,7 @@ builds tracks and travelled distance, raises SOS alerts and shows everything on 
 map with saved terrain. Field operation needs no internet, SIM, cloud service or online
 map: the map and terrain for an area are downloaded once, before deployment.
 
-**Current source version:** 2.0.0 (pre-release candidate), open source under GPL-3.0-only.
+**Current source version:** 2.0.0, open source under GPL-3.0-only.
 Published downloads are listed under [Releases](https://github.com/suraj-singh12/gnss-android-tracking/releases).
 A source version is not a published or field-qualified release until its matched assets and acceptance evidence are available.
 
@@ -124,7 +124,7 @@ test-tools/integration/run.sh --console=plain   # real Android Room/Sender → C
 
 Browser suites (Playwright) are described in [integration tests](test-tools/integration/README.md).
 GitHub Actions qualifies proposed PR integrations and explicitly requested release candidates.
-See [Build and release verification](#build-and-release-verification).
+See the Build and release verification section.
 
 ## Documentation
 
@@ -178,7 +178,7 @@ releases. `integration/combined-upgrades` is a historical ref.
 
 ## Known limitations
 
-2.0.0 is a pre-release candidate, not a declaration of physical field stability. Prior component candidates passed software and native-runner checks; the exact combined release revision must qualify before publication. Outstanding checks include:
+2.0.0 follows the software-qualified pre-release process. Physical field acceptance remains open. See the GitHub release for exact-revision qualification evidence. Outstanding checks include:
 
 - Physical macOS and Windows Command use, including the sustained 20+1 phone Windows run ([#23](https://github.com/suraj-singh12/gnss-android-tracking/issues/23))
 - Physical Android field acceptance: GNSS accuracy, Doze/OEM behaviour, multi-day offline
