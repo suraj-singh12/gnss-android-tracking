@@ -1629,14 +1629,23 @@ func (s *Store) runPrepJob(ctx context.Context, p *mapProvider, job *prepJob, c 
 		return
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
+		shuttingDown := s.isStopping()
 		job.mu.Lock()
 		job.closeActiveLocked("failed")
-		job.state.Stage = prepStageCancelled
-		job.state.Cancelled = true
-		if job.state.UsableMapID != "" {
-			job.state.Error = "preparation stopped — your verified map and reusable data were kept"
+		if shuttingDown {
+			job.state.Stage = acquireStagePaused
+			job.state.PausedOnRestart = true
+			job.state.Cancelled = false
+			job.state.Recoverable = true
+			job.state.Error = "Command restarted while this map was in progress — verified data was kept; press Resume to continue"
 		} else {
-			job.state.Error = "preparation cancelled — reusable verified data was kept"
+			job.state.Stage = prepStageCancelled
+			job.state.Cancelled = true
+			if job.state.UsableMapID != "" {
+				job.state.Error = "preparation stopped — your verified map and reusable data were kept"
+			} else {
+				job.state.Error = "preparation cancelled — reusable verified data was kept"
+			}
 		}
 		job.state.Updated = time.Now().UTC().Format(wireTime)
 		job.mu.Unlock()

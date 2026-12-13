@@ -324,6 +324,15 @@ func sleepWithContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
+func (s *Store) isStopping() bool {
+	select {
+	case <-s.stop:
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob, id string) {
 	defer func() {
 		s.saveMapJobRecord(id, "legacy", job.snapshot())
@@ -582,12 +591,20 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 	}
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
-		job.state.Stage = acquireStageCancel
-		job.state.Cancelled = true
-		job.state.Recoverable = true
-		job.state.Error = "download stopped — verified areas were kept"
-		if allVectorDone {
-			job.state.Detail = "usable vector map ready; stopped before remaining layers finished"
+		if s.isStopping() {
+			job.state.Stage = acquireStagePaused
+			job.state.PausedOnRestart = true
+			job.state.Cancelled = false
+			job.state.Recoverable = true
+			job.state.Error = "Command restarted while this map was in progress — verified areas were kept; press Resume to continue"
+		} else {
+			job.state.Stage = acquireStageCancel
+			job.state.Cancelled = true
+			job.state.Recoverable = true
+			job.state.Error = "download stopped — verified areas were kept"
+			if allVectorDone {
+				job.state.Detail = "usable vector map ready; stopped before remaining layers finished"
+			}
 		}
 	case firstErr != nil || !allVectorDone || (terrainWanted && !allTerrainDone):
 		job.state.Stage = acquireStageFailed
