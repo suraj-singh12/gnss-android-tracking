@@ -1312,10 +1312,11 @@ func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleI
 // revision. When finalize is false (intermediate vector-first or partial
 // enrichment publication), the job's transfer ledger and hidden prep-* marker
 // remain intact so remaining layers or Retry share the same cumulative 1 GB
-// ledger. When prevMapID is set and has zero pins in offline_map_pins, the
-// superseded intermediate revision is removed in the same transaction to avoid
-// duplicate library rows; pinned revisions remain completely untouched.
+// ledger. Previously published revisions remain immutable so an active map
+// opened via Open map or pinned by a recording is never deleted out from under
+// the operator.
 func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMapID, source, styleID string, products map[string]*admittedProduct, gterr []byte, missing []string, provenance map[string]string, attribution string, requested json.RawMessage, finalize bool) (savedMap, error) {
+	_ = prevMapID
 	d := enhancedMapDoc{
 		Type: "GNSS-enhanced-map", Version: 2, Style: styleID,
 		Products: map[string]enhancedProduct{}, Missing: missing,
@@ -1369,28 +1370,7 @@ func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMa
 			return m, e
 		}
 	}
-	// Check whether an unpinned superseded intermediate revision can be reclaimed.
-	reclaimPrev := false
-	var prevBytes int64
-	if prevMapID != "" && prevMapID != id && strings.HasPrefix(prevMapID, "prepared-") {
-		var pins int
-		if e = tx.QueryRow(`SELECT count(*) FROM offline_map_pins WHERE map_id=?`, prevMapID).Scan(&pins); e != nil {
-			return m, e
-		}
-		if pins == 0 {
-			var pb int
-			if tx.QueryRow(`SELECT coalesce(length(data),0)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles WHERE map_id=?)+(SELECT coalesce(sum(length(data)),0) FROM offline_terrain WHERE map_id=?) FROM offline_maps WHERE id=?`, prevMapID, prevMapID, prevMapID).Scan(&pb) == nil {
-				reclaimPrev = true
-				prevBytes = int64(pb)
-			}
-		}
-	}
 	if exists > 0 {
-		if reclaimPrev {
-			_, _ = tx.Exec(`DELETE FROM offline_map_tiles WHERE map_id=?`, prevMapID)
-			_, _ = tx.Exec(`DELETE FROM offline_terrain WHERE map_id=?`, prevMapID)
-			_, _ = tx.Exec(`DELETE FROM offline_maps WHERE id=?`, prevMapID)
-		}
 		if e = tx.QueryRow(`SELECT source,created FROM offline_maps WHERE id=?`, id).Scan(&m.Source, &m.Created); e != nil {
 			return m, e
 		}
@@ -1404,13 +1384,7 @@ func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMa
 	for _, ap := range products {
 		incoming += int64(ap.bytes)
 	}
-	effectiveCount := count
-	effectiveTotal := int64(total)
-	if reclaimPrev {
-		effectiveCount = max(0, effectiveCount-1)
-		effectiveTotal = max(0, effectiveTotal-prevBytes)
-	}
-	if effectiveCount >= 64 || effectiveTotal+incoming > mapAssetBudget {
+	if count >= 64 || int64(total)+incoming > mapAssetBudget {
 		return m, errors.New("map library capacity exceeded — delete unused maps and retry; existing maps are unchanged")
 	}
 	if _, e = tx.Exec(`INSERT INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, id, m.Source, doc, m.Created); e != nil {
@@ -1426,17 +1400,6 @@ func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMa
 			if _, e = tx.Exec(`INSERT INTO offline_map_tiles(map_id,product,z,x,y,data,sha) VALUES(?,?,?,?,?,?,?)`, id, product, t.z, t.x, t.y, t.data, t.sha); e != nil {
 				return m, e
 			}
-		}
-	}
-	if reclaimPrev {
-		if _, e = tx.Exec(`DELETE FROM offline_map_tiles WHERE map_id=?`, prevMapID); e != nil {
-			return m, e
-		}
-		if _, e = tx.Exec(`DELETE FROM offline_terrain WHERE map_id=?`, prevMapID); e != nil {
-			return m, e
-		}
-		if _, e = tx.Exec(`DELETE FROM offline_maps WHERE id=?`, prevMapID); e != nil {
-			return m, e
 		}
 	}
 	e = tx.Commit()

@@ -220,8 +220,8 @@ func TestEnhancedVectorFirstRevisionAndPinSafety(t *testing.T) {
 	if mFull.ID == mVec.ID {
 		t.Fatal("enriched revision must have a distinct content-addressed ID")
 	}
-	if doc, err := s.readEnhanced(ctx, mVec.ID); err == nil && doc != nil {
-		t.Fatal("unpinned intermediate revision should have been reclaimed atomically")
+	if doc, err := s.readEnhanced(ctx, mVec.ID); err != nil || doc == nil {
+		t.Fatal("intermediate vector revision must remain immutable so an active Open map view stays readable")
 	}
 	if doc, err := s.readEnhanced(ctx, mFull.ID); err != nil || doc == nil {
 		t.Fatalf("final enriched revision must be readable: %v", err)
