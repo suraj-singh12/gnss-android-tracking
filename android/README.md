@@ -312,6 +312,11 @@ shown on this phone — enroll this phone in Command access to receive it**; bef
 receipt it reads **Waiting until Command receives the SOS**. The notice is display
 evidence only and never changes SOS delivery. A received emergency remains on Command
 until the operator acknowledges it, and acknowledgement retains the event.
+The Tracking SOS card stays until the applied notice for that exact event arrives
+(Issue #125): Command receipt, sync and elapsed time never clear it, an older
+event's notice never clears a newer SOS, and duplicates are harmless. A phone that
+is not enrolled cannot learn the acknowledgement, so its card for a received SOS
+still closes after 30 minutes; the event stays in SOS history either way.
 Activate again after three seconds for a distinct deliberate event; rapid duplicate
 activations coalesce, even across engine/database recreation. Do not use repeated
 triggers as a delivery test: the saved event already retries unchanged.
@@ -577,8 +582,11 @@ Separate normal/urgent Android 8+ channels preserve user settings; no volume/DND
 bypass, new service, full-screen launch or wake lock. Notifications are private on
 the lock screen; content may still be visible according to the user's OS settings.
 
-Use the notification **Acknowledge / Stop Alert**, or the in-app Tracking action and the same action on the received
-alert in **Diagnostics → Command Instructions**. The explicit local action is saved
+Use the notification **Acknowledge / Stop Alert**, the Tracking alert cue (one row
+above the status card that opens the alert; Issue #125) or the same action on the
+received alert in **Diagnostics → Activity → Alerts**. The cue is built from the
+retained journal, so it does not depend on notification permission, survives
+relaunch and stays until the alert is acknowledged; closing it deletes nothing. The explicit local action is saved
 in the existing Room v6 journal before reporting; Command confirms exact result
 custody later. Notification shown/API success is never human acknowledgement.
 Permission denied/channel disabled is blocked; DND/mute/channel restrictions and

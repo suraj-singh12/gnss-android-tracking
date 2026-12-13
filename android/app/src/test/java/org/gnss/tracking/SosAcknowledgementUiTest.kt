@@ -114,8 +114,16 @@ class SosAcknowledgementUiTest {
         val sos = saveSos(delivered = true)
         until { texts(a).contains("SOS received · awaiting operator ACK") }
         applyNotice(sos.messageId, "2026-10-06T12:01:00.000Z")
-        until { texts(a).contains("6 Oct · 12:01 UTC · confirmed by Command") }
-        assertTrue(texts(a).contains("SOS acknowledged by an operator"))
+        // #125: the matching notice resolves the incident, so its banner clears; the dock
+        // and the retained SOS record keep the acknowledgement.
+        until { texts(a).contains("SOS acknowledged by an operator") }
+        until { !texts(a).contains("SOS active") }
+        assertEquals(
+            "2026-10-06T12:01:00.000Z",
+            withContext(Dispatchers.IO) {
+                SosAcknowledgement.byEvent(app.repository.dao.commandHistory())[sos.messageId]
+            },
+        )
         // A notice for another event never acknowledges this one.
         assertFalse(texts(a).contains("Not yet — Command has not reported an operator acknowledgement"))
     }

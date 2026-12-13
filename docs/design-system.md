@@ -22,7 +22,14 @@ Approved overrides of earlier #39/V4.6 rules:
 - **Titles:** root destinations show a large page title (no "GNSS Tracker" brand bar,
   "G" badge or "Operator device" line). Nested pages keep Back plus the page title.
 - **Bottom navigation** uses icon + label tabs: Tracking · Settings · Diagnostics.
-- **Sync now** lives in the Delivery list and is shown only while data is waiting.
+- **Sync now** lives in the Delivery card and stays mounted at a fixed size (#125): disabled
+  while nothing waits, enabled with waiting data, and reading "Syncing…" or "Waiting for
+  Command" (disabled) only while the Sender's own manual drain is active.
+- **Command alerts** arrive on Tracking as one warning-tinted cue row directly above the
+  status card (below any SOS card): "Command alert" / "Urgent alert", the message, and
+  "Open" or "N new" (#125). It opens the alert with Stop output / Acknowledge / Close; only
+  the recipient acknowledgement clears the cue. The record stays in Diagnostics → Activity →
+  Alerts. No alert block is drawn below Delivery.
 - **Diagnostics** sub-pages become the Health / Activity / Tools segments. Old routes
   (Saved data & sync, Diagnostic tools, Command Instructions, Phone Alerts, SOS event
   history) open the owning segment.
@@ -36,7 +43,8 @@ Fresh / Stale / Unavailable / Stopped, Accuracy, Last fix, Battery). **Delivery*
 Command status (`Not set up` / `Not checked yet` / `Reachable` / `Unreachable` from
 `Sender.commandReachable` only), then On phone → Delivered (real Room counts; Delivered means
 Command ACK), one short line (Last ACK time, No ACK yet, or Sends automatically when reachable),
-and Sync now only while data waits. Saved data & sync keeps the full list. While SOS is active, a card shows three separate checkpoints:
+and the always-mounted Sync now. Saved data & sync keeps the full list. While an SOS has no applied operator
+acknowledgement for that exact event (#125; receipt, sync and elapsed time never clear it), a card shows three separate checkpoints:
 Saved on phone, Received by Command, Acknowledged by an operator (#87). Receipt is never shown
 as human acknowledgement; the operator step completes only after an applied Command
 `sos_acknowledged` notice and otherwise says "Not yet", "Not shown on this phone — enroll…"
@@ -357,6 +365,8 @@ labels, SOS attention and track visibility. Centre: dominant geographic canvas w
 live, historical, provisional and diagnostic raw layers. Right: selected party's
 coordinates, original observation time, accuracy, last contact, battery, queue state,
 qualified distance and reporting override. Technical evidence is in a disclosure.
+Accuracy is shown to one decimal place (`±9.9 m`, #125) wherever an operator reads it; the
+stored measurement, exports and quality thresholds keep full precision.
 
 Persistent compact recording rail has Start, Pause/Resume, separate Save and final Stop, with both start modes. Stop retains a durable Save/Discard choice. Save requires a name and at least one party; excluded identities remain participation metadata. Day/Night references are preserved in [`docs/design/issue27/`](https://github.com/suraj-singh12/gnss-android-tracking/tree/v1.0.0/docs/design/issue27/).
 Duration is supplied by Command's backend recording windows. Quality dialog exposes

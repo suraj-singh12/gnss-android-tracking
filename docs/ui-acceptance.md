@@ -2110,3 +2110,36 @@ local Command + Chromium only; no physical device, emulator, IME or TalkBack run
   dialog, all six profile captures, and Command 1440×900 panel shown / copied / hidden.
   Found and fixed: the `→` glyph is missing from the Command web font (rendered as a gap);
   guidance now uses words. Remaining: preview text wraps to two lines at 360 dp (accepted).
+
+## Issue #125 · Production polish (Android V3, Command V5.14)
+
+Parent `origin/dev` 2a9859016ef849ffa67594ed70b88adc2c5836b1. Robolectric (SDK 35) and
+local Command + SQLite + Chromium only; no physical device, emulator, IME, TalkBack or
+native macOS/Windows Command run. Acquisition (Get a Map) corrections belong to #124.
+
+- **A1 · SOS card.** The Tracking card was hidden 30 minutes after an SOS was received by
+  Command, acknowledged or not, and showed only the newest SOS. It now shows the newest SOS
+  without an applied `sos_acknowledged` notice for that exact event
+  (`SosAcknowledgement.unresolved`); receipt, sync and time never clear it on an enrolled
+  phone. An unenrolled phone cannot learn the acknowledgement and keeps the previous
+  30-minute window after receipt. Protocol, outbox, notice journal and SOS history are unchanged.
+- **A2 · Sync now.** The button was removed from Delivery when nothing waited, moving the
+  content below it. It is now always mounted at the same size: disabled at zero, enabled
+  with waiting data, "Syncing…" / "Waiting for Command" (disabled) while the Sender's manual
+  drain runs. `TrackingApp.syncAllNow` → `Sender.requestDrain` remains the only sync path.
+- **A3 · Command alerts.** The alert block drawn below Delivery (off screen on a 360×800
+  phone with an SOS card) is replaced by one warning cue row above the status card, built
+  from the existing `ui.menu` row and the retained Room journal. It opens the existing
+  alert dialog; only recipient acknowledgement clears it. The Activity alert record now
+  shows the message text. No schema, protocol or notification change.
+- **Command.** Operator-facing accuracy is formatted to one decimal place in the inspector,
+  party summary, SOS, event details, history and playback; stored values are unchanged.
+  The empty map readout (`#hover`) no longer draws an empty chip.
+- **Baselines.** `tracking-urgent-alert` and `tracking-urgent-alert-bottom` only, in all six
+  profiles. On the development host the three night profiles also report an
+  `instruction-filters` pixel digest difference on unmodified `dev`; those digests were
+  left untouched.
+- **Rendered self-review.** Day 360×800 and night 800×360 alert cue with SOS card, Sync now
+  idle/pending/working, SOS pending/received/acknowledged, and Command 1440×900 inspector
+  before/after. In landscape with an SOS card the cue is reached by scrolling.
+
