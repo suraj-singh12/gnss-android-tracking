@@ -390,7 +390,7 @@ const GetMap = (() => {
     if (opts.detail) c.append(node("p", "getmap-note", opts.detail));
     if (opts.usableMapId) {
       const ready = node("div", "getmap-note getmap-strong");
-      const isEnhanced = parts.some((p) => p.id === "process" || p.id === "landcover");
+      const isEnhanced = parts.some((p) => p.key === "map_data" || p.key === "landcover");
       const unfinishedWhat = isEnhanced ? "Enhanced preparation did not finish" : "remaining layers did not finish";
       const partialBasic = !opts.enhancedReady && opts.basicCoverage === "partial" && opts.basicChunksReady && opts.basicChunksTotal;
       const label = opts.enhancedReady
