@@ -2346,7 +2346,7 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 			Started: time.Now().UTC().Format(wireTime), Updated: time.Now().UTC().Format(wireTime),
 			Circle: [2]float64{c.Lon, c.Lat}, RadiusM: c.Radius, Recoverable: true, Received: transfer.Received,
 		}
-		if prev, err := s.loadPrepJobRecord(jobID); err == nil && prev != nil {
+		if prev, err := s.loadPrepJobRecord(jobID); err == nil && prev != nil && prev.Stage != prepStageComplete {
 			initState.UsableMapID = prev.UsableMapID
 			initState.BasicMapID = prev.BasicMapID
 			initState.VectorReady = prev.VectorReady
