@@ -983,6 +983,15 @@ const GetMap = (() => {
             });
           return;
         }
+        if (st.stage === "complete") {
+          state.failed = null;
+          persist();
+          if (last?.running) {
+            const notes = (st.missing || []).length ? [`${st.missing.join(", ")} could not be prepared for this area and is absent`] : [];
+            await finished({ id: st.map_id || st.usable_map_id || st.id, notes, received: st.received_bytes || 0 });
+          }
+          return;
+        }
         if (st.paused_on_restart || st.stage === "paused" || (st.stage === "failed" && st.recoverable)) {
           state.failed = { mode: "enhanced", key: job?.key || keyOf("enhanced", req, {}), request: req, components: {}, id: st.id, message: st.error || "Command restarted while this map was in progress.", diagnostic: st.diagnostic || null, usableMapId: st.usable_map_id || null, enhancedReady: !!st.enhanced_ready, pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps, total: st.received_bytes || 0 };
           persist();
@@ -1025,6 +1034,14 @@ const GetMap = (() => {
               persist();
               showFailure();
             });
+          return;
+        }
+        if (st.stage === "complete") {
+          state.failed = null;
+          persist();
+          if (last?.running) {
+            await finished({ id: st.map_id || st.usable_map_id || st.id, notes: st.notes || [], received: st.received_bytes || 0 });
+          }
           return;
         }
         if (st.paused_on_restart || st.stage === "paused" || (st.stage === "failed" && st.recoverable)) {
