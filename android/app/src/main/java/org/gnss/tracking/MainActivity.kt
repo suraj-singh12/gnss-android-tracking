@@ -161,8 +161,7 @@ class MainActivity : Activity() {
     private var initialized = false
     private lateinit var syncNowButton: Button
     private lateinit var trackingActions: LinearLayout
-    private lateinit var trackingAlerts: LinearLayout
-    private var activePhoneAlerts = false
+    private val alertReads by lazy { getSharedPreferences("opened-alerts", MODE_PRIVATE) }
     private var showTracking: (() -> Unit)? = null
     private lateinit var startButton: Button
     private lateinit var readiness: TextView
@@ -766,69 +765,6 @@ class MainActivity : Activity() {
         content = group("Advanced technical evidence", false)
         status = text("Loading saved settings…")
         content = pages.getValue("Tracking")
-        val phoneAlertActions =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                visibility = View.GONE
-                val pad = NativeUi(this@MainActivity).px(R.dimen.space_md)
-                setPadding(pad, pad, pad, pad)
-                background = NativeUi(this@MainActivity).surface(R.color.emergency_surface)
-            }
-        trackingAlerts = phoneAlertActions
-        content.addView(phoneAlertActions)
-        scope.launch {
-            var lastActive: List<CommandRecord>? = null
-            app.repository.dao.observeCommands().collect { rows ->
-                val active =
-                    rows.filter {
-                        it.trusted &&
-                            it.operation == "alert" &&
-                            it.state in listOf("output_attempted", "alert_blocked", "unknown")
-                    }
-                if (lastActive == active) return@collect
-                lastActive = active
-                phoneAlertActions.removeAllViews()
-                activePhoneAlerts = active.isNotEmpty()
-                val alertUi = NativeUi(this@MainActivity)
-                for (row in active) {
-                    val spec =
-                        runCatching { PhoneAlertSpec.parse(Protocol.parse(row.requested)) }
-                            .getOrNull()
-                    val heading = if (spec?.mode == "urgent") "Urgent alert" else "Command alert"
-                    val state =
-                        if (row.state == "unknown") " · Output unconfirmed"
-                        else if (row.state == "alert_blocked") " · Output blocked" else ""
-                    alertUi.add(
-                        phoneAlertActions,
-                        alertUi.label(
-                            "$heading$state · ${spec?.message.orEmpty()}",
-                            TextRole.RowTitle,
-                            R.color.danger,
-                        ),
-                        if (phoneAlertActions.childCount == 0) 0 else 12,
-                    )
-                    alertUi.add(
-                        phoneAlertActions,
-                        alertUi
-                            .button("Acknowledge / Stop Alert") {
-                                app.workScope.launch { app.acknowledgePhoneAlert(row.id) }
-                            }
-                            .apply {
-                                // Filled emergency action: same burgundy fill/radius as other actions.
-                                background =
-                                    android.graphics.drawable.RippleDrawable(
-                                        android.content.res.ColorStateList.valueOf(getColor(R.color.ripple)),
-                                        alertUi.shape(R.color.emergency_action, R.dimen.radius_button, null),
-                                        null,
-                                    )
-                                setTextColor(android.graphics.Color.WHITE)
-                            },
-                        8,
-                    )
-                }
-                refreshTrackingBanners()
-            }
-        }
         syncNowButton =
             button("Sync Now") {
                 // A new manual drain gets its own progress baseline. Repeated presses
@@ -1634,7 +1570,6 @@ class MainActivity : Activity() {
             tabButtons,
             enrollmentSettings,
             commandGroup,
-            phoneAlertActions,
             saveSettingsButton,
             cancelEditsButton,
             appearanceButton,
@@ -2530,7 +2465,10 @@ class MainActivity : Activity() {
             instructionDetailsPage.addView(toggle, instructionDetailsPage.indexOfChild(full),
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
         }
-        if (navigate) presentRecord(instructionDetailsPage, "Instruction details")
+        if (navigate) {
+            presentRecord(instructionDetailsPage, "Instruction details")
+            markAlertRead(row)
+        }
     }
 
     /** Compose the PDF's native destinations around the existing operational controls. */
@@ -2542,7 +2480,6 @@ class MainActivity : Activity() {
         tabs: Map<String, Button>,
         enrollment: LinearLayout,
         console: LinearLayout,
-        phoneAlertActions: LinearLayout,
         saveButton: Button,
         cancelButton: Button,
         appearance: Button,
@@ -3325,7 +3262,6 @@ class MainActivity : Activity() {
             }
         ui.add(tracking, trackingContext, 12)
         ui.add(tracking, trackingError, 8)
-        ui.add(tracking, phoneAlertActions, 6)
         // Read-only extra telemetry belongs to Diagnostics, never the routine dashboard.
         ui.add(routes.getValue("Advanced logs"), readiness)
         ui.add(routes.getValue("Advanced logs"), batterySummary)
@@ -3433,18 +3369,6 @@ class MainActivity : Activity() {
                     LinearLayout.LayoutParams(0, -2, 1f),
                 )
             }
-            detach(trackingAlerts)
-            root.addView(
-                trackingAlerts,
-                (if (actions.parent === root) root.indexOfChild(actions)
-                else root.indexOfChild(actions.parent as View)),
-                LinearLayout.LayoutParams(-1, -2).apply {
-                    leftMargin = dp(20)
-                    rightMargin = dp(20)
-                    topMargin = dp(4)
-                    bottomMargin = dp(4)
-                },
-            )
         }
     }
 
@@ -3740,7 +3664,7 @@ class MainActivity : Activity() {
             background = ui.shape(R.color.warning_surface, R.dimen.radius_card, null)
             visibility = View.GONE
         }
-        var alertCueShown: List<String>? = null
+        var alertCueShown: Triple<String, String, Int>? = null
         val hero = ui.card(tracking, 12)
         detach(trackingSummary)
         trackingSummary.setPadding(0, 0, 0, 0)
@@ -3813,7 +3737,6 @@ class MainActivity : Activity() {
         add(deliveryCard, syncNowButton, 12)
         add(tracking, trackingContext, 12)
         add(tracking, trackingError, 12)
-        detach(trackingAlerts)
         for (banner in listOf(trackingContext, trackingError)) {
             ui.text(banner, TextRole.Value, if (banner === trackingError) R.color.danger else R.color.ink)
             banner.setPadding(ui.px(R.dimen.space_md), dp(10), ui.px(R.dimen.space_md), dp(10))
@@ -5005,19 +4928,30 @@ class MainActivity : Activity() {
             }
             // The journal lists unconfirmed results first; the card wants the most recently received alert.
             val alerts = all.filter { it.trusted && it.operation == "alert" }.sortedByDescending { it.received }
-            val activeAlert =
-                alerts.firstOrNull { it.state in listOf("output_attempted", "alert_blocked", "unknown") }
-            // Search and outcome filters pick the newest matching alert, preferring the active one.
+            val pending = alerts.filter { it.needsRecipient() }
+            val read = alertReads.getStringSet("ids", emptySet()).orEmpty()
+            val unread = pending.filterNot { it.id in read }
+            // Show urgent messages first within each group. Reading advances the cue
+            // without forcing a recipient acknowledgement to get to the next alert.
+            val candidates = unread.ifEmpty { pending }
+            val activeAlert = candidates.firstOrNull { phoneAlertSpec(it)?.mode == "urgent" }
+                ?: candidates.firstOrNull()
+            // The Activity filters must never hide the Tracking cue.
             val latestAlert =
-                activeAlert?.takeIf(::activityMatches) ?: alerts.firstOrNull(::activityMatches)
-            val unread =
-                alerts.filter { it.state in listOf("output_attempted", "alert_blocked", "unknown") }
-            val cue = unread.map { it.id + it.state }
+                activeAlert?.takeIf(::activityMatches) ?: pending.firstOrNull(::activityMatches)
+                    ?: alerts.firstOrNull(::activityMatches)
+            // The request is immutable. Reporting its result to Command must not steal focus.
+            val cue = activeAlert?.let { Triple(it.id, it.state, unread.size) }
             if (cue != alertCueShown) {
                 alertCueShown = cue
                 alertCue.removeAllViews()
-                unread.firstOrNull()?.let { row ->
+                activeAlert?.let { row ->
                     val spec = phoneAlertSpec(row)
+                    val status = when (unread.size) {
+                        0 -> "Read"
+                        1 -> "Open"
+                        else -> "${unread.size} new"
+                    }
                     ui.menu(
                         alertCue,
                         (if (spec?.mode == "urgent") "Urgent alert" else "Command alert") +
@@ -5027,12 +4961,14 @@ class MainActivity : Activity() {
                                 else -> ""
                             },
                         spec?.message?.takeIf { it.isNotBlank() } ?: "No message text",
-                        (if (unread.size == 1) "Open" else "${unread.size} new") to StatusTone.WARNING,
-                    ) { showPhoneAlert(row) }
+                        status to StatusTone.WARNING,
+                    ) {
+                        v46Records.firstOrNull { it.id == row.id && it.needsRecipient() }?.let(::showPhoneAlert)
+                    }
                 }
-                alertCue.visibility = if (unread.isEmpty()) View.GONE else View.VISIBLE
+                alertCue.visibility = if (activeAlert == null) View.GONE else View.VISIBLE
             }
-            val active = activeAlert?.takeIf { it === latestAlert }
+            val active = latestAlert?.takeIf { it.needsRecipient() }
             cardActiveAlert = active
             val alertShown = latestAlert != null || (alerts.isEmpty() && activityQuery.isBlank())
             alertCard.visibility = if (alertShown) View.VISIBLE else View.GONE
@@ -5649,7 +5585,21 @@ class MainActivity : Activity() {
     private fun phoneAlertSpec(row: CommandRecord) =
         runCatching { PhoneAlertSpec.parse(Protocol.parse(row.requested)) }.getOrNull()
 
-    /** Opens one retained Command alert. Closing keeps it unread; nothing is deleted. */
+    private fun CommandRecord.needsRecipient() =
+        trusted && operation == "alert" && state in listOf("output_attempted", "alert_blocked", "unknown")
+
+    /** Only active alert IDs need a local read marker. Opening never updates a wire result. */
+    private fun markAlertRead(row: CommandRecord) {
+        if (!row.needsRecipient()) return
+        val read = alertReads.getStringSet("ids", emptySet()).orEmpty()
+        if (row.id in read) return
+        // The details page can open before the Activity journal's first emission.
+        val retained = if (v46Records.isEmpty()) read else
+            v46Records.filter { it.needsRecipient() && it.id in read }.mapTo(mutableSetOf()) { it.id }
+        alertReads.edit().putStringSet("ids", retained + row.id).apply()
+        refreshActivity?.invoke()
+    }
+
     private fun showPhoneAlert(row: CommandRecord) {
         val spec = phoneAlertSpec(row)
         AlertDialog.Builder(this)
@@ -5668,19 +5618,16 @@ class MainActivity : Activity() {
                     }
             }
             .showRefined()
+        markAlertRead(row)
     }
 
     private fun refreshTrackingBanners() {
-        if (!::trackingContext.isInitialized || !::trackingAlerts.isInitialized) return
-        // v3 opens alerts from the Tracking cue; the legacy inline block is not mounted.
-        val showAlert =
-            destination == "Tracking" && activePhoneAlerts && trackingAlerts.parent != null
-        trackingAlerts.visibility = if (showAlert) View.VISIBLE else View.GONE
+        if (!::trackingContext.isInitialized) return
         // One contextual priority; all retained details remain available in Diagnostics.
         trackingError.visibility =
-            if (!showAlert && trackingError.text.isNotEmpty()) View.VISIBLE else View.GONE
+            if (trackingError.text.isNotEmpty()) View.VISIBLE else View.GONE
         trackingContext.visibility =
-            if (!showAlert && trackingError.text.isEmpty() && trackingContext.text.isNotEmpty())
+            if (trackingError.text.isEmpty() && trackingContext.text.isNotEmpty())
                 View.VISIBLE
             else View.GONE
     }

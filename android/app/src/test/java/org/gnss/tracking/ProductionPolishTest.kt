@@ -341,7 +341,7 @@ class ProductionPolishTest {
             assertTrue(runCatching { alert("Regroup at the north gate", id = id) }.isFailure)
             settle()
             assertEquals(1, shown(a).count { it.contentDescription?.startsWith("Command alert") == true })
-            // Open and close without acknowledging: still unread, nothing deleted.
+            // Open and close without acknowledging. The read marker is local.
             cue(a)!!.performClick()
             settle()
             var dialog = ShadowAlertDialog.getLatestAlertDialog()
@@ -349,16 +349,17 @@ class ProductionPolishTest {
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
             settle()
             assertNotNull(cue(a))
+            assertTrue(texts(a).contains("Read"))
             assertNotEquals(
                 "Closing is not acknowledging",
                 "recipient_acknowledged",
                 withContext(Dispatchers.IO) { app.repository.dao.command(id)!!.state },
             )
-            // Relaunch: unread cue is rebuilt from the durable journal.
+            // Relaunch: the read alert still offers its recipient action.
             controller.pause().stop().destroy()
             controller = launch()
             a = controller.get()
-            until { cue(a) != null }
+            until { cue(a) != null && texts(a).contains("Read") }
             cue(a)!!.performClick()
             settle()
             dialog = ShadowAlertDialog.getLatestAlertDialog()
@@ -400,6 +401,28 @@ class ProductionPolishTest {
             "recipient_acknowledged",
             withContext(Dispatchers.IO) { app.repository.dao.command(blocked)!!.state },
         )
+    }
+
+    @Test
+    fun newerNormalMessageCannotHideAnUnreadUrgentAlert() = open { a ->
+        val urgent = alert("Regroup now", mode = "urgent", received = System.currentTimeMillis() - 5000)
+        alert("New schedule", state = "alert_blocked")
+        until { texts(a).contains("2 new") }
+        assertTrue(texts(a).contains("Regroup now"))
+        cue(a)!!.performClick()
+        val dialog = ShadowAlertDialog.getLatestAlertDialog()
+        assertTrue(shadowOf(dialog).message.toString().startsWith("Regroup now"))
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+        until { texts(a).contains("New schedule") }
+        assertNotEquals(
+            "recipient_acknowledged",
+            withContext(Dispatchers.IO) { app.repository.dao.command(urgent)!!.state },
+        )
+        cue(a)!!.performClick()
+        val normal = ShadowAlertDialog.getLatestAlertDialog()
+        assertTrue(shadowOf(normal).message.toString().startsWith("New schedule"))
+        normal.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+        until { texts(a).contains("Read") && texts(a).contains("Regroup now") }
     }
 
     @Test

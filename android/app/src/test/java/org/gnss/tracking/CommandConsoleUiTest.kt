@@ -179,24 +179,27 @@ class CommandConsoleUiTest {
                         """{"mode":"urgent","message":"private-alert-content","duration_s":60,"repeat_s":10}""",
                 )
             )
+            openNativeScreen(activity.get(), "Phone Alerts")
+            fun alertAction() = views(root).filterIsInstance<Button>().singleOrNull {
+                it.isShown && it.text == "Acknowledge / Stop Alert"
+            }
             withTimeout(10000) {
-                while (
-                    views(root).filterIsInstance<Button>().none {
-                        it.text == "Acknowledge / Stop Alert"
-                    }
-                ) {
+                while (alertAction() == null) {
                     shadowOf(Looper.getMainLooper()).idle()
                     delay(10)
                 }
             }
-            views(root)
-                .filterIsInstance<Button>()
-                .last { it.text == "Acknowledge / Stop Alert" }
+            alertAction()!!.performClick()
+            org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+                .getButton(android.app.AlertDialog.BUTTON_POSITIVE)
                 .performClick()
             withTimeout(10000) {
                 while (
                     app.repository.dao.command(alertId)!!.state != "recipient_acknowledged"
-                ) delay(10)
+                ) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    delay(10)
+                }
             }
             assertFalse(app.repository.dao.command(alertId)!!.confirmed)
             val output = java.io.ByteArrayOutputStream()
