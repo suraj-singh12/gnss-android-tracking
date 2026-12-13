@@ -932,7 +932,14 @@ const GetMap = (() => {
       $("map-radius").value = job.request.radius_m;
       $("radius-unit").value = "1";
     }
-    if (!last || (last.running && job?.mode === "enhanced")) {
+    let isEnhanced = typeof enhancedPrep === "object" && enhancedPrep.capable === true;
+    if (typeof enhancedPrep === "object" && enhancedPrep.capable === undefined) {
+      const cap = await fetch("/local/enhanced-map-capability")
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}));
+      isEnhanced = !!cap.enabled;
+    }
+    if (isEnhanced && (!last || (last.running && job?.mode === "enhanced"))) {
       const d = await (await fetch("/local/map-prepare-status")).json().catch(() => ({}));
       const st = d.state;
       if (st && typeof st === "object" && st.id) {
