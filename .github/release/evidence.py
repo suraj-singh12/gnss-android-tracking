@@ -46,7 +46,7 @@ class QualificationRejected(ValueError):
     """GitHub returned job evidence that does not qualify the candidate."""
 
 
-def require_jobs(jobs, required):
+def require_jobs(jobs, required, signing_job=None):
     by_name = {job["name"]: job for job in jobs if job["name"] in required}
     if len(by_name) != len(required):
         raise QualificationRejected("Missing mandatory qualification jobs")
@@ -54,13 +54,17 @@ def require_jobs(jobs, required):
         job = by_name[name]
         if job["status"] != "completed" or job["conclusion"] != "success":
             raise QualificationRejected(f"Mandatory qualification did not pass: {name} ({job['conclusion']})")
+        if name == signing_job and not any(
+                step["name"] == "Sign the release APK with the permanent field key"
+                and step["conclusion"] == "success" for step in job["steps"]):
+            raise QualificationRejected("The permanent APK signing step did not pass")
         print(f"{name}: success ({job['html_url']})")
 
 
-def eligible_jobs(run_id, attempt, required):
+def eligible_jobs(run_id, attempt, required, signing_job=None):
     jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs")["jobs"]
     try:
-        require_jobs(jobs, required)
+        require_jobs(jobs, required, signing_job)
     except QualificationRejected as rejection:
         print(f"Rejecting evidence from run {run_id}, attempt {attempt}: {rejection}")
         return False
@@ -139,7 +143,7 @@ def reusable_publication(revision):
         run_id, attempt = record["id"], record["run_attempt"]
         if not matching_attempt(run_id, attempt, revision):
             continue
-        if eligible_jobs(run_id, attempt, required):
+        if eligible_jobs(run_id, attempt, required, "qualify / integrated"):
             return run_id, attempt
     return "", ""
 
@@ -165,7 +169,7 @@ def select(version, revision):
             check_run(run_data, revision, branch, "workflow_dispatch")
             candidate_id, candidate_attempt = run_data["id"], run_data["run_attempt"]
             if (matching_attempt(candidate_id, candidate_attempt, revision)
-                    and eligible_jobs(candidate_id, candidate_attempt, required)):
+                    and eligible_jobs(candidate_id, candidate_attempt, required, "integrated")):
                 run_id, attempt = candidate_id, candidate_attempt
                 break
         if not run_id:
@@ -173,6 +177,71 @@ def select(version, revision):
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print(f"code={code}\nprevious_code={previous_code}\nrun_id={run_id}\nattempt={attempt}"
               f"\npublished={str(published).lower()}", file=output)
+
+
+def source_tree_matches(tested, parents, tree):
+    return (tested["tree"]["sha"] == tree
+            and [parent["sha"] for parent in tested["parents"]] == parents)
+
+
+def promotion_source(head, tree):
+    """Find proof that the identical integration tree completed the dev PR gates."""
+    parents = run("git", "show", "-s", "--format=%P", head).split()
+    if len(parents) != 2:
+        return None
+    source = [pr for pr in api(f"commits/{head}/pulls")
+              if pr["merged_at"] and pr["merge_commit_sha"] == head and pr["base"]["ref"] == "dev"
+              and pr["head"]["sha"] == parents[1]
+              and pr["head"]["repo"] and pr["head"]["repo"]["full_name"] == os.environ["GITHUB_REPOSITORY"]]
+    if len(source) != 1:
+        return None
+    pr = source[0]
+    runs = api("actions/workflows/ci.yml/runs?event=pull_request&status=success"
+               f"&head_sha={parents[1]}&per_page=30")["workflow_runs"]
+    required = (*SOFTWARE_JOBS, "GNSS qualification", *(f"native-pr / {name}" for name in NATIVE_JOBS))
+    for record in runs:
+        if record["head_branch"] != pr["head"]["ref"]:
+            continue
+        check_run(record, parents[1], pr["head"]["ref"], "pull_request")
+        run_id, attempt = record["id"], record["run_attempt"]
+        artifacts = api(f"actions/runs/{run_id}/artifacts?per_page=100")["artifacts"]
+        for artifact in artifacts:
+            match = re.fullmatch(rf"GNSS-release-([0-9a-f]{{40}})-{attempt}", artifact["name"])
+            if not match or artifact["expired"] or artifact["workflow_run"]["head_sha"] != parents[1]:
+                continue
+            tested_revision = match[1]
+            evidence = api(f"git/commits/{tested_revision}")
+            if source_tree_matches(evidence, parents, tree) and eligible_jobs(run_id, attempt, required):
+                return tested_revision, run_id
+    return None
+
+
+def promotion():
+    candidate_sha = os.environ["GITHUB_SHA"]
+    head = os.environ["HEAD_SHA"]
+    base = os.environ["BASE_SHA"]
+    require(os.environ["HEAD_REF"] == "dev" and os.environ["HEAD_REPO"] == os.environ["GITHUB_REPOSITORY"],
+            "Promotions must come from this repository's dev branch")
+    require(run("git", "rev-parse", "HEAD").strip() == candidate_sha, "Unexpected promotion checkout")
+    subprocess.run(["git", "merge-base", "--is-ancestor", base, head], check=True)
+    tree = run("git", "rev-parse", f"{candidate_sha}^{{tree}}").strip()
+    require(run("git", "rev-parse", f"{head}^{{tree}}").strip() == tree,
+            "Proposed promotion differs from the integrated dev tree")
+    try:
+        evidence = promotion_source(head, tree)
+    except subprocess.CalledProcessError:
+        print("GitHub evidence is unavailable. Qualifying the promotion from source.")
+        evidence = None
+    if evidence:
+        revision, run_id = evidence
+        summary = (f"Promotion {candidate_sha} and tested integration {revision} share tree {tree}. "
+                   f"Mandatory qualifications passed in [run {run_id}]"
+                   f"({os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}).")
+        print(summary)
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+            print(summary, file=output)
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        print(f"reused={str(bool(evidence)).lower()}", file=output)
 
 
 def recover_legacy(root):
@@ -206,5 +275,7 @@ if __name__ == "__main__":
         select(*sys.argv[2:])
     elif sys.argv[1] == "recover-legacy":
         recover_legacy(Path(sys.argv[2]))
+    elif sys.argv[1] == "promotion":
+        promotion()
     else:
         raise SystemExit("Unknown evidence operation")

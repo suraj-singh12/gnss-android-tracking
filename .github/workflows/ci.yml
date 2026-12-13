@@ -47,6 +47,28 @@ defaults:
   run:
     shell: bash
 jobs:
+  promotion-evidence:
+    if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      reused: ${{ steps.check.outputs.reused }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the promotion tree and retained dev evidence
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -B .github/release/evidence.py promotion
+
   terrain-source-qualification:
     if: ${{ inputs.terrain_source_only }}
     runs-on: ubuntu-latest
@@ -102,7 +124,10 @@ jobs:
           name: GLO30-independent-qualification
           path: ${{ runner.temp }}/glo30-independent.jsonl
   map-software-acceptance:
-    if: ${{ !inputs.qualification_only && !inputs.terrain_source_only }}
+    needs: promotion-evidence
+    if: >-
+      ${{ !cancelled() && needs.promotion-evidence.result != 'failure'
+              && needs.promotion-evidence.result != 'cancelled' && needs.promotion-evidence.outputs.reused != 'true' && !inputs.qualification_only && !inputs.terrain_source_only }}
     # Required software gate: no dependency on public-provider uptime.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -154,7 +179,8 @@ jobs:
           path: ${{ runner.temp }}/map-software-evidence
           if-no-files-found: error
   dem-provider:
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.qualification_only && !inputs.terrain_source_only }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_revision == '' && !inputs.qualification_only && !inputs.terrain_source_only }}
+    continue-on-error: true
     name: Live providers (advisory)
     # Live public providers (AWS Terrain Tiles, Geofabrik, Overpass) are outside our control.
     # Their failures are reported as warnings, not errors; map-software-acceptance is the
@@ -251,7 +277,10 @@ jobs:
           fi
   integrated:
     # External provider evidence has its own job/artifact; GNSS validation is independent.
-    if: ${{ !cancelled() && !inputs.qualification_only && !inputs.terrain_source_only }}
+    needs: promotion-evidence
+    if: >-
+      ${{ !cancelled() && needs.promotion-evidence.result != 'failure'
+              && needs.promotion-evidence.result != 'cancelled' && needs.promotion-evidence.outputs.reused != 'true' && !inputs.qualification_only && !inputs.terrain_source_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 65
     outputs:
@@ -303,7 +332,7 @@ jobs:
         run: |
           verifier="$RUNNER_TEMP/gnss-release-verifier"
           mkdir -p "$verifier"
-          for script in evidence.py verify.py test_gate.py; do
+          for script in evidence.py publish.py verify.py test_gate.py; do
             git show "$GITHUB_SHA:.github/release/$script" > "$verifier/$script"
           done
           python3 -B "$verifier/test_gate.py"
@@ -471,7 +500,10 @@ jobs:
             android/app/build/test-results
             ${{ runner.temp }}/gnss-assets/visual-evidence
   android-emulator-ui:
-    if: ${{ !inputs.qualification_only && !inputs.terrain_source_only }}
+    needs: promotion-evidence
+    if: >-
+      ${{ !cancelled() && needs.promotion-evidence.result != 'failure'
+              && needs.promotion-evidence.result != 'cancelled' && needs.promotion-evidence.outputs.reused != 'true' && !inputs.qualification_only && !inputs.terrain_source_only }}
     # Live rendering of the actual debug APK on an Android emulator (not a physical device).
     # Captures every destination in Day/Night and at 1.0/1.5 font scale with UI Automator
     # bounds, using android/tools/ui-inspect.sh. See android/UI-DEVELOPMENT.md.
@@ -524,7 +556,10 @@ jobs:
           retention-days: 30
 
   native-pr:
-    if: ${{ github.event_name == 'pull_request' }}
+    needs: promotion-evidence
+    if: >-
+      ${{ !cancelled() && needs.promotion-evidence.result != 'failure'
+              && needs.promotion-evidence.result != 'cancelled' && needs.promotion-evidence.outputs.reused != 'true' && github.event_name == 'pull_request' }}
     uses: ./.github/workflows/native-command-acceptance.yml
     with:
       revision: ${{ github.sha }}
@@ -540,10 +575,12 @@ jobs:
   qualification:
     name: GNSS qualification
     if: ${{ always() && !inputs.qualification_only && !inputs.terrain_source_only }}
-    needs: [integrated, android-emulator-ui, map-software-acceptance, native-pr, native-release]
+    needs: [promotion-evidence, integrated, android-emulator-ui, map-software-acceptance, native-pr, native-release]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:
+      PROMOTION: ${{ needs.promotion-evidence.result }}
+      REUSED: ${{ needs.promotion-evidence.outputs.reused }}
       INTEGRATED: ${{ needs.integrated.result }}
       EMULATOR: ${{ needs.android-emulator-ui.result }}
       MAPS: ${{ needs.map-software-acceptance.result }}
@@ -552,6 +589,11 @@ jobs:
     steps:
       - name: Require successful mandatory jobs
         run: |
+          if [[ "$PROMOTION" == success && "$REUSED" == true ]]; then
+            echo "Mandatory qualification reused for the identical promotion tree."
+            exit 0
+          fi
+          test "$PROMOTION" = success || test "$PROMOTION" = skipped
           test "$INTEGRATED" = success
           test "$EMULATOR" = success
           test "$MAPS" = success
