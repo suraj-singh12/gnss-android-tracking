@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     private lateinit var historyProgressLabel: TextView
     private lateinit var historyProgressBar: ProgressBar
     private var currentQueueCounts: QueueCounts? = null
+    private var hasEligibleHistory = false
     private var historyProgressStartDelivered: Long? = null
     private lateinit var batterySummary: TextView
     private lateinit var cancelStartButton: Button
@@ -833,7 +834,11 @@ class MainActivity : Activity() {
                 // A new manual drain gets its own progress baseline. Repeated presses
                 // preserve the in-progress baseline while a drain is already active.
                 val op = app.operational.value
-                if (!app.sender.aggressive && !op.drainStarting && !op.historyPaused)
+                if (!op.historyPaused && (op.drainStarting || app.sender.aggressive)) {
+                    if (syncNowButton.isEnabled) startBackgroundTransfer()
+                    return@button
+                }
+                if (!op.historyPaused)
                     historyProgressStartDelivered = currentQueueCounts?.deliveredGnss?.toLong()
                 app.syncAllNow()
                 // The Sender's manual-drain flag is not observable state: show the request
@@ -845,17 +850,7 @@ class MainActivity : Activity() {
                         if (!isDestroyed) refreshTrust?.invoke()
                     }
                 }
-                if (!app.operational.value.tracking) {
-                    try {
-                        startForegroundService(Intent(this, RetainedTransferService::class.java))
-                    } catch (e: RuntimeException) {
-                        app.operational.update {
-                            it.copy(
-                                error = "Background transfer unavailable; keep this app visible"
-                            )
-                        }
-                    }
-                }
+                startBackgroundTransfer()
             }
         content = pages.getValue("Settings")
         val fieldSettings = group("Field readiness", false)
@@ -1709,9 +1704,13 @@ class MainActivity : Activity() {
                     app.persistencePolicy.updates,
                 ) { state, queues, blockedError, _, localPolicy ->
                     if (state != null) {
-                        val oldestPending =
+                        val (oldestPending, eligible) =
                             withContext(Dispatchers.IO) {
-                                app.repository.dao.oldestPendingCapturedMillis()?.let { utc(it) }
+                                val dao = app.repository.dao
+                                // Counts include quarantined originals. Only query for a mixed queue.
+                                val canSend = queues.gnss > 0 &&
+                                    (queues.blocked == 0 || dao.hasPendingHistory())
+                                dao.oldestPendingCapturedMillis()?.let { utc(it) } to canSend
                             }
                         // The diagnostic query suspends. Snapshot current operational state once
                         // afterwards, so the fix, Tracking pill and controls describe one instant.
@@ -1721,6 +1720,7 @@ class MainActivity : Activity() {
                         // Set the counts before rendering so Sync never sees stale controls
                         // that can move focus and cancel a protected accessibility SOS attempt.
                         currentQueueCounts = queues
+                        hasEligibleHistory = eligible
 
                         if (!initialized) {
                             if (!settingsDraftLoaded) restoreSettings(state)
@@ -2128,6 +2128,7 @@ class MainActivity : Activity() {
                 .catch { e ->
                     initialized = false
                     currentQueueCounts = null
+                    hasEligibleHistory = false
                     pendingMetric.text = "—"
                     deliveredMetric.text = "—"
                     pendingDetail.text = "Unavailable"
@@ -4747,7 +4748,11 @@ class MainActivity : Activity() {
         add(savedCard, syncState)
         // v3: the rows above carry the counts; a 0/0 "Queue clear" bar read as delivered.
         detach(historyProgressBar)
-        val savedSync = action(savedCard, "Sync All Now", true) { syncNowButton.performClick() }
+        val savedSync = action(savedCard, "Sync All Now", true) {
+            if (app.sender.aggressive && !app.operational.value.historyPaused)
+                startBackgroundTransfer()
+            else if (syncNowButton.isEnabled) syncNowButton.performClick()
+        }
         detach(retryButton)
         ui.style(retryButton)
         add(savedCard, retryButton, 8)
@@ -5446,9 +5451,10 @@ class MainActivity : Activity() {
             // Always mounted with fixed geometry; only its enabled state and label change.
             // "Working" is the Sender's own manual-drain state, never an optimistic guess.
             val waiting = (currentQueueCounts?.gnss ?: 0) > 0
+            val eligible = initialized && configured && state?.deliveryPaused == false && hasEligibleHistory
             val draining =
-                waiting && !op.historyPaused && (op.drainStarting || app.sender.aggressive)
-            syncNowButton.isEnabled = initialized && waiting && !draining
+                eligible && !op.historyPaused && (op.drainStarting || app.sender.aggressive)
+            syncNowButton.isEnabled = eligible && !draining
             syncNowButton.updateText(
                 when {
                     !draining -> "Sync now"
@@ -5458,7 +5464,11 @@ class MainActivity : Activity() {
             )
             syncNowButton.contentDescription =
                 if (waiting) null else "Sync now. Nothing waiting on this phone"
-            savedSync.isEnabled = syncNowButton.isEnabled
+            // A drain can outlive tracking or originate from Command, with no background
+            // service. Offer the existing transfer lifetime without starting another drain.
+            val canContinue = draining && !op.drainStarting && !op.tracking && !op.transferActive
+            savedSync.updateText(if (canContinue) "Continue in background" else "Sync All Now")
+            savedSync.isEnabled = syncNowButton.isEnabled || canContinue
         }
         refreshTrust = {
             originalRefresh?.invoke()
@@ -5623,6 +5633,18 @@ class MainActivity : Activity() {
             (if (v is ViewGroup)
                 (0 until v.childCount).flatMap { nativeViewsForV46(v.getChildAt(it)) }
             else emptyList())
+
+    private fun startBackgroundTransfer() {
+        val op = app.operational.value
+        if (op.tracking || op.transferActive) return
+        try {
+            startForegroundService(Intent(this, RetainedTransferService::class.java))
+        } catch (e: RuntimeException) {
+            app.operational.update {
+                it.copy(error = "Background transfer unavailable; keep this app visible")
+            }
+        }
+    }
 
     private fun phoneAlertSpec(row: CommandRecord) =
         runCatching { PhoneAlertSpec.parse(Protocol.parse(row.requested)) }.getOrNull()

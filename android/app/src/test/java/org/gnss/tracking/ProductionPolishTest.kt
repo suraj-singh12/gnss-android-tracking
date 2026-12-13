@@ -266,6 +266,19 @@ class ProductionPolishTest {
         assertEquals("Sync now", button.text.toString())
         assertEquals("Pending work does not move the button", idle, bounds(a, button))
 
+        withContext(Dispatchers.IO) {
+            app.repository.edit { it.copy(deliveryPaused = true) }
+        }
+        until { !sync().isEnabled }
+        assertEquals(idle, bounds(a, button))
+        withContext(Dispatchers.IO) {
+            app.repository.dao.updateRow(row.copy(quarantined = true))
+            app.repository.edit { it.copy(deliveryPaused = false) }
+        }
+        settle()
+        assertFalse("Quarantine requires recovery", sync().isEnabled)
+        withContext(Dispatchers.IO) { app.repository.dao.updateRow(row) }
+        until { sync().isEnabled }
         button.performClick()
         until { !sync().isEnabled }
         assertSame(button, sync())
@@ -278,6 +291,13 @@ class ProductionPolishTest {
         assertFalse(sync().isEnabled)
         assertTrue(app.sender.aggressive)
         assertEquals(idle, bounds(a, button))
+        assertEquals(RetainedTransferService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
+        assertNull("Repeated taps do not restart background transfer", shadowOf(app).nextStartedService)
+        openNativeScreen(a, "Saved data & sync")
+        until { texts(a).contains("Continue in background") }
+        shown(a).filterIsInstance<Button>().single { it.text == "Continue in background" }.performClick()
+        assertEquals(RetainedTransferService::class.java.name, shadowOf(app).nextStartedService.component!!.className)
+        openNativeScreen(a, "Tracking")
 
         // Internal pause (lifecycle/recovery): the button offers the valid resume.
         app.pauseHistory()
@@ -290,7 +310,7 @@ class ProductionPolishTest {
             app.repository.dao.updateRow(app.repository.dao.row(row.sequence)!!.copy(deliveredAt = utc(System.currentTimeMillis())))
         }
         app.operational.value = app.operational.value.copy(historyPaused = false)
-        runCatching { until { !sync().isEnabled && sync().text.toString() == "Sync now" } }
+        until { !sync().isEnabled && sync().text.toString() == "Sync now" }
         assertSame(button, sync())
         assertEquals(idle, bounds(a, button))
     }
