@@ -1,0 +1,44 @@
+{
+  "source_revision": "33bcc5b066387bc3408502b8eb40eeed77471268",
+  "platform": "linux",
+  "arch": "x64",
+  "ci_runner_native_execution": true,
+  "consumer_hardware": false,
+  "physical_network": false,
+  "db_path": "/workspace/work/issue-113/native-smoke/command.sqlite",
+  "initial_live_ack_ms": 19.65004300000055,
+  "offline_restart_party_preserved": true,
+  "default_launch_pack_download": {
+    "status": 403,
+    "body": "{\"error\":\"enhanced_map_disabled\",\"message\":\"the enhanced offline map workflow is available only when Command is launched with -enhanced-map; nothing was changed\",\"protocol_version\":1}\n"
+  },
+  "pack_release": {
+    "target": "linux-x64",
+    "version": "1.1.0",
+    "managed": true,
+    "bytes": 66773553
+  },
+  "pack_start": {
+    "status": 200,
+    "body": "{\"started\":true}\n"
+  },
+  "pack_download": {
+    "stage": "complete",
+    "received_bytes": 66773553,
+    "total_bytes": 66773553,
+    "updated": "2026-12-09T19:03:45.281Z"
+  },
+  "pack_acquire_ms": 6050.412474000001,
+  "active_pack": {
+    "dir": "gnss-prep-pack-linux-x64-1.1.0-02eaff63",
+    "version": "1.1.0",
+    "target": "linux-x64",
+    "valid": true,
+    "files": 307,
+    "bytes": 184801912,
+    "active": true
+  },
+  "gdal_version": "GDAL 3.13.3 \"Iowa City\", released 2026/08/13",
+  "native_pack_executables": true,
+  "passed": true
+}

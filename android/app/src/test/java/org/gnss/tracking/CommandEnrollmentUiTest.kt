@@ -1,7 +1,6 @@
 package org.gnss.tracking
 
 import android.app.AlertDialog
-import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -30,6 +29,25 @@ import org.robolectric.shadows.ShadowAlertDialog
 @Config(sdk = [35], application = TrackingApp::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CommandEnrollmentUiTest {
+    @Test
+    fun olderCommandDoesNotFallBackToManualProvisioning() = runBlocking {
+        val requests = mutableListOf<String>()
+        val client = PairingClient { _, path, body ->
+            requests += path
+            assertNull(body)
+            Response(404, "", null, false)
+        }
+        try {
+            client.begin(Installation(endpoint = "http://192.168.1.10:8080"), "RK7M4H2Q") {
+                fail("An unsupported Command cannot reach approval")
+            }
+            fail("An unsupported Command cannot begin pairing")
+        } catch (error: PairingProblem) {
+            assertEquals("This Command version does not support pairing codes.", error.message)
+        }
+        assertEquals(listOf("/api/v1/pair"), requests)
+    }
+
     private suspend fun settle() {
         repeat(15) {
             shadowOf(Looper.getMainLooper()).idle()
@@ -106,48 +124,31 @@ class CommandEnrollmentUiTest {
                     capture(root, activity, 360, 800, "$night-not-enrolled")
                     assertTrue(visible("Not enrolled"))
                     val input =
-                        nativeViews(root).filterIsInstance<EditText>().single {
-                            it.hint == "Paste Command credential"
-                        }
+                        nativeViews(root).filterIsInstance<EditText>().single { it.hint == "8 characters" }
                     assertFalse(input.isSaveEnabled)
                     input.setText("invalid")
-                    click("Review & authorize")
-                    assertTrue(visible("Enter a valid gnss1 credential for this phone UUID."))
+                    click("Continue")
+                    assertTrue(visible("Enter the eight characters shown in Command."))
                     val authority = Protocol.newId()
                     val enrollment = Protocol.newId()
                     val phone = app.repository.state().deviceId
-                    input.setText(
-                        "gnss1:$authority:${Protocol.newId()}:$enrollment:${"01".repeat(32)}"
-                    )
-                    click("Review & authorize")
-                    assertNull(app.repository.state().controlEnrollment)
-                    input.setText("gnss1:$authority:$phone:$enrollment:${"01".repeat(32)}")
-                    click("Review & authorize")
-                    assertEquals("", input.text.toString())
+                    var authorized = false
+                    activity.showPairingAuthorization("Survey laptop", false) { authorized = true }
                     val review = ShadowAlertDialog.getLatestAlertDialog()
-                    assertEquals("Authorize Command?", shadowOf(review).title.toString())
-                    assertTrue(
-                        review.findViewById<TextView>(android.R.id.message).text.contains(authority)
-                    )
+                    assertEquals("Authorize Survey laptop?", shadowOf(review).title.toString())
+                    assertFalse(review.findViewById<TextView>(android.R.id.message).text.contains(phone))
                     review.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
-                    assertNull(app.repository.state().controlEnrollment)
-                    input.setText("gnss1:$authority:$phone:$enrollment:${"01".repeat(32)}")
-                    click("Review & authorize")
+                    assertFalse(authorized)
+                    activity.showPairingAuthorization("Survey laptop", false) { authorized = true }
                     val interruptedReview = ShadowAlertDialog.getLatestAlertDialog()
                     controller.pause()
                     controller.resume()
                     interruptedReview.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
                     settle()
+                    assertFalse(authorized)
                     assertNull(app.repository.state().controlEnrollment)
-                    assertTrue(
-                        nativeViews(root).filterIsInstance<TextView>().any {
-                            it.text.toString().startsWith("Authorization review expired")
-                        }
-                    )
-
-                    // v3: Command-side enrollment steps are inline while not enrolled.
-                    assertTrue(visible("On the Command computer"))
-                    assertTrue(visible("Paste the private credential"))
+                    assertTrue(visible("Pairing code"))
+                    assertFalse(visible("Compare this phone ID"))
                     // Contact state is shown on Manage access & trust (removed from Command access).
                     openNativeScreen(activity, "Manage Command access")
                     settle()
@@ -231,13 +232,85 @@ class CommandEnrollmentUiTest {
         }
     }
 
+    /** Invalid short codes keep actionable feedback and focus at the field. */
+    @Test
+    fun pairingInputShowsInlineFeedbackAndEnforcesEightCharacters() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<TrackingApp>()
+        app.repository.settings("Alpha", "Alpha", "http://192.168.1.10:8080", 10)
+        app.repository.edit { it.copy(controlAuthority = null, controlEnrollment = null, controlDisabled = false) }
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        app.activityVisible = false
+        val root = activity.findViewById<ViewGroup>(android.R.id.content)
+        try {
+            settle()
+            openNativeScreen(activity, "Command access")
+            settle()
+            val density = activity.resources.displayMetrics.density
+            fun layout() {
+                root.measure(
+                    View.MeasureSpec.makeMeasureSpec((360 * density).toInt(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec((800 * density).toInt(), View.MeasureSpec.EXACTLY),
+                )
+                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+            }
+            fun button(label: String) = nativeViews(root).filterIsInstance<Button>().single { it.isShown && it.text == label }
+            val input = nativeViews(root).filterIsInstance<EditText>().single { it.hint == "8 characters" }
+            fun shownError() = nativeViews(root).filterIsInstance<TextView>().filter {
+                it !is Button && it !is EditText && it.isShown && it.text.isNotEmpty() &&
+                    it.currentTextColor == activity.getColor(R.color.danger) && it.text.toString() != "Emergency SOS" &&
+                    !it.text.startsWith("Hold")
+            }
+            val message = "Enter the eight characters shown in Command."
+            for (value in listOf("", "AB01", "AAAAAAA", "OOOOOOOO", "LLLLLLLL", "12345678")) {
+                input.setText(value)
+                repeat(2) {
+                    button("Continue").performClick()
+                    settle()
+                    layout()
+                    val error = shownError().single()
+                    assertEquals(message, error.text.toString())
+                    assertTrue(error.height > 0)
+                    assertTrue(error.getGlobalVisibleRect(android.graphics.Rect()))
+                    assertTrue(input.hasFocus())
+                    assertEquals(value, input.text.toString())
+                    assertNull(app.repository.state().controlEnrollment)
+                }
+            }
+            assertTrue(PairingClient.validCode("rk7m4h2q"))
+            assertFalse(input.isSaveEnabled)
+            input.setText("RK7M4H2Q-extra")
+            assertEquals("RK7M4H2Q", input.text.toString())
+            assertFalse(nativeViews(root).filterIsInstance<Button>().any { it.isShown && it.text == "Copy phone ID" })
+        } finally {
+            controller.pause().stop().destroy()
+            app.finishForTests()
+        }
+    }
+
+    @Test
+    fun credentialNormalizationKeepsTheCanonicalWireFormat() {
+        val phone = "48535e1c-4c24-4f06-ab8b-4c89c2ff3a8a"
+        val a = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"
+        val e = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"
+        val k = "0123456789abcdef".repeat(4)
+        val good = "gnss1:$a:$phone:$e:$k"
+        assertEquals(good, ControlCrypto.normalizeCredential(" ${good.uppercase().chunked(5).joinToString("\n")} \u200D"))
+        val valid = ControlCrypto.checkCredential(good.uppercase(), phone) as ControlCrypto.CredentialCheck.Valid
+        assertEquals(ControlCredential(a, phone, e, k), valid.credential)
+        assertEquals(ControlCredential(a, phone, e, k), ControlCrypto.parseCredential(" $good\n"))
+        // Never shortened: a 63- or 65-hex secret is rejected.
+        assertTrue(ControlCrypto.checkCredential(good.dropLast(1), phone) is ControlCrypto.CredentialCheck.Invalid)
+        assertTrue(ControlCrypto.checkCredential(good + "0", phone) is ControlCrypto.CredentialCheck.Invalid)
+    }
+
     @Test
     fun enrollmentLayoutsScrollAndKeepPrivateDraftFocusAtLargeText() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<TrackingApp>()
         try {
             app.repository.state()
             for (night in listOf(false, true)) for ((width, height) in
-                listOf(360 to 800, 800 to 360)) {
+                listOf(390 to 800, 800 to 390)) {
                 app.getSharedPreferences("appearance", 0).edit().putBoolean("night", night).commit()
                 org.robolectric.RuntimeEnvironment.setQualifiers(
                     "w${width}dp-h${height}dp-${if(width>height) "land" else "port"}"
@@ -245,7 +318,7 @@ class CommandEnrollmentUiTest {
                 @Suppress("DEPRECATION")
                 app.resources.updateConfiguration(
                     android.content.res.Configuration(app.resources.configuration).apply {
-                        fontScale = 1.5f
+                        fontScale = 2f
                     },
                     app.resources.displayMetrics,
                 )
@@ -257,7 +330,7 @@ class CommandEnrollmentUiTest {
                     fun root() = controller.get().findViewById<ViewGroup>(android.R.id.content)
                     val field =
                         nativeViews(root()).filterIsInstance<EditText>().single {
-                            it.hint == "Paste Command credential"
+                            it.hint == "8 characters"
                         }
                     field.setText("draft")
                     field.requestFocus()
@@ -277,7 +350,7 @@ class CommandEnrollmentUiTest {
                     settle()
                     val restored =
                         nativeViews(root()).filterIsInstance<EditText>().single {
-                            it.hint == "Paste Command credential"
+                            it.hint == "8 characters"
                         }
                     assertTrue(restored.isShown)
                     assertEquals("", restored.text.toString())

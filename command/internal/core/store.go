@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
@@ -81,6 +82,9 @@ type SOSAlert struct {
 	GNSS         string  `json:"gnss_status"`
 	Freshness    string  `json:"location_freshness"`
 	Acknowledged *string `json:"operator_acknowledged_at"`
+	// PhoneNotice records whether the #87 acknowledgement notice was queued for
+	// the phone (queued, phone_not_enrolled or phone_control_storage_full).
+	PhoneNotice string `json:"operator_ack_phone_notice,omitempty"`
 }
 
 func alertFrom(m Message, received string) SOSAlert {
@@ -128,6 +132,7 @@ type State struct {
 	Provisional                  []Point            `json:"provisional_points,omitempty"`
 }
 type Store struct {
+	pairing              pairRuntime
 	saveMu               sync.Mutex
 	presentationDone     chan struct{}
 	walBudget            int64
@@ -160,6 +165,26 @@ type Store struct {
 	projectionRaw        map[string]*rawCursor
 	projectionByteBudget int
 	projections          map[string]*ProjectionCache
+	enhancedMap          bool
+	// previewTiles is read on every dashboard response (CSP), so it must
+	// never wait on the ingestion mutex.
+	previewTiles atomic.Value // string
+}
+
+// SetEnhancedMapEnabled records the operator's launch-time opt-in to enhanced
+// (Format 2 / MapLibre) LIVE rendering. Default off: without the flag every
+// behaviour is exactly the legacy experience. Set once at startup before
+// serving; read-only afterwards.
+func (s *Store) SetEnhancedMapEnabled(enabled bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.enhancedMap = enabled
+}
+
+func (s *Store) enhancedMapEnabled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.enhancedMap
 }
 
 var ErrConflict = errors.New("identity conflict")
@@ -217,6 +242,9 @@ func Open(path string) (*Store, error) {
 	if err = s.initControl(); err != nil {
 		return fail(err)
 	}
+	if err = s.initPairing(); err != nil {
+		return fail(err)
+	}
 	state := State{Authority: id(), Policy: DefaultPolicy(), Devices: map[string]*Device{}, Points: []Point{}, Decisions: []Decision{}}
 	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS offline_maps (id TEXT PRIMARY KEY, source TEXT NOT NULL, data BLOB NOT NULL, created TEXT NOT NULL)`); err != nil {
 		return fail(err)
@@ -231,6 +259,22 @@ func Open(path string) (*Store, error) {
 		return fail(err)
 	}
 	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS offline_map_transfers(map_id TEXT PRIMARY KEY REFERENCES offline_maps(id),data TEXT NOT NULL)`); err != nil {
+		return fail(err)
+	}
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS offline_map_tiles (
+ map_id TEXT NOT NULL REFERENCES offline_maps(id), product TEXT NOT NULL,
+ z INTEGER NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL,
+ data BLOB NOT NULL, sha TEXT NOT NULL,
+ PRIMARY KEY(map_id,product,z,x,y)) WITHOUT ROWID`); err != nil {
+		return fail(err)
+	}
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS offline_map_pins (
+ map_id TEXT NOT NULL, revision TEXT NOT NULL, kind TEXT NOT NULL, created TEXT NOT NULL,
+ PRIMARY KEY(map_id,revision,kind))`); err != nil {
+		return fail(err)
+	}
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS offline_map_jobs (
+ id TEXT PRIMARY KEY, mode TEXT NOT NULL, state TEXT NOT NULL, updated TEXT NOT NULL)`); err != nil {
 		return fail(err)
 	}
 	if err = sourceSchema(&Store{db: db}); err != nil {
@@ -426,6 +470,8 @@ func Open(path string) (*Store, error) {
 func (s *Store) Close() error {
 	s.closeOnce.Do(func() {
 		close(s.stop)
+		s.stopPreparation()
+		s.stopLegacyAcquisition()
 		<-s.done
 		<-s.presentationDone
 		if s.viewDB != nil {
@@ -916,11 +962,18 @@ func (s *Store) AcknowledgeSOS(device, event string) error {
 		if a.Acknowledged != nil {
 			return nil
 		}
-		at := s.Now().UTC().Format(wireTime)
+		now := s.Now()
+		at := now.UTC().Format(wireTime)
 		a.Acknowledged = &at
 		st.ReceiptVersion++
 		if err = writeEvidence(tx, Evidence{At: at, Kind: "sos_operator_acknowledged", Device: a.Device,
 			SOSRef: sosRef(a.Event), SOSAcknowledged: &at, FirstReceived: a.Received}); err != nil {
+			return err
+		}
+		// #87: the phone notice is queued in this same transaction, or the reason
+		// it cannot be sent is recorded. It never makes the acknowledgement fail.
+		// s.mu is already held: never call controlLocal from here.
+		if err = s.queueSOSAcknowledgement(tx, st.Authority, a, now); err != nil {
 			return err
 		}
 		if err = saveReceiptState(tx, st); err != nil {
@@ -1008,6 +1061,11 @@ func (s *Store) actionModeOwned(action, mode, token, epoch, operatorAt string, b
 			if r != nil {
 				b, _ := json.Marshal(r)
 				if _, err := tx.Exec("INSERT INTO retired VALUES(?,?)", r.ID, string(b)); err != nil {
+					return err
+				}
+				// Release the unsaved recording's enhanced revision pins (#96);
+				// frozen snapshots hold their own saved-kind copies.
+				if _, err := tx.Exec(`DELETE FROM offline_map_pins WHERE kind=?`, "rec:"+r.ID); err != nil {
 					return err
 				}
 			}

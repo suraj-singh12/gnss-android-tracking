@@ -72,7 +72,10 @@ class V46RefinementTest {
             assertFalse("A retryable attempt is not shown as a Tracking failure", texts(a).any { it.contains("Wi-Fi unavailable") })
             assertFalse(texts(a).contains("Command offline"))
             assertTrue(texts(a).contains("Not set up") || texts(a).contains("Unreachable"))
-            assertFalse(texts(a).any { it.contains("Received") })
+            // #87: the pending step is labelled "Received by Command"; nothing may claim receipt
+            // or acknowledgement while the SOS is still waiting.
+            assertFalse(texts(a).any { it.startsWith("SOS received") || it.contains("acknowledged by an operator") })
+            assertTrue(texts(a).any { it.startsWith("Waiting for Command receipt") || it.startsWith("Waiting until Command receives") })
             // A paused receiver is a genuine problem and stays visible.
             withContext(Dispatchers.IO) { app.repository.pauseReceiver("Receiver rejected configuration", app.repository.state().endpointGeneration) }
             until { texts(a).contains("Receiver rejected configuration") }
@@ -132,7 +135,7 @@ class V46RefinementTest {
     }
 
     @Test
-    fun deliveredSosCardExpiresOnItsDeadlineWithoutADatabaseEmission() = runBlocking {
+    fun deliveredSosCardSurvivesTheFormerDeadlineWithoutADatabaseEmission() = runBlocking {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         try {
             val a = controller.get()
@@ -143,9 +146,11 @@ class V46RefinementTest {
                 app.repository.dao.updateRow(app.repository.dao.row(row.sequence)!!.copy(deliveredAt = "2026-11-22T00:00:00Z"))
             }
             until { texts(a).any { it.startsWith("Raised ") } }
-            // No further outbox write: only the scheduled deadline can hide the card.
-            until { texts(a).none { it.startsWith("Raised ") } }
-            assertTrue("Needs attention returns once the card is gone", texts(a).contains("Add a Command address"))
+            // Pass the old 30-minute deadline while the outbox stays quiet.
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(4))
+            settle()
+            assertTrue(texts(a).any { it.startsWith("Raised ") })
+            assertTrue(texts(a).contains("SOS received · ACK not shown on phone"))
         } finally {
             controller.pause().stop().destroy()
         }
@@ -182,7 +187,7 @@ class V46RefinementTest {
             @Suppress("UNCHECKED_CAST") val navigate = field(a, "navigateTo") as (String) -> Unit
             for ((old, owner) in listOf("Storage health" to "SAVED DATA & SYNC", "Transfer recovery" to "SAVED DATA & SYNC",
                 "GNSS details" to "Diagnostics", "Command contact" to "Diagnostics",
-                "Identity & verification details" to "Compare this phone ID")) {
+                "Identity & verification details" to "PAIR THIS PHONE")) {
                 navigate(old)
                 settle()
                 assertTrue("$old → $owner", texts(a).contains(owner))
@@ -200,11 +205,11 @@ class V46RefinementTest {
             openNativeScreen(a, "Manage Command access")
             settle()
             val buttons = shown(a).filterIsInstance<Button>().map { it.text.toString() }
-            assertTrue(buttons.toString(), buttons.contains("Copy phone ID"))
+            assertFalse(buttons.toString(), buttons.contains("Copy phone ID"))
             assertFalse("Destructive access actions only after enrollment: $buttons",
                 buttons.any { it == "Disable remote control" || it == "Re-enroll Command" })
-            assertTrue(texts(a).contains("Compare this phone ID"))
-            assertEquals("Only the private credential is editable before enrollment", listOf("Paste Command credential"),
+            assertTrue(texts(a).contains("Pairing code"))
+            assertEquals("Only the short code is editable before enrollment", listOf("8 characters"),
                 shown(a).filterIsInstance<android.widget.EditText>().map { it.hint.toString() })
 
             openNativeScreen(a, "Diagnostic tools")

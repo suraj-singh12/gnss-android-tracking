@@ -281,7 +281,15 @@ internal class VisualCapture(private val profile: String) {
     /** Writes the PNG and returns the SHA-256 of its raw ARGB pixels. */
     fun write(name: String, view: View): String {
         val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(image))
+        // Scroll indicators are a transient fade animation, not app design: a capture taken
+        // mid-fade has a partly transparent thumb whose blended pixels vary by host (#90, night
+        // command-access). Draw without them; layout and geometry are unaffected.
+        val bars = nativeViews(view).filter { it.isVerticalScrollBarEnabled || it.isHorizontalScrollBarEnabled }
+            .map { Triple(it, it.isVerticalScrollBarEnabled, it.isHorizontalScrollBarEnabled) }
+        bars.forEach { (v, _, _) -> v.isVerticalScrollBarEnabled = false; v.isHorizontalScrollBarEnabled = false }
+        try { view.draw(Canvas(image)) } finally {
+            bars.forEach { (v, vertical, horizontal) -> v.isVerticalScrollBarEnabled = vertical; v.isHorizontalScrollBarEnabled = horizontal }
+        }
         File(dir, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val buffer = java.nio.ByteBuffer.allocate(image.byteCount)
         image.copyPixelsToBuffer(buffer)

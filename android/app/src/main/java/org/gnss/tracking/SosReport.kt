@@ -67,7 +67,8 @@ fun sosReport(entries: List<DiagnosticEntry>, ioFailures: Long, dropped: Long): 
                 verdict(
                     "Operator ACK persisted",
                     null,
-                    reason = "Command-only state; no phone return channel",
+                    reason =
+                        "Command is the authority; the phone shows it only after an authenticated Command notice (Command access history). Use Command report",
                 ),
                 verdict(
                     "SOS survived restart",

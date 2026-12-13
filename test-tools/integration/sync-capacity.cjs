@@ -4,6 +4,8 @@
 const assert = require("node:assert/strict"), fs = require("node:fs"), os = require("node:os"), path = require("node:path"), net = require("node:net");
 const {spawn, spawnSync} = require("node:child_process"), {once} = require("node:events");
 const {chromium} = require(process.env.GNSS_PLAYWRIGHT_MODULE || "playwright");
+const preparationMode = process.env.GNSS_SYNC_PREPARATION;
+const preparation = preparationMode && require("./preparation-profile.cjs");
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname,"../../protocol/fixtures/history-batch-v1/request.json"))).messages[0];
 const phones = Number(process.env.GNSS_SYNC_DEVICES || 20), samples = Number(process.env.GNSS_SYNC_SAMPLES || 600), days = Number(process.env.GNSS_SYNC_DAYS || 7);
 const budget = Number(process.env.GNSS_SYNC_MAX_RECORDS || 2000000);
@@ -34,6 +36,7 @@ async function port(){const s=net.createServer();s.listen(0,"127.0.0.1");await o
 async function wait(check,timeout=60000,interval=50){const end=Date.now()+timeout;while(Date.now()<end){if(await check())return;await new Promise(r=>setTimeout(r,interval));}throw Error("Timed out waiting for acceptance state");}
 function sample(){
  if (!command) return;
+ if (report.preparation?.cold?.preparation_ms !== undefined) preparation.measure(command.pid, database, report.preparation);
  try{const text=fs.readFileSync(`/proc/${command.pid}/status`,"utf8"),m=text.match(/^VmRSS:\s+(\d+)/m);if(m)report.peak_command_rss_bytes=Math.max(report.peak_command_rss_bytes,Number(m[1])*1024);}catch{}
  for(const [file,key] of [[database,"peak_db_bytes"],[database+"-wal","peak_wal_bytes"]])try{report[key]=Math.max(report[key],fs.statSync(file).size);}catch{}
  if ((report.peak_db_bytes+report.peak_wal_bytes>diskBudget || report.peak_command_rss_bytes>rssBudget) && !report.blocked) {
@@ -57,8 +60,15 @@ c.rollback();c.close()`,database],{encoding:"utf8"});assert.equal(inspected.stat
  const estimatedRecords=(phones+(phones>=20?1:0))*samples;
  report.configured_db_wal_budget_bytes=configuredDiskBudget;report.available_disk_bytes=availableDiskBytes;report.minimum_free_space_fraction=0.2;report.db_wal_budget_bytes=diskBudget;report.command_rss_budget_bytes=rssBudget;
  if(estimatedRecords*7400>diskBudget){report.blocked=true;throw Error("Preflight resource budget: measured smoke cost ~7400 SQLite bytes/observation exceeds selected DB budget. Use suitable storage and raise explicit budgets; this case is NOT verified.");}
- const phone=`http://127.0.0.1:${await port()}`,local=`http://127.0.0.1:${await port()}`;
- command=spawn(process.env.GNSS_COMMAND_BINARY,["-db",database,"-ingest-listen",phone.slice(7),"-dashboard-listen",local.slice(7)],{stdio:["ignore","ignore",fs.openSync(path.join(work,"command.log"),"w")],env:{...process.env,GOMAXPROCS:"2",GOMEMLIMIT:process.env.GNSS_COMMAND_MEMLIMIT||"768MiB"}});
+ let phone=`http://127.0.0.1:${await port()}`,local=`http://127.0.0.1:${await port()}`;
+ const commandEnv={...process.env,GOMAXPROCS:"2",GOMEMLIMIT:process.env.GNSS_COMMAND_MEMLIMIT||"768MiB"};
+ if(preparation){
+  const replay=await preparation.fixture(preparationMode,work,wait,commandEnv);
+  ({command,phone,local,profile:report.preparation}=replay);
+  await preparation.prepare(local,report.preparation,"cold",wait);
+ }else{
+  command=spawn(process.env.GNSS_COMMAND_BINARY,["-db",database,"-ingest-listen",phone.slice(7),"-dashboard-listen",local.slice(7)],{stdio:["ignore","ignore",fs.openSync(path.join(work,"command.log"),"w")],env:commandEnv});
+ }
  timer=setInterval(sample,100);
  await wait(async()=>{try{return(await fetch(phone+"/api/v1/capabilities")).ok}catch{return false}});
  const control=await require("./recording-control.cjs").recordingPost(local,{action:"start",mode:"from_beginning"},browser);assert.equal(control.status,200,await control.text());
@@ -95,6 +105,8 @@ c.rollback();c.close()`,database],{encoding:"utf8"});assert.equal(inspected.stat
    if(phones>=20&&!lateStarted&&active>=10){lateStarted=true;report.late_join_active_http=active;report.late_join_acknowledged_history=completed;late=drain(phones+1);late.catch(()=>{});}
   }
  }
+ const concurrentPreparation=preparationMode==="active" ? preparation.prepare(local,report.preparation,"warm",wait) : null;
+ concurrentPreparation?.catch(()=>{});
  const began=performance.now(),drains=Array.from({length:phones},(_,i)=>drain(i+1));
  const drainCompletion=Promise.all(drains).then(async()=>{if(late)await late;return performance.now()});drainCompletion.catch(()=>{});
  await wait(()=>active>=Math.min(phones,5));
@@ -104,7 +116,7 @@ c.rollback();c.close()`,database],{encoding:"utf8"});assert.equal(inspected.stat
   // Small transfers may finish before eight UI polling cycles: disclose that.
   const fraction=Math.floor((phones+(phones>=20?1:0))*samples*event/8);
   await wait(()=>completed>=fraction,1800000);
-  (report.priority_probe_progress||=[]).push({event,history_durably_acked:completed,outstanding_history_http:active});
+  (report.priority_probe_progress||=[]).push({event,history_durably_acked:completed,outstanding_history_http:active,preparation_stage:report.preparation?.warm?.stage});
   const live=observation(1,samples+1+event*2,true);live.observation.observation_sequence=samples+1+event;live.fix.longitude=(samples+1+event)*5/6371008.8*180/Math.PI;const sos=structuredClone(live);sos.type="sos";sos.sequence++;sos.message_id=identity(sos.sequence);delete sos.observation;sos.fix=null;sos.health.gnss_status="no_fix";sos.sos={event_id:sos.message_id,triggered_at:sos.captured_at};
   report.priority_inflight_history_max=Math.max(report.priority_inflight_history_max||0,active);
   liveRTT.push(await send(live));const ack=await send(sos);sosRTT.push(ack);const receipt=performance.now();
@@ -114,6 +126,7 @@ c.rollback();c.close()`,database],{encoding:"utf8"});assert.equal(inspected.stat
   await new Promise(r=>setTimeout(r,100));
  }
  const historyFinishedAt=await drainCompletion;
+ await concurrentPreparation;
  report.transfer_including_durable_receipt_ms=historyFinishedAt-began;report.devices_including_late=expected.size;
  if(phones>=20)assert(lateStarted&&report.late_join_active_http>=10,"21st must join with actual HTTP requests outstanding");
  report.reconstruction_measurement="Residual wait after history and fresh-priority/browser probes; reconstruction also overlaps transfer";

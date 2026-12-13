@@ -22,7 +22,16 @@ Approved overrides of earlier #39/V4.6 rules:
 - **Titles:** root destinations show a large page title (no "GNSS Tracker" brand bar,
   "G" badge or "Operator device" line). Nested pages keep Back plus the page title.
 - **Bottom navigation** uses icon + label tabs: Tracking · Settings · Diagnostics.
-- **Sync now** lives in the Delivery list and is shown only while data is waiting.
+- **Sync now** lives in the Delivery card and stays mounted at a fixed size (#125): disabled
+  while nothing is eligible, enabled for eligible history or resume, and reading "Syncing…"
+  or "Waiting for Command" while the Sender's manual drain is active. Saved data & sync
+  offers "Continue in background" when that drain lacks a foreground service.
+- **Command alerts** arrive on Tracking as one warning-tinted cue row directly above the
+  status card (below any SOS card): "Command alert" / "Urgent alert", the message, and
+  "Open", "N new" or "Read" (#125). Opening the alert dialog or record advances the cue
+  through unread alerts, urgent first. Stop output, Acknowledge and Close keep their
+  separate meanings. The cue clears once the recipient has acknowledged all pending
+  alerts. The records stay in Diagnostics → Activity → Alerts.
 - **Diagnostics** sub-pages become the Health / Activity / Tools segments. Old routes
   (Saved data & sync, Diagnostic tools, Command Instructions, Phone Alerts, SOS event
   history) open the owning segment.
@@ -36,9 +45,12 @@ Fresh / Stale / Unavailable / Stopped, Accuracy, Last fix, Battery). **Delivery*
 Command status (`Not set up` / `Not checked yet` / `Reachable` / `Unreachable` from
 `Sender.commandReachable` only), then On phone → Delivered (real Room counts; Delivered means
 Command ACK), one short line (Last ACK time, No ACK yet, or Sends automatically when reachable),
-and Sync now only while data waits. Saved data & sync keeps the full list. While SOS is active, a card shows three separate checkpoints:
-Saved on phone, Delivered to Command, Acknowledged by an operator. Delivery is never shown
-as human acknowledgement. Fresh/Stale uses `max(30 s, 2 × interval)`.
+and the always-mounted Sync now. Saved data & sync keeps the full list. While an SOS has no applied operator
+acknowledgement for that exact event (#125; receipt, sync and elapsed time never clear it), a card shows three separate checkpoints:
+Saved on phone, Received by Command, Acknowledged by an operator (#87). Receipt is never shown
+as human acknowledgement; the operator step completes only after an applied Command
+`sos_acknowledged` notice and otherwise says "Not yet", "Not shown on this phone — enroll…"
+or "Waiting until Command receives the SOS". Fresh/Stale uses `max(30 s, 2 × interval)`.
 
 **Settings** is a short grouped list with current values: Party & Command (address,
 party name) · Command access (Not enrolled / Enrolled / Disabled) · Tracking policy
@@ -52,13 +64,21 @@ issues; burgundy for Emergency; neutral for Appearance) (Issue #73):
   fields); Save / Cancel appear only when a field differs from the saved value.
 - *Command access* (`FLAG_SECURE`): a status group (Status pill, Authenticated contact
   when enrolled or disabled, Saved Command address when not enrolled). Not enrolled:
-  **Enroll this phone** group with three numbered steps (phone ID shown once, monospaced,
-  with Copy phone ID) and the private credential, **Review & authorize** → review dialog
-  → Authorize, then a Trust group (Last verified response, About trust disclosure). When
+  **Pair this phone** group with one eight-character code field, inline feedback and
+  **Continue**. Command approves the claimant in Phone controls before Android opens
+  the named Command review dialog. Android's **Authorize Command** confirms the binding,
+  and **Check status** checks a pending authorization after an interrupted reply (#118).
+  Next is a Trust group (Last verified response, About trust disclosure). When
   enrolled the trust rows and **Recheck** join the status group, and an **Identity** group
   shows each ID once (monospaced, full width, Copy) plus the saved address. One
-  **Evidence & rejection reasons** disclosure. **Change access** rows (Re-enroll, Disable,
-  each confirmed) appear only when an enrollment exists or access is disabled.
+  **Evidence & rejection reasons** disclosure (#90): a list row whose subtitle summarises
+  security rejections; expanded, its peer rows are *Last authenticated instruction or
+  result* and one row per canonical rejection reason (plain title, code, count, latest
+  `d MMM · HH:mm UTC`) that opens the existing Activity record sheet, or *Security
+  rejections · None*; the trust note is a footer. Facts with their own rows on the page
+  (IDs, address, contact state, last verified response) are not repeated there. **Change access** rows
+  appear when an enrollment exists or access is disabled. Pairing again confirms replacement
+  in the review. Disable retains its explicit confirmation.
 - *Tracking policy*: segmented reporting interval 5 / 10 / 30 / 60 s / Custom (5–86 400 s
   in multiples of 5, inline error under the Seconds field) with its own Save bar; Storage
   (Adaptive storage switch; saving/fallback status only when it is not plain ON/OFF);
@@ -331,7 +351,8 @@ SOS requires a continuous 1.2-second hold with progress/haptic feedback, or its
 TalkBack long-click action. Ordinary
 taps explain activation without saving an event. The opt-in triple Volume Up trigger
 remains foreground-only; screen lock/other apps are unsupported. Phone receipt does
-not imply human ACK; human acknowledgement remains Command-only.
+not imply human ACK; human acknowledgement remains Command-owned and reaches enrolled
+phones only as an authenticated notice (#87).
 
 ## Command workspace
 
@@ -346,6 +367,8 @@ labels, SOS attention and track visibility. Centre: dominant geographic canvas w
 live, historical, provisional and diagnostic raw layers. Right: selected party's
 coordinates, original observation time, accuracy, last contact, battery, queue state,
 qualified distance and reporting override. Technical evidence is in a disclosure.
+Accuracy is shown to one decimal place (`±9.9 m`, #125) wherever an operator reads it; the
+stored measurement, exports and quality thresholds keep full precision.
 
 Persistent compact recording rail has Start, Pause/Resume, separate Save and final Stop, with both start modes. Stop retains a durable Save/Discard choice. Save requires a name and at least one party; excluded identities remain participation metadata. Day/Night references are preserved in [`docs/design/issue27/`](https://github.com/suraj-singh12/gnss-android-tracking/tree/v1.0.0/docs/design/issue27/).
 Duration is supplied by Command's backend recording windows. Quality dialog exposes
@@ -437,8 +460,10 @@ The individual party shortcut opens the same shared control dialog. Legacy repor
 forms remain for unenrolled v1 peers; enrolled phones use authenticated controls.
 No historical recording/import/Travel Back object can issue live instructions.
 
-Android Settings reuses endpoint/enrollment and adds explicit private provisioning,
-visible phone UUID and local Disable. Diagnostics → Command Instructions uses the
+Command's **Enrollment** tab creates a short code and reviews the requesting phone.
+Android Settings uses its saved endpoint and asks the operator to authorize the
+named Command. Technical identity and local Disable remain in Command access.
+Diagnostics → Command Instructions uses the
 same canonical Room journal for chronological stages, filter/expand/copy and ZIP.
 Security-denied attempts carry local event IDs; absent offline commands have no
 invented phone record. Existing Tracking and SOS geometry/behavior stays intact;
@@ -462,6 +487,34 @@ there is no per-row Use or Reuse button. Network/resource details are expandable
 while approval amounts and missing coverage remain visible. Retry Missing,
 Save & Use and Cancel preserve verified data. The toolbar Layers dialog remains
 independent and distinguishes available/hidden/visible/processing failure.
+
+### Get a Map, both map modes — Issue #111, operator approval 9 December 2026
+
+Approved design: `evidence/issue-111-design/PROPOSAL.md` (branch
+`evidence/issue-111-design`), with the operator's final decision to apply all six
+improvements to the legacy default and the `-enhanced-map` launch alike. One flow,
+two pipelines (`command/web/getmap.js` presents both; formats and engines stay apart):
+
+- **Location:** one search field (Enter or Search); results are rows with name and
+  wrapped context; typed coordinates set the centre directly.
+- **Preview:** the planned geodesic boundary to scale on OSM Standard tiles for the
+  visible viewport only (launch option `-map-preview-tiles`), labelled *Preview only ·
+  online map, not part of the download*, attribution bottom-right, scale bar. Offline or
+  disabled: the boundary stays on the grid with a one-line reason. Never an empty box.
+- **Download size card:** one total with its parts and what is already on this Command;
+  the primary button carries the size (`Download map · about 412 MB`). Legacy is titled
+  *Estimated download* and lists Overpass and the regional fallback separately; an
+  estimate is never called an upper bound.
+  That press is the only approval; the allowance is the 1 GB per-map ceiling.
+- **Progress card:** one segmented bar (green done, orange active filled by real bytes,
+  grey waiting; striped step for processing without a byte count) and a legend row per
+  part. Over-estimate says so without prompting. Footer primary becomes *Stop download*.
+- **Completion:** switch to My Maps, green *Map download finished* banner above the list,
+  new row outlined and tagged *New*; the active map is unchanged.
+- **Failure:** stays on Get a Map; red card with the plain cause, what was kept and folded
+  technical details; footer primary *Retry* (no new approval while the area is unchanged).
+- The terrain toggle is legacy-only. The former enhanced setup box, approval escalation
+  and *Use this map now* are retired.
 
 ## Issue #39 native Android redesign
 

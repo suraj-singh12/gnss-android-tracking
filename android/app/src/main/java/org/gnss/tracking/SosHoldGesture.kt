@@ -31,6 +31,9 @@ internal class SosHoldGesture(
     private var heldKey: Int? = null
     private var started = 0L
     private var completed = false
+    // A completed touch hold may be reset (e.g. return to Tracking) before the finger lifts;
+    // that release must not become an ordinary click.
+    private var releaseAfterCompletion = false
     private var accessibilityPending = false
     private var accessibilityConsumed = false
     private var cancelTouch = false
@@ -78,7 +81,8 @@ internal class SosHoldGesture(
                     button.text =
                         if (accessibleAttempt) "SOS activation requested"
                         else "SOS activated · saving locally"
-                    button.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    // Success haptics follow the durable save (SosSuccessFeedback), not completion.
+                    releaseAfterCompletion = pointer != null
                     activate()
                 } else handler.postDelayed(this, 25)
             }
@@ -248,6 +252,7 @@ internal class SosHoldGesture(
                     return true
                 }
                 cancel()
+                releaseAfterCompletion = false
                 if (!eligible() || event.pointerCount != 1) return true
                 pointer = event.getPointerId(0)
                 started = SystemClock.uptimeMillis()
@@ -273,7 +278,8 @@ internal class SosHoldGesture(
             MotionEvent.ACTION_CANCEL,
             MotionEvent.ACTION_OUTSIDE -> cancel()
             MotionEvent.ACTION_UP -> {
-                val wasCompleted = completed
+                val wasCompleted = completed || releaseAfterCompletion
+                releaseAfterCompletion = false
                 cancel()
                 if (!wasCompleted) button.performClick()
             }
@@ -315,5 +321,45 @@ internal class SosHoldGesture(
 
     companion object {
         const val HOLD_MS = 1200L
+    }
+}
+
+/**
+ * The single SOS success vibration for every trigger (#91). It is a dedicated vibration through
+ * the system Vibrator (manifest VIBRATE permission), not view touch feedback, so Android's
+ * touch-feedback setting does not switch it off. Callers run it only after a new SOS is durably
+ * saved on the phone. Ringer/DND, OEM settings and hardware can still suppress or weaken it.
+ */
+internal object SosSuccessFeedback {
+    /** Two firm pulses: 220 ms on, 120 ms off, 220 ms on (560 ms total). */
+    val PATTERN_MS = longArrayOf(0, 220, 120, 220)
+
+    /** Test-only observer; production vibration never depends on it. */
+    internal var performedForTests: ((View) -> Unit)? = null
+
+    fun perform(view: View) {
+        performedForTests?.invoke(view)
+        val context = view.context
+        val vibrator =
+            if (Build.VERSION.SDK_INT >= 31)
+                context.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+            else @Suppress("DEPRECATION") context.getSystemService(android.os.Vibrator::class.java)
+        if (vibrator == null || !vibrator.hasVibrator()) return
+        val effect = android.os.VibrationEffect.createWaveform(PATTERN_MS, -1)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33)
+                vibrator.vibrate(
+                    effect,
+                    android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_ALARM),
+                )
+            else
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(
+                    effect,
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                        .build(),
+                )
+        }
     }
 }

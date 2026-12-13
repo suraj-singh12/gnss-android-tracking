@@ -19,7 +19,95 @@ circle. Before a plan exists the preview shows a labelled *Map preview* empty st
 a failed or unsupported plan shows its reason instead of a blank canvas. Longitude wraps at the antimeridian. A request reaching the poles or outside
 Web Mercator coverage receives a specific refusal, without truncation.
 
-Acknowledge the initial 5 MB allowance, then **Preview & Download**. The primary action validates the local geographic plan before acquisition; Preview remains available in coverage details. The cumulative network allowance starts at **5,000,000 bytes per logical job**, across vectors, DEM, source discovery, errors, retries and fallback. Actual sizes may be unknown; an oversized announced response stops before its body is read, and unknown responses stop at the allowance. Additional explicit approval is required before escalation. Preparation automatically reuses verified exact geographic chunks and covering indexed sources, then tries bounded Overpass (OSM ways only) and independent Skadi/HGT terrain. A valid empty OSM response is successfully acquired sparse
+### Get a Map experience (both map modes, #111)
+
+The same Get a Map flow serves the default (legacy, Format 1) launch and the
+`-enhanced-map` (Format 2) launch; only the acquisition pipeline behind it differs.
+
+1. **Location.** Place search (Enter or **Search**) lists results as rows; choosing one
+   sets the centre. Coordinates typed in the same field (`28.6139, 77.2090`,
+   `28.6139° N, 77.2090° E`, `40.7128 N; 74.0060 W`) set it directly and never reach
+   the search provider. Failures and empty results say so and offer coordinates.
+2. **Geographic preview.** Changing the centre or radius redraws the planned geodesic
+   boundary to scale on OpenStreetMap Standard tiles, fetched by the browser for the
+   visible viewport only, with attribution and a "Preview only" label: the tiles are
+   never stored, prefetched or part of the download ([OSMF Tile Usage
+   Policy](https://operations.osmfoundation.org/policies/tiles/)). Launch with
+   `-map-preview-tiles <https URL template>` to use another source, or
+   `-map-preview-tiles ""` to turn the online preview off. Without internet (or with
+   it off) the boundary stays on the grid with an explanation.
+3. **One approval.** The size card shows the estimated total and its parts. Legacy
+   (`/local/map-estimate`) adds the Overpass attempt for each area not yet on this
+   Command (at most 20 MiB read per area), the regional extract downloaded when
+   Overpass fails (only its remainder if part is kept), and unique uncached terrain
+   sources at their observed average or the remaining bytes of a validator-bound
+   partial. Because an Overpass attempt can be followed by the
+   regional fallback in the same download, the figure is their sum. It is labelled an
+   estimate, not a limit: Overpass usually sends far less and a Retry tries Overpass
+   again. An estimate above 1 GB is not refused in legacy mode; the card says the
+   download would stop at the limit. Enhanced (`/local/map-prepare-estimate`) shows
+   the one-time preparation tools, regional extract, terrain and land cover not yet
+   cached. **Download map · N MB** is the only
+   approval: the dashboard sets the map's transfer allowance to the 1 GB per-map
+   ceiling, so a download that needs more than estimated continues without another
+   prompt and stops only at the hard limit. Disk admission, integrity checks and
+   cancellation are unchanged.
+4. **Progress.** One segmented bar from bytes the job ledger actually received:
+   green done, orange active, grey waiting. Processing steps without byte counts show
+   no percentage. Prior attempts stay in the cumulative total. A retained compressed
+   prefix is shown separately as unverified, and verified local data shows as already
+   on this Command.
+5. **Completion** opens **My Maps** with *Map download finished* and the new map tagged
+   **New**. The active map is not changed; selecting the new row uses it. Source voids
+   or absent products are stated as a coverage limitation.
+6. **Failure** stays on Get a Map with the plain cause, technical detail folded away and
+   **Retry**. Retry continues the unchanged acquisition with the same approval: legacy
+   reuses every completed chunk and resumes an interrupted regional extract; enhanced
+   reuses the verified cache, resumes the extract and resumes the tools download.
+   In both modes, elevation resumes if Skadi still serves the same representation.
+   Changing the area discards the Retry. A legacy job keeps its partial row in My Maps
+   until Retry completes it; nothing incomplete is reported as finished.
+
+The terrain toggle is shown in legacy mode only; enhanced maps always include terrain
+and land cover. Installing preparation tools never switches the mode.
+
+### Vector-first delivery, Command-owned background work and recovery (#124)
+
+Both Legacy and Enhanced modes prioritize delivering a verified, offline-usable basic
+vector map before optional elevation, land cover or richer enrichment gates availability:
+
+- **Command-owned background acquisition:** Legacy jobs run inside Command via
+  `POST /local/maps/{id}/acquire`, `GET /local/maps/{id}/acquire-status`,
+  `POST /local/maps/{id}/acquire-cancel` and `GET /local/map-acquisition-active`
+  (with chunk-level compatibility retained). Enhanced jobs continue to run in Command
+  via `/local/map-prepare*`. Closing or reloading the browser does not stop active work.
+- **Durable restart recovery:** Active and failed job states are persisted in
+  `offline_map_jobs`. On Command restart (`SweepPrepJobRows`), interrupted jobs are
+  marked `paused` (`paused_on_restart: true`) with all verified outputs preserved; the
+  dashboard reattaches and offers **Resume** / **Retry** under the same 1 GB cumulative
+  transfer ledger.
+- **Vector-first readiness & independent basic fallback:** In Legacy mode, vector chunks
+  complete and become usable before terrain downloads; terrain failures keep the verified
+  vector map usable and retry only terrain. In Enhanced mode, Command prioritizes reusing
+  any existing verified basic vector geography for the requested circle without overwriting
+  saved maps; when regional data must download, or when regional catalog/planning, cached-source
+  extraction or Enhanced preparation fails, Command runs a bounded, sequential (concurrency 1),
+  spacing-compliant (10 s) Overpass basic-vector route (up to 25 chunks covering representative
+  1, 5 and 10 km circles, 25 s per-chunk timeout, 6 min total cap) under the same cumulative
+  1 GB transfer ledger. Partial chunk completion is labelled truthfully as partial basic
+  coverage (`basic_coverage: "partial"` with ready/total counts) and kept distinct from
+  Enhanced readiness (`enhanced_ready`). Verified Enhanced MVT vectors publish atomically
+  before terrain and land cover; optional terrain/land-cover failures preserve the published
+  vector revision and allow stage-aware Retry without re-running vector extraction. Published
+  revisions remain immutable so active operator views and historical pins are never broken.
+- **Truthful extraction diagnostics:** Native tool failures preserve exit status,
+  termination reason, elapsed time, pack version, source SHA-256 and bounded stderr tail
+  in expandable **Technical details**. `osmium extract` falls back from `smart` to
+  `complete_ways` on non-disk/non-cancel failures, validates PBF integrity before blaming
+  a regional extract, quarantines only proven-corrupt cached regions, and refuses blind
+  repeated extraction of the exact same deterministically failing source and pack.
+
+Preparation automatically reuses verified exact geographic chunks and covering indexed sources, then tries bounded Overpass (OSM ways only) and independent Skadi/HGT terrain. A valid empty OSM response is successfully acquired sparse
 coverage; missing `elements`, incomplete remarks, malformed geometry, timeouts and
 HTTP errors are failures. On Overpass failure, Command automatically discovers the smallest single covering Geofabrik regional polygon from its machine-readable index and tries its supported `.osm.pbf` extract. Polygon holes/boundaries are checked, not merely overlapping bounding boxes. A larger parent region may be necessary at borders. Unsupported boundary/dateline geometries remain gaps rather than invented coverage. Public providers have no SLA. HTTP 429/503 Retry-After extends the local cooldown; explicit
 retry is required. Skadi retains the existing bounded three-attempt transient retry,
@@ -37,7 +125,8 @@ Retain OSM ODbL and the complete Skadi multi-source notice when redistributing.
 
 Budgets are explicit: 2,048 plan chunks, 256 MiB total chunk assets, 20 MiB/100,000
 coordinates per vector chunk, 257² samples per terrain crop, four verified full HGT
-source files (about 99 MiB) in `<database>.map-cache`, and a 128 MiB free-disk reserve
+source files (about 99 MiB) in `<database>.map-cache`, up to four compressed
+partial files (26 MiB each, with seven-day retention), and a 128 MiB free-disk reserve
 plus 40 MiB working allowance before each acquisition. A large envelope exceeding
 plan/DEM storage bounds is refused with the actual chunk count; there is no preset
 radius substitution. Source transfer sizes are unknown until observed; the preview
@@ -86,8 +175,8 @@ The main Map & Layers dialog shows the active map/completeness and three choices
 Saved Maps selector activates the map. Retry Missing, Export and confirmed Delete
 use that same selection. There is no Reuse button. Legacy rectangles/GeoJSON/DEM
 and provider details remain in disclosures; the Layers toolbar keeps visibility
-independent of availability. **Use saved areas** activates durably committed partial data;
-**Stop download** stops the current request and retains every verified asset.
+independent of availability. Selecting a partial map in My Maps uses its durably
+committed data; **Stop download** stops the current request and retains every verified asset.
 
 The logical-job transfer ledger is an additive `offline_map_transfers` child of the existing map library and
 survives browser loss, retries and Command restart. It reserves at most 32 KiB
@@ -101,10 +190,11 @@ and avoids unaccounted HTTP/2 stream-window buffering. Native wire-level limits
 remain part of field acceptance. Unverified redirects are refused. Regional latest-file redirects are limited to
 two authenticated publisher download hosts with the same dataset path/identity
 (or its dated snapshot); the same cumulative gate applies on every hop. No response
-is drained past consent. Known large fallback announces its **cumulative** required
-allowance; the operator must approve it before retry. Unknown lengths stop at the
-approved cap and request another bounded increase. No fake aggregate percentage or
-ETA. Legacy online previews are limited to 5 MB; use the primary radius path for
+is drained past consent. The API still announces a **cumulative** required allowance
+(HTTP 409) when a job's allowance is too small; the dashboard approves the 1 GB ceiling
+once when the operator presses Download map, so it never needs to escalate. Unknown
+lengths stop at the approved cap. Progress percentages weigh only parts with an
+estimate and say when actual bytes exceed it; there is no ETA. Legacy online previews are limited to 5 MB; use the primary radius path for
 larger approved acquisition. Subsequent legacy DEM uses the same saved-map ledger,
 including its recorded vector source bytes. Source-attempt history retains the latest
 64 records across retry/restart, with an explicit omitted-record count for older history.
@@ -116,10 +206,20 @@ Overpass attempt or redundant allowance approval. Local Overpass cooldown is nev
 classified as an upstream failure that selects a regional fallback. Budgeted Overpass
 uses a 45-second query budget and 70-second HTTP deadline to allow provider queueing;
 legacy synchronous preview keeps its 20/25-second budgets.
-Regional download has a five-minute limit and a one-minute publisher cooldown,
-extended by Retry-After. Overpass retains its ten-second cooldown; Skadi retains
+Regional download is resumable: an interrupted extract keeps its received part
+(`regional-<id>.partial`, with the publisher's validators) and Retry continues with
+an HTTP Range request guarded by If-Range. Only a strong validator is used (RFC 9110
+§13.1.5): a strong ETag, or, when the publisher sends no ETag, a Last-Modified at
+least one second before the response Date. A weak ETag is never sent and makes the
+prefix non-resumable. A changed publisher object restarts from zero. A 206 response
+that does not continue the prefix exactly (start, total, length, URL or ETag) and an
+HTTP 416 discard the partial file, so the next Retry downloads the object again. A transfer receiving nothing
+for 90 seconds stops; the whole transfer is bounded at 55 minutes. Abandoned partial
+files are removed after seven days. A non-success publisher response sets a one-minute
+cooldown, extended by Retry-After. Overpass retains its ten-second cooldown; Skadi retains
 three bounded attempts and its independent six-minute/processing limits. Chunk
-requests/import indexing have a ten-minute deadline. These extensions apply only
+requests have a 60-minute deadline (to fit a slow regional transfer; Stop cancels at
+any time) and import indexing a ten-minute deadline. These extensions apply only
 to local preparation routes, not GNSS ingestion. Regional transfer/indexing requires
 3 GB free-space admission, at most 1 GB total source input, eight verified source
 revisions and 512 MiB supported-way geometry. Full-source indexing retains its
@@ -186,9 +286,36 @@ Issue #28 acceptance evidence is recorded in `docs/ui-acceptance.md`. Linux cros
 and synthetic browser surfaces are not native macOS/Windows or real-provider acceptance.
 
 
+## Enhanced offline map rendering (controlled review)
+
+Enhanced (`version=2`) `.gmap.zip` packages carry typed tile products (vector, DEM,
+landcover, terrain). Their interactive rendering in the LIVE dashboard is restricted
+to controlled review: launch Command with `-enhanced-map` to enable it. Without the
+flag nothing changes — the legacy experience is byte-for-byte the default, and
+enhanced packages can still be imported, exported and deleted but not activated.
+
+With the flag, activating an enhanced map from the existing Maps dialog renders
+vendored offline MapLibre cartography beneath the unchanged operational overlays
+(positions, tracks, accuracy, SOS, selection, labels). The existing camera controls,
+keyboard contract, zoom range, day/night appearance and legacy/blank modes are
+unchanged; the Layers menu gains enhanced-labels (default on) and hillshade switches
+only while an enhanced map is active. All tiles, fonts and logic are embedded or
+served from the same loopback origin — no network access occurs. Incomplete
+coverage, tile loading and WebGL failure are disclosed in the existing status
+surface; WebGL failure falls back to the exact legacy blank-canvas experience.
+
+Recordings made while the enhanced map is active reconstruct the recorded
+cartography in playback and Travel Back: frames pin the immutable map revision
+and carry the exact style evidence, camera and bounded availability record, so
+playback re-renders the real interactive map beneath the frozen operational
+evidence. Geography that was unavailable during capture stays absent in playback
+even when tiles exist locally; deletion of a referenced map revision is refused
+while any recording or Travel Back session references it. Legacy recordings
+replay exactly as before.
+
 ## Build and run
 
-Development requires Go 1.24.7 or newer. From `command`:
+Development uses Go 1.26.12, pinned in command/go.mod. From `command`:
 
 ```sh
 go build -o party-tracker ./cmd/party-tracker
@@ -202,6 +329,40 @@ in the laptop firewall on the trusted field LAN. Use flags to change either bind
 ```sh
 ./party-tracker -ingest-listen :8080 -dashboard-listen 127.0.0.1:8081 -db /path/to/command.sqlite
 ```
+
+### macOS: letting phones reach Command
+
+Phones connect to the laptop on TCP port 8080. The dashboard on 8081 stays on
+loopback and is never exposed. Keep the macOS firewall on; allow only Command.
+
+1. **Allow incoming connections.** When the macOS firewall is on, the first
+   launch shows "Do you want the application … to accept incoming network
+   connections?". Choose **Allow**. If you chose Deny earlier, open System
+   Settings → Network → Firewall → Options, find the Command binary and set it
+   to **Allow incoming connections** (add it with **+** if it is not listed).
+   **Block all incoming connections** must be off, because it overrides
+   per-app permission. A replaced or rebuilt binary is a new application to
+   macOS and can be asked about again; remove the old entry and allow the new
+   one.
+2. **Find the LAN address.** System Settings → Wi-Fi → Details shows the IP
+   address, or run `ipconfig getifaddr en0` (Wi-Fi is usually `en0`). The
+   phone's Command base URL is `http://<that address>:8080`, for example
+   `http://192.168.1.10:8080`. The address can change when the laptop rejoins
+   the network; check it again after a router or hotspot change.
+3. **Check Command, then the network.**
+   - On the laptop: `curl -i http://127.0.0.1:8080/api/v1/messages`. A
+     `405` reply with `"error":"method_not_allowed"` means Command is
+     listening.
+   - On the phone, in its browser, open
+     `http://<laptop address>:8080/api/v1/messages`. The same JSON reply
+     (`"message":"use POST"`) means the Wi-Fi path and the firewall are fine.
+
+| Symptom | Where the fault is |
+| --- | --- |
+| Laptop `curl` fails, or Command exits with "address already in use" | Command is not listening. Another program may hold the port: `lsof -nP -iTCP:8080 -sTCP:LISTEN`. Stop it or start Command with `-ingest-listen :<other port>` and use that port on the phones. |
+| Laptop `curl` works, phone browser times out or cannot connect | Network or firewall. Confirm both are on the same Wi-Fi (not a guest network, which often blocks device-to-device traffic), no VPN is active on either device, the firewall entry for Command says Allow, and the address is current. |
+| Phone browser shows the JSON reply, but the app reports send failures | The app configuration, not the network. Check the base URL in the app: `http://`, the LAN address, port 8080, and no path, localhost or dashboard port. |
+| The app sends, but its reports are rejected | Command received them. The rejection reason is shown in Command's access evidence. |
 
 `-db` defaults to `os.UserConfigDir()/party-tracker/command.sqlite`, so paths follow
 OS conventions. The dashboard/control listener defaults to loopback. The LAN
@@ -362,8 +523,8 @@ poller. Each tile has at most three attempts for transient transport failures an
 HTTP 408/429/500/502/503/504. Backoff is 1 then 2 seconds; longer `Retry-After` up to
 30 seconds is respected. Longer/invalid cooldowns stop automatic retries. Permanent
 403/404/401/400, coverage, invalid gzip/CRC and invalid elevation errors are not
-retried. TCP/TLS budgets are 10 seconds each, response headers 20 seconds, a complete
-tile attempt 120 seconds, and the overall acquisition six minutes. In-memory
+retried. TCP/TLS budgets are 10 seconds each, response headers 20 seconds, body
+idle time 90 seconds and overall terrain acquisition 30 minutes. In-memory
 decoding/cropping has a ten-second processing limit, SQLite save five seconds.
 The extended response deadline applies only to terrain downloads; OSM, ingestion,
 GNSS, SOS and recording deadlines are unchanged. Cancel aborts the actual request.
@@ -408,6 +569,14 @@ misclassification of network read deadlines as corrupt gzip; the operator's slow
 network/provider cause remains unverified. Codex Cloud provider CONNECT HTTP 403
 is a separate access-policy blocker, not reproduction of the field timeout.
 
+Both Get a Map modes stage compressed Skadi bytes on disk. The body idle
+watchdog resets when bytes arrive. Enhanced preparation retains its own job deadline.
+Retry reuses a prefix only when its URL, representation validator and exact range
+match. A full response starts a replacement from zero and every read stays in the
+original allowance. The complete gzip and native HGT shape must validate before
+publishing a source for reuse. A 5 km acquisition can span nine local processing
+areas yet need only one source, as at **27.37681, 88.77247**.
+
 [Skadi format](https://github.com/tilezen/joerd/blob/master/docs/formats.md):
 WGS84/EPSG:4326, EGM96 integer metre heights, north-first rows, big-endian int16,
 −32768 voids, gzip-compressed 3601² grid. Native 1 arc-second spacing is ~31 m N/S
@@ -444,7 +613,9 @@ then restarts Command with a dead provider proxy and blocks browser external req
 A failed offline retry must retain byte-identical terrain. JSON/screenshots are
 separate real-provider evidence, not fixture or survey/physical field acceptance.
 
-#### Historical PR #18 provider investigation (superseded by Skadi above)
+#### Historical provider investigation (superseded by Skadi above)
+
+Tracked in [PR #18](https://github.com/suraj-singh12/gnss-android-tracking/pull/18).
 
 [Copernicus GLO-30 public](https://registry.opendata.aws/copernicus-dem/) supplies
 30 m Cloud Optimized GeoTIFF tiles, no AWS account, under its
@@ -461,6 +632,56 @@ The [official Copernicus licence/citation guidance](https://dataspace.copernicus
 requires source notices for distribution and adapted products; it is not public
 domain. A future GLO-30 adapter must retain that notice and EGM2008 metadata rather
 than relabelling heights as the EGM96 supported by the current HGT path.
+
+#### Enhanced preparation source and elevation limits (#113)
+
+Enhanced preparation keeps Mapzen Skadi's composite EGM96 data. The bounded
+GLO-30 qualification verified native access to EGM2008 surface heights and matched
+96 source samples with an independent decoder. The sampled coverage, processing
+and quality metadata did not establish a benefit that justifies changing the datum
+and elevation path. [Provider qualification](../evidence/issue-113/REPORT.md)
+
+The enhanced planner compares verified reusable Geofabrik sources and tests the footprint
+against the map rectangle with a 0.02° halo. Two bounded extracts can be used
+when their actual footprints and bounds cover the whole area, the headers
+identify the same replication stream/sequence/time and object and reference
+validation succeeds. Large or incompatible regional inputs can still prevent
+preparation. The regional path remains independent of Overpass. The legacy
+ways-only Overpass output does not meet the enhanced feature requirements.
+
+WorldCover uses a 0.01° processing halo plus two native pixels and acquires
+version-validated ranges when available. The bounded full-object fallback uses
+the original map allowance. Classes are processed as categorical values and the
+local crop retains native source pixels, georeferencing and nodata. The download
+estimate includes potential fallback bytes. A complete cache can supply the
+requested window and its estimate offline. Command checks the retained object
+identity and every compressed block needed by the native crop. Older full-source
+TIFFs are checked against the expected grid and decoded before their local
+SHA-256 is recorded. Their provenance identifies a legacy local file with no
+verified publisher version. Incomplete or corrupted cache coverage requires
+bounded publisher acquisition. Provider sizes that cannot be estimated use the
+existing unknown-estimate experience.
+
+Enhanced preparation and estimate-time native validation share a single heavy
+work slot. Native tools run with bounded diagnostics, memory and scratch space.
+Stop and clean shutdown release the native process tree before the database
+closes. A selected moving regional source is conditionally checked after 24
+hours during the requested map action. Verified cached data remains reusable
+when the check is unavailable. Equivalent preparations return the existing
+saved map and record each successful operation in field evidence. See the
+operational, cache and compatibility results. [Preparation reliability report](../evidence/issue-114/REPORT.md)
+
+GTERR001 still stores a signed 16-bit integer metre per native one-arcsecond
+sample, with `−32768` marking a void. The maximum remains 4,194,304 samples and
+the same file-byte limit, including the one-sample numeric halo. A rectangular
+grid can now exceed 2,048 columns or rows within that total. Unsupported sizes
+fail explicitly when the elevation source is available. The shipped enhanced
+reader and Format 2 validator accept existing grids. Earlier Command versions
+with a fixed 2,048-per-axis guard will reject new grids beyond that axis limit.
+The current reader and package round trip were tested at 2,547 × 1,297 samples
+for a synthetic 20 km-radius request at 59.5°N. Refer to the qualification
+report for coverage, precision, acquisition measurements and remaining gates.
+[Issue #113 evidence](../evidence/issue-113/REPORT.md)
 
 Supported fallback: operator-supplied **uncompressed SRTM HGT**, square 1201×1201
 (3 arc sec, ~93 m north–south) or 3601×3601 (1 arc sec, ~31 m) signed int16 big-endian
@@ -647,9 +868,16 @@ retains all emergencies. There is no cancellation/delete control. Acknowledged
 history remains visible and stored under existing indefinite raw/state retention.
 
 The phone's transport ACK proves Command storage, not operator acknowledgement.
-Command alone owns human acknowledgement. No additional phone return channel or
-ACK-piggyback configuration field is added. The phone can confirm **Received by
-Command**, and does not display a human acknowledgement it has not received.
+Command alone owns human acknowledgement. When the originating phone is enrolled in
+**Phone controls**, the same acknowledgement transaction queues an authenticated
+`sos_acknowledged` notice (Protocol v1 control extension, Issue #87; 30-day expiry,
+never superseded or cancelled, not issuable manually). Each acknowledged card shows
+one line about the phone: **Phone notice waiting for phone**, **Phone confirmed at
+HH:MM** (the phone recorded it), **Phone not enrolled — cannot be notified**,
+**Phone app too old (unsupported)**, or expired/revoked. Enrolling a phone later
+queues notices for its earlier acknowledged events. Phone confirmation means the
+phone recorded Command's acknowledgement; it does not prove the person read it. The
+notice appears in Phone controls history as **SOS acknowledgement notice**.
 
 In **SOS emergencies**, turn on the **Audible SOS alarm** switch, then check speaker volume. Browser
 permissions may block playback until a user gesture, after suspension or on reload;
@@ -1038,15 +1266,16 @@ the latter records an accepted authenticated phone request, not proof that Andro
 verified Command's response. Older than 30 seconds is labelled stale. Ordinary GNSS
 uploads cannot establish either direction of authentication.
 
-Verify a phone UUID
-at Android before generating its private enrollment credential. Transfer it directly
-into Android Settings, explicitly authorize, then await authenticated contact. The
-ordinary configured address and persistent authority UUID are reused; they do not
-prove trust. Old clients explicitly show remote control unavailable. Revocation/
-replacement invalidates the old per-phone enrollment; unknown in-flight effects are
-not retroactively undone. Protect the private SQLite file/backups as credentials;
-application storage uses private directory/file permissions where the OS supports them.
-No key is included in ordinary state, history, events or diagnostics exports.
+In **Phone controls → Enrollment**, create the one-time code. Enter its eight
+characters in Android **Settings → Command access** at the saved Command
+address. Approve the requesting phone in Command, then authorize on the phone.
+For replacement, the old enrollment remains until the new one commits. A
+lost response leaves **Check status** available on Android. Use **Revoke** for
+a deliberately lost or retired phone. OPAQUE authenticates the pairing session
+over the LAN, and the session encrypts the enrollment claim and credential.
+Phone contact still needs a separate, successful authenticated exchange.
+See the enrollment threat model in [the protocol](../protocol/protocol-v1.md).
+Protect the private SQLite file and backups as credentials.
 
 Select one party, check selected identities, or select all currently eligible phones.
 Review operation, values, TTL and the frozen recipient list before issuing. Late
@@ -1060,7 +1289,9 @@ Recording/playback, map architecture and quality/distance controls are unchanged
 historical data objects. Native Windows/macOS execution remains separate from CI
 cross-build evidence. See the normative protocol extension for trust/race limits.
 
-### Phone alerts (#26)
+### Phone alerts
+
+Tracked in [#26](https://github.com/suraj-singh12/gnss-android-tracking/issues/26).
 
 In the existing Phone controls choose **Phone alert**, Normal attention or Urgent
 repeating, optional message, and one/selected/all eligible enrolled phones. Review
@@ -1084,7 +1315,9 @@ SQLite, transport and result custody and never acknowledge Android SOS or contro
 Command's SOS siren. Native Windows/macOS, real LAN fleet/endurance and actual
 Android audio remain NOT TESTED until the deferred combined acceptance session.
 
-### Map acquisition reliability acceptance (#28 follow-up)
+### Map acquisition reliability acceptance
+
+Tracked in [#28](https://github.com/suraj-singh12/gnss-android-tracking/issues/28) (follow-up).
 
 `confirmed: true` confirms the area/resource preview; it does **not** increase the
 5,000,000-byte default network allowance. The chunk API returns HTTP 409 with
@@ -1144,7 +1377,9 @@ and Android field acceptance remain separate in #23/#7. See the existing UI acce
 and preservation matrix for exact references, screenshots, evidence and limitations.
 
 
-## Recording foundation (#27)
+## Recording foundation
+
+Tracked in [#27](https://github.com/suraj-singh12/gnss-android-tracking/issues/27).
 
 Start offers From Now / From Beginning. Both presentation timelines begin at Start.
 Use Pause/Resume without affecting phone GNSS, LIVE, durable receipt/ACK or SOS.
@@ -1178,7 +1413,9 @@ date. A finally stopped recording's party picker uses its frozen participation l
 so later phone arrivals cannot silently alter the selection. Missing applied-map pins
 are shown in Save and retained in receipt diagnostics.
 
-### Saved recordings and historical playback (#37)
+### Saved recordings and historical playback
+
+Tracked in [#37](https://github.com/suraj-singh12/gnss-android-tracking/issues/37).
 
 Open **Saved recordings** in the Command header to search and sort durable #27
 snapshots by Actual Start, Saved At, name, descriptive date or source. Rows distinguish
@@ -1235,7 +1472,9 @@ Rendering-opportunity evidence is not proof of OS scanout or human attention; ga
 and uncertain process-death boundaries remain explicit. Sustained multi-day recordings,
 physical Android and native macOS/Windows acceptance remain separate from software CI.
 
-### Operational modes and Travel Back (#34)
+### Operational modes and Travel Back
+
+Tracked in [#34](https://github.com/suraj-singh12/gnss-android-tracking/issues/34).
 
 The header mode picker (approved V5.14, #66) separates LIVE, RECORD (`RECORDING LIVE`),
 VIEW RECORDING and TRAVEL BACK.

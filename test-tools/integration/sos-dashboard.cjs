@@ -168,15 +168,21 @@ async function stop() {
   const duplicate = await send(fixture);
   assert.equal(duplicate.result, "duplicate");
   assert.equal(duplicate.received_at, first.received_at);
-  const second = structuredClone(fixture);
+  const second = JSON.parse(fs.readFileSync(path.join(__dirname, "../../protocol/fixtures/sos-fix.json"), "utf8"));
+  second.fix.horizontal_accuracy_m = 9.935046195983887;
   second.message_id = second.sos.event_id =
     "99999999-9999-4999-8999-999999999999";
-  second.sequence++;
+  second.sequence = fixture.sequence + 1;
   await send(second);
   await page.reload();
   await page.locator("#open-sos").click();
   await page.waitForSelector(".sos-alert:not(.acknowledged)");
   assert.equal(await page.locator(".sos-alert:not(.acknowledged)").count(), 1);
+  const active = page.locator(".sos-alert:not(.acknowledged)");
+  assert.match(await active.innerText(), /accuracy ±9\.9 m/);
+  await active.locator(".sos-more summary").click();
+  assert.match(await active.locator(".sos-evidence").innerText(), /±9\.9 m/);
+  await page.screenshot({path: path.join(evidence, "sos-accuracy.png")});
   assert.equal(
     await page.locator(".sos-alert button:not(:disabled)").filter({hasText:"Acknowledge this SOS"}).count(),
     1,
@@ -217,6 +223,9 @@ async function stop() {
   await page.waitForFunction(
     () => document.querySelectorAll(".history-event").length === 2,
   );
+  await page.locator(".history-event summary").first().click();
+  assert.match(await page.locator("#event-history").innerText(), /accuracy ±9\.9 m/);
+  await page.screenshot({path: path.join(evidence, "event-accuracy.png")});
   assert.deepEqual(errors, []);
   console.log(
     "PASS: real dashboard, blocked audio status, keyboard ACK/focus, duplicate, multiple SOS, reload/restart and Recording Clear persistence. Physical speaker playback remains untested.",

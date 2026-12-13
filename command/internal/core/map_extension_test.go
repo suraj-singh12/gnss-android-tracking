@@ -34,6 +34,15 @@ func extensionStore(t *testing.T) *Store {
 	t.Cleanup(func() { s.Close() })
 	return s
 }
+
+// enhancedStore opens a store launched as if with -enhanced-map; Format 2
+// import and the enhanced preparation workflow are refused without it.
+func enhancedStore(t *testing.T) *Store {
+	t.Helper()
+	s := extensionStore(t)
+	s.SetEnhancedMapEnabled(true)
+	return s
+}
 func fixturePBF(t *testing.T, broken bool) []byte { return fixturePBFWayCount(t, broken, 1) }
 func fixturePBFWayCount(t *testing.T, broken bool, count int) []byte {
 	return fixturePBFWays(t, broken, count, false)

@@ -11,6 +11,69 @@ async function controlPost(action, payload) {
   return value;
 }
 function controlError(error) { $("control-status").textContent = error.message; }
+let pairingView = {};
+let pairingBusy = false;
+let pairingPolling = false;
+function renderPairing(view) {
+  const stage = view.stage || "idle";
+  const defaultNote = "Create a one-time code for a phone on this LAN.";
+  const notes = {
+    code: "Enter this code in Command access on the phone. The code expires after 2 minutes.",
+    review: `${view.phone} wants to pair. Allow remote controls for this phone?`,
+    approved: `Waiting for ${view.phone} to authorize Command.`,
+    done: `${view.phone} is enrolled. Authenticated contact is pending.`,
+  };
+  const note = notes[stage] || defaultNote;
+  if ($("control-pairing-note").textContent !== note) $("control-pairing-note").textContent = note;
+  const code = $("control-pairing-code");
+  code.textContent = stage === "code" ? view.code : "";
+  code.hidden = stage !== "code";
+  $("control-pair-start").hidden = !["idle", "done"].includes(stage);
+  $("control-pair-approve").hidden = stage !== "review";
+  $("control-pair-cancel").hidden = !["code", "review", "approved"].includes(stage);
+}
+async function refreshPairing() {
+  if (pairingBusy || pairingPolling || !$("phone-control").open ||
+      $("control-pairing").classList.contains("view-hidden")) return;
+  pairingPolling = true;
+  try {
+    const response = await fetch("/local/control/pair", {cache:"no-store"});
+    if (!response.ok) throw Error("Pairing status unavailable.");
+    const fresh = await response.json();
+    if (!$("phone-control").open || pairingBusy) return;
+    if (fresh.stage === "idle" && pairingView.stage === "done") return;
+    pairingView = fresh;
+    renderPairing(pairingView);
+    if (fresh.stage === "done") await refreshControl();
+  } catch (error) {
+    $("control-pair-error").textContent = error.message;
+  } finally {
+    pairingPolling = false;
+  }
+}
+async function changePairing(action) {
+  if (pairingBusy) return;
+  pairingBusy = true;
+  $("control-pair-error").textContent = "";
+  try {
+    await controlPost(`pair/${action}`, {session:pairingView.session || ""});
+    pairingView = {};
+  } catch (error) {
+    $("control-pair-error").textContent = error.message;
+  } finally {
+    pairingBusy = false;
+    await refreshPairing();
+  }
+}
+for (const action of ["start", "approve", "cancel"]) {
+  $(`control-pair-${action}`).onclick = () => changePairing(action);
+}
+$("phone-control").addEventListener("close", () => {
+  pairingView = {};
+  renderPairing(pairingView);
+  $("control-pair-error").textContent = "";
+});
+setInterval(refreshPairing, 900);
 async function refreshControl() {
   const response = await fetch("/local/control");
   if(!response.ok) throw new Error("Phone control state unavailable");
@@ -46,16 +109,7 @@ async function refreshControl() {
     const stale = !seen || requestAge < 0 || requestAge >= 30000;
     const tag = el("span", !enrollment ? "Not enrolled" : !enrollment.enabled ? "Revoked" : stale ? "Stale" : "Verified", "soft-tag" + (enrollment?.enabled && !stale ? "" : " warn"));
     const actions = el("div", undefined, "control-status-actions");
-    const enroll = el("button", enrollment ? "Replace credential" : "Enroll remote control");
-    enroll.type="button";
-    enroll.onclick=async()=>{try {
-      if(!confirm(`Verify phone UUID ${id} directly in Android Settings. Generate a private credential? Replacing it revokes previous authorization. Saved history is retained.`))return;
-      const value=await controlPost("enroll",{device:id,confirmed:true});
-      // Deliberately shown only in the local provisioning dialog; no storage/log.
-      prompt("Privately enter this credential in Android Settings → Command access → Enter credential. Compare the phone ID and Command ID; never send through an unverified LAN service. Close after transfer.",value.credential);
-      await refreshControl();
-    }catch(error){controlError(error);}};
-    actions.append(tag, enroll);
+    actions.append(tag);
     if(enrollment?.enabled){const revoke=el("button","Revoke");revoke.type="button";revoke.onclick=async()=>{try{if(confirm(`Revoke remote authorization for ${id}? In-flight effects remain uncertain.`)){await controlPost("revoke",{device:id,confirmed:true});controlTargets.delete(id);await refreshControl();}}catch(error){controlError(error);}};actions.append(revoke);}
     row.append(info, actions);
     enrollList.append(row);
@@ -79,7 +133,7 @@ async function refreshControl() {
     const meanings={queued:"Queued / phone may be offline",sent_unknown:"Sent; phone receipt unknown",received:"Delivered and durably received",output_attempted:"Notification/output attempted; heard/felt unknown",alert_blocked:"OS blocked output; local acknowledgement pending",recipient_acknowledged:"Human recipient locally acknowledged (authenticated result stored by Command)",cancel_requested_unknown:"Cancel requested by operator; phone Stop pending/unknown",cancelled:result?"Cancellation confirmed by Android":"Cancelled before delivery; no phone receipt claimed",expired:"Expired / duration ended",unknown:"Unknown / unresolved"};
     title.append(el("small",meanings[entry.state]||entry.state));
     detail.append(title,el("p",`Instruction ID ${entry.id} · Command ID ${entry.authority} · created ${new Date(entry.created).toISOString()} · expires ${new Date(entry.expires).toISOString()}`),el("p",`Requested ${JSON.stringify(entry.payload)} · effective ${result?.effective || "unknown"}`),el("p",result ? `${new Date(result.received).toISOString()} phone durable receipt · ${result.attempted ? "Execution attempted" : "No execution attempt"} · ${result.reason} · authenticated result revision ${result.revision} stored` : "No authenticated Android execution result. Queued, expired or cancelled is not proof of receipt or effect."));
-    if(["queued","sent_unknown","received","output_attempted","alert_blocked"].includes(entry.state)){const cancel=el("button","Cancel safely");cancel.onclick=async()=>{try{if(confirm("Request cancellation? An offline phone may keep alerting until its duration/expiry. Only authenticated phone evidence confirms Stop. Earlier recipient acknowledgement remains valid.")){await controlPost("cancel",{id:entry.id});await refreshControl();}}catch(error){controlError(error);}};detail.append(cancel);}
+    if(entry.operation!=="sos_acknowledged"&&["queued","sent_unknown","received","output_attempted","alert_blocked"].includes(entry.state)){const cancel=el("button","Cancel safely");cancel.onclick=async()=>{try{if(confirm("Request cancellation? An offline phone may keep alerting until its duration/expiry. Only authenticated phone evidence confirms Stop. Earlier recipient acknowledgement remains valid.")){await controlPost("cancel",{id:entry.id});await refreshControl();}}catch(error){controlError(error);}};detail.append(cancel);}
     const retry=el("button","Review new request");retry.onclick=()=>{controlTargets.clear();controlTargets.add(entry.device);recipientsCustom=true;syncRecipientChoice();$("control-operation").value=entry.operation;showAlertOptions();$("phone-tab-send")?.click();$("control-status").textContent="New request selected. Review values and expiry, then issue deliberately. Automatic delivery retries preserve the original command ID.";};detail.append(retry);history.append(detail);
   }
   filterControlResults();
@@ -135,9 +189,9 @@ $("control-issue").onclick=async()=>{try{
 }catch(error){controlError(error);}};
 setInterval(()=>{if($("phone-control").open&&!$("phone-control").contains(document.activeElement?.closest("input,select")))refreshControl().catch(controlError);},5000);
 
-const controlOperationLabels={sync:"Sync All Now",reporting:"Reporting interval",adaptive:"Adaptive storage",tracking_start:"Start tracking",tracking_stop:"Stop tracking",alert:"Phone alert"};
+const controlOperationLabels={sync:"Sync All Now",reporting:"Reporting interval",adaptive:"Adaptive storage",tracking_start:"Start tracking",tracking_stop:"Stop tracking",alert:"Phone alert",sos_acknowledged:"SOS acknowledgement notice"};
 const controlStateLabels={queued:"Queued",sent_unknown:"Sent · unknown",received:"Received",output_attempted:"Output attempted",alert_blocked:"Blocked",recipient_acknowledged:"Acknowledged",cancel_requested_unknown:"Cancel requested",cancelled:"Cancelled",expired:"Expired",unknown:"Unknown"};
-const controlOperationNotes={sync:"Uses the phone's existing durable outbox, including when tracking is OFF.",tracking_start:"May be blocked unless the Android user interface is visible and preflight succeeds.",tracking_stop:"Stops GNSS collection; the sender and SOS remain separate."};
+const controlOperationNotes={sync:"Uses the phone's existing durable outbox, including when tracking is OFF.",tracking_start:"May be blocked unless the Android user interface is visible and preflight succeeds.",tracking_stop:"Stops GNSS collection; the sender and SOS remain separate.",sos_acknowledged:"Sent automatically when an operator acknowledges an SOS. Applied means the phone recorded it; not proof the user read it."};
 function showAlertOptions(){
   const op=$("control-operation").value;
   $("control-alert-options").hidden=op!=="alert";

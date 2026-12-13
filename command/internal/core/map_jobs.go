@@ -4,9 +4,7 @@ package core
 // and GTERR001 formats. Each chunk is an independent atomic retry boundary.
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,24 +82,13 @@ func (s *Store) createMapJob(c mapCircle, components map[string]bool, confirmed 
 			return savedMap{}, errors.New("unknown terrain component")
 		}
 	}
-	j := mapJob{Type: "FeatureCollection", Features: []any{}, Plan: p, Components: components, Attribution: "© OpenStreetMap contributors · ODbL; DEM: " + demAttribution}
-	b, err := json.Marshal(j)
+	b, err := radiusMapDocument(p, components)
 	if err != nil {
 		return savedMap{}, err
 	}
 	// Same request and selections always resolve to the same saved map after response loss.
-	canonical := c
-	canonical.Lon = wrapLongitude(c.Lon)
-	if canonical.Lon == 0 {
-		canonical.Lon = 0
-	}
-	if canonical.Lat == 0 {
-		canonical.Lat = 0
-	}
-	identity, _ := json.Marshal(canonical)
-	h := sha256.Sum256(identity)
-	mapID := "radius-" + hex.EncodeToString(h[:16])
-	m := savedMap{ID: mapID, Source: fmt.Sprintf("OSM %.7f, %.7f · %g m radius", c.Lat, c.Lon, c.Radius), Created: s.Now().UTC().Format(wireTime), Bytes: len(b), Bounds: p.Bounds[:]}
+	mapID := canonicalLegacyMapID(c)
+	m := s.radiusMapRecord(p, mapID, len(b))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
@@ -110,7 +97,7 @@ func (s *Store) createMapJob(c mapCircle, components map[string]bool, confirmed 
 	}
 	defer tx.Rollback()
 	var count int
-	err = tx.QueryRow(`SELECT count(*) FROM offline_maps WHERE id<>?`, mapID).Scan(&count)
+	err = tx.QueryRow(`SELECT count(*) FROM offline_maps WHERE id<>? AND id NOT LIKE 'prep-%'`, mapID).Scan(&count)
 	if err != nil {
 		return m, err
 	}
@@ -151,6 +138,15 @@ func (s *Store) createMapJob(c mapCircle, components map[string]bool, confirmed 
 		err = tx.Commit()
 	}
 	return m, err
+}
+
+func radiusMapDocument(plan mapPlan, components map[string]bool) ([]byte, error) {
+	return json.Marshal(mapJob{Type: "FeatureCollection", Features: []any{}, Plan: plan, Components: components, Attribution: "© OpenStreetMap contributors · ODbL; DEM: " + demAttribution})
+}
+
+func (s *Store) radiusMapRecord(plan mapPlan, id string, size int) savedMap {
+	c := plan.Request
+	return savedMap{ID: id, Source: fmt.Sprintf("OSM %.7f, %.7f · %g m radius", c.Lat, c.Lon, c.Radius), Created: s.Now().UTC().Format(wireTime), Bytes: size, Bounds: plan.Bounds[:]}
 }
 func (s *Store) mapChunkStatuses(id string, j mapJob) ([]chunkStatus, error) {
 	result := make([]chunkStatus, len(j.Plan.Chunks))
@@ -194,10 +190,6 @@ func (s *Store) mapChunkStatuses(id string, j mapJob) ([]chunkStatus, error) {
 	return result, rows.Err()
 }
 func (s *Store) writeChunk(ctx context.Context, mapID, key, layer string, b []byte, e chunkEvidence) error {
-	encoded, err := json.Marshal(e)
-	if err != nil {
-		return err
-	}
 	column := "vector"
 	if layer == "terrain" {
 		column = "terrain"
@@ -209,9 +201,20 @@ func (s *Store) writeChunk(ctx context.Context, mapID, key, layer string, b []by
 		return err
 	}
 	defer tx.Rollback()
+	if err := writeMapChunk(ctx, tx, mapID, key, column, b, e); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func writeMapChunk(ctx context.Context, tx *sql.Tx, mapID, key, column string, b []byte, e chunkEvidence) error {
+	encoded, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
 	if len(b) > 0 {
 		var total int
-		err = tx.QueryRowContext(ctx, `SELECT coalesce(sum(length(vector)),0)+coalesce(sum(length(terrain)),0)-coalesce((SELECT length(`+column+`) FROM offline_map_chunks WHERE map_id=? AND chunk_key=?),0) FROM offline_map_chunks`, mapID, key).Scan(&total)
+		err = tx.QueryRowContext(ctx, `SELECT coalesce(sum(length(vector)),0)+coalesce(sum(length(terrain)),0)-coalesce((SELECT length(`+column+`) FROM offline_map_chunks WHERE map_id=? AND chunk_key=?),0)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles) FROM offline_map_chunks`, mapID, key).Scan(&total)
 		if err != nil {
 			return err
 		}
@@ -226,9 +229,6 @@ func (s *Store) writeChunk(ctx context.Context, mapID, key, layer string, b []by
 		} else {
 			_, err = tx.ExecContext(ctx, `UPDATE offline_map_chunks SET `+column+`_evidence=? WHERE map_id=? AND chunk_key=?`, string(encoded), mapID, key)
 		}
-	}
-	if err == nil {
-		err = tx.Commit()
 	}
 	return err
 }
@@ -333,7 +333,7 @@ func (s *Store) acquireMapChunk(ctx context.Context, p *mapProvider, id, key, la
 			if json.Unmarshal(b, &source) == nil {
 				e.SourceURL = source.Provider
 				e.SourceBytes = source.Bytes
-				emitDEM(emit, DEMProgress{Stage: "vector acquired", Bytes: e.SourceBytes})
+				emitDEM(emit, DEMProgress{Stage: "vector acquired", SourceBytes: e.SourceBytes})
 			}
 		}
 	} else {
@@ -541,8 +541,11 @@ func (s *Store) mapJobRequest(w http.ResponseWriter, r *http.Request, p *mapProv
 	}
 	defer terrainPreparation.Unlock()
 	controller := http.NewResponseController(w)
-	_ = controller.SetWriteDeadline(time.Now().Add(10*time.Minute + 30*time.Second))
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	// A regional fallback extract can take longer than ten minutes on a slow
+	// link (#111); the transfer itself is stall-guarded and resumable, and the
+	// operator's Stop cancels this request at any time.
+	_ = controller.SetWriteDeadline(time.Now().Add(60*time.Minute + 30*time.Second))
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Minute)
 	defer cancel()
 	stream := strings.Contains(r.Header.Get("Accept"), "application/x-ndjson")
 	emit := func(progress DEMProgress) {

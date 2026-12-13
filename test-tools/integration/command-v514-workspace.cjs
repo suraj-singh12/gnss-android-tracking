@@ -52,6 +52,8 @@ async function wait(check, message = "Timed out waiting for real state") {
     m.fix.observed_at = captured;
     m.fix.latitude += parties.indexOf(party) * 0.002 + party.sequence * 0.0001;
     m.fix.longitude += parties.indexOf(party) * 0.002;
+    // #125: a raw double as phones report it; the operator-facing value is one decimal.
+    if (party.id === "Bravo") m.fix.horizontal_accuracy_m = 9.935046195983887;
     m.observation = { observation_id: m.message_id, tracking_session_id: party.session, session_started_at: party.started, observation_sequence: party.sequence, measurement_elapsed_ms: party.sequence * 1000 };
     const r = await fetch(phone + "/api/v1/messages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) });
     assert.equal(r.status, 200, await r.text());
@@ -64,6 +66,7 @@ async function wait(check, message = "Timed out waiting for real state") {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(local);
   await page.waitForFunction(() => document.querySelectorAll("#devices .party-select").length === 3);
+  assert.deepEqual(await page.evaluate(() => { const h = document.querySelector("#hover"); return [h.textContent, getComputedStyle(h).display]; }), ["", "none"], "the empty map readout draws no stray chip (#125)");
   const box = (selector) => page.locator(selector).boundingBox();
   const noOverflow = async (label) => assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth > innerWidth, document.documentElement.scrollHeight > innerHeight]), [false, false], label + " document overflow");
 
@@ -115,6 +118,9 @@ async function wait(check, message = "Timed out waiting for real state") {
   const detail = await page.locator("#selected-detail").innerText();
   assert.match(detail, /Command contact\s+Connected/);
   assert.match(await page.locator("#selected-detail .inspector-evidence").textContent(), /River team/, "team is in the evidence disclosure");
+  assert.match(detail, /Accuracy\s+±9\.9 m/, "accuracy is shown at operator precision");
+  assert.doesNotMatch(await page.locator("body").innerText(), /9\.935046/, "no raw double reaches the operator");
+  assert.match(JSON.stringify(await (await fetch(local + "/local/state")).json()), /"horizontal_accuracy_m":9\.935046195983887/, "the stored measurement is not rounded");
   assert.match(detail, /Observation sync/);
   assert.match(detail, /GNSS Fresh/);
   await page.getByRole("button", { name: "Charlie", exact: true }).click();
@@ -279,7 +285,7 @@ async function wait(check, message = "Timed out waiting for real state") {
   assert(await page.locator("#phone-tab-results").evaluate((e) => e === document.activeElement && e.getAttribute("aria-selected") === "true"), "End selects Results");
   await page.evaluate(() => document.querySelector("#phone-control").close());
   // History: layer tabs, structured entries (never a bare JSON dump) and close.
-  await page.locator("#devices .device .party-select").first().click();
+  await page.getByRole("button", { name: "Bravo", exact: true }).click();
   await page.locator("#inspect-history").click();
   await wait(async () => (await page.locator("#history-inspection").getAttribute("aria-busy")) === null);
   assert.equal(await page.locator("#inspection-qualified").getAttribute("aria-selected"), "true");
@@ -287,6 +293,8 @@ async function wait(check, message = "Timed out waiting for real state") {
   await page.locator("#inspection-raw").click();
   await wait(async () => (await page.locator("#inspection-raw").getAttribute("aria-selected")) === "true" && (await page.locator("#history-inspection").getAttribute("aria-busy")) === null);
   assert((await page.locator("#inspection-list .history-row").count()) > 0, "original observations are listed");
+  assert.match(await page.locator("#inspection-list").innerText(), /±9\.9 m/);
+  await page.screenshot({path: path.join(out, "history-accuracy.png")});
   assert.equal(await page.locator(".history-raw").evaluate((d) => d.open), false, "page data stays collapsed");
   const historyAxe = await new AxeBuilder({ page }).include("#history-inspection").withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   await page.locator('[data-close="history-inspection"]').click();

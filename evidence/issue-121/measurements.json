@@ -1,0 +1,308 @@
+{
+  "base": "76cabab69ff4aa6dca8432d2856127bd0d5eda6a",
+  "browser": "Chromium 156.0.8078.79 on Debian 13 Linux x86_64",
+  "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver-5.0.0)",
+  "viewport_css_px": [
+    1280,
+    860
+  ],
+  "enhanced_package_sha256": "8fa74512ac4c49d9424a99018d681a9356a18a930784ec4cce6d09f15c73f28f",
+  "enhanced_map_revision": "d85ecc017820587ff3235e8212027f03",
+  "paired_recordings": {
+    "legacy": {
+      "before": {
+        "map_id": "radius-5e2fd57db5df1da8749fe493d9e2892e",
+        "frame_samples": 368,
+        "frame_interval_p50_ms": 16.7,
+        "frame_interval_p95_ms": 100.1,
+        "moving_frame_interval_p95_ms": 116.7,
+        "frame_intervals_over_25_ms": 130,
+        "event_to_end_of_handler_p95_ms": 145.6,
+        "post_paint_sample_css_px_max_error": null,
+        "post_paint_samples_over_2_css_px": 0,
+        "frames_with_one_of_two_chunks": 250,
+        "frames_without_live_marker": 0,
+        "initial_samples_before_tracks_available": 0,
+        "later_samples_without_track_polylines": 0,
+        "overlay_nodes_removed": {
+          "clipPath": 254,
+          "hillshade": 254,
+          "offline-map": 127,
+          "contours": 254,
+          "coverage": 127,
+          "tracks": 127,
+          "live": 150
+        },
+        "camera_jump_calls": 0,
+        "style_replacements": 0,
+        "recording_phases_ms": {
+          "zoom": 2767.3000000000466,
+          "drag": 5962.400000000023,
+          "combined": 11833.900000000023,
+          "finish": 18632.600000000035
+        },
+        "map_request_status_counts": {
+          "200": 30
+        },
+        "map_request_errors": {},
+        "external_requests": 0,
+        "browser_errors": []
+      },
+      "after": {
+        "map_id": "radius-5e2fd57db5df1da8749fe493d9e2892e",
+        "frame_samples": 424,
+        "frame_interval_p50_ms": 16.7,
+        "frame_interval_p95_ms": 116.6,
+        "moving_frame_interval_p95_ms": 116.8,
+        "frame_intervals_over_25_ms": 132,
+        "event_to_end_of_handler_p95_ms": 151.8,
+        "post_paint_sample_css_px_max_error": null,
+        "post_paint_samples_over_2_css_px": 0,
+        "frames_with_one_of_two_chunks": 0,
+        "frames_without_live_marker": 0,
+        "initial_samples_before_tracks_available": 0,
+        "later_samples_without_track_polylines": 0,
+        "overlay_nodes_removed": {
+          "clipPath": 216,
+          "hillshade": 216,
+          "offline-map": 108,
+          "contours": 216,
+          "coverage": 108,
+          "tracks": 108,
+          "live": 133
+        },
+        "camera_jump_calls": 0,
+        "style_replacements": 0,
+        "recording_phases_ms": {
+          "zoom": 2776,
+          "drag": 6208.800000000047,
+          "combined": 12614.099999999977,
+          "finish": 19375.199999999953
+        },
+        "map_request_status_counts": {
+          "200": 39
+        },
+        "map_request_errors": {},
+        "external_requests": 0,
+        "browser_errors": []
+      }
+    },
+    "enhanced": {
+      "before": {
+        "map_id": "portable2-59f49225f977981be94cb48332af04ba",
+        "frame_samples": 405,
+        "frame_interval_p50_ms": 16.7,
+        "frame_interval_p95_ms": 83.4,
+        "moving_frame_interval_p95_ms": 116.6,
+        "frame_intervals_over_25_ms": 138,
+        "event_to_end_of_handler_p95_ms": 111,
+        "post_paint_sample_css_px_max_error": 90.766422,
+        "post_paint_samples_over_2_css_px": 88,
+        "frames_with_one_of_two_chunks": 0,
+        "frames_without_live_marker": 0,
+        "initial_samples_before_tracks_available": 0,
+        "later_samples_without_track_polylines": 0,
+        "overlay_nodes_removed": {
+          "tracks": 105,
+          "live": 235
+        },
+        "camera_jump_calls": 105,
+        "style_replacements": 0,
+        "recording_phases_ms": {
+          "zoom": 2401.6999999999534,
+          "drag": 5312,
+          "combined": 10276.599999999977,
+          "finish": 16137.5
+        },
+        "map_request_status_counts": {
+          "200": 6,
+          "404": 4
+        },
+        "map_request_errors": {
+          "/local/maps/portable2-59f49225f977981be94cb48332af04ba/tiles/vector/7/65/42": 404,
+          "/local/maps/portable2-59f49225f977981be94cb48332af04ba/tiles/vector/7/64/42": 404,
+          "/local/maps/portable2-59f49225f977981be94cb48332af04ba/tiles/vector/7/64/43": 404,
+          "/local/maps/portable2-59f49225f977981be94cb48332af04ba/tiles/vector/7/66/42": 404
+        },
+        "external_requests": 0,
+        "browser_errors": []
+      },
+      "after": {
+        "map_id": "portable2-59f49225f977981be94cb48332af04ba",
+        "frame_samples": 460,
+        "frame_interval_p50_ms": 16.7,
+        "frame_interval_p95_ms": 66.7,
+        "moving_frame_interval_p95_ms": 83.3,
+        "frame_intervals_over_25_ms": 108,
+        "event_to_end_of_handler_p95_ms": 70.3,
+        "post_paint_sample_css_px_max_error": 0.0,
+        "post_paint_samples_over_2_css_px": 0,
+        "frames_with_one_of_two_chunks": 0,
+        "frames_without_live_marker": 0,
+        "initial_samples_before_tracks_available": 4,
+        "later_samples_without_track_polylines": 0,
+        "overlay_nodes_removed": {
+          "tracks": 106,
+          "live": 233
+        },
+        "camera_jump_calls": 105,
+        "style_replacements": 0,
+        "recording_phases_ms": {
+          "zoom": 2001.1000000000931,
+          "drag": 4553.5,
+          "combined": 8946,
+          "finish": 14077.900000000023
+        },
+        "map_request_status_counts": {
+          "200": 6,
+          "404": 4
+        },
+        "map_request_errors": {
+          "/local/maps/portable2-59f49225f977981be94cb48332af04ba/tiles/vector/7/65/42": 404,
+          "/local/maps/portable2-59f49225f977981be94cb48332af04ba/tiles/vector/7/64/42": 404,
+          "/local/maps/portable2-59f49225f977981be94cb48332af04ba/tiles/vector/7/64/43": 404,
+          "/local/maps/portable2-59f49225f977981be94cb48332af04ba/tiles/vector/7/66/42": 404
+        },
+        "external_requests": 0,
+        "browser_errors": []
+      }
+    }
+  },
+  "isolations": {
+    "legacy": {
+      "map_id": "radius-5e2fd57db5df1da8749fe493d9e2892e",
+      "frame_samples": 406,
+      "frame_interval_p50_ms": 16.7,
+      "frame_interval_p95_ms": 100,
+      "moving_frame_interval_p95_ms": 100.0,
+      "frame_intervals_over_25_ms": 120,
+      "event_to_end_of_handler_p95_ms": 104.4,
+      "post_paint_sample_css_px_max_error": null,
+      "post_paint_samples_over_2_css_px": 0,
+      "frames_with_one_of_two_chunks": 0,
+      "frames_without_live_marker": 0,
+      "initial_samples_before_tracks_available": 406,
+      "later_samples_without_track_polylines": 0,
+      "overlay_nodes_removed": {
+        "clipPath": 216,
+        "hillshade": 216,
+        "offline-map": 108,
+        "contours": 216,
+        "coverage": 108,
+        "tracks": 108,
+        "live": 129
+      },
+      "camera_jump_calls": 0,
+      "style_replacements": 0,
+      "recording_phases_ms": {
+        "zoom": 2172,
+        "drag": 5001.400000000023,
+        "combined": 10579.600000000035,
+        "finish": 16592.5
+      },
+      "map_request_status_counts": {
+        "200": 19
+      },
+      "map_request_errors": {},
+      "external_requests": 0,
+      "browser_errors": []
+    },
+    "enhanced": {
+      "map_id": "portable2-59f49225f977981be94cb48332af04ba",
+      "frame_samples": 429,
+      "frame_interval_p50_ms": 16.7,
+      "frame_interval_p95_ms": 50.1,
+      "moving_frame_interval_p95_ms": 66.7,
+      "frame_intervals_over_25_ms": 105,
+      "event_to_end_of_handler_p95_ms": 63.7,
+      "post_paint_sample_css_px_max_error": 0.0,
+      "post_paint_samples_over_2_css_px": 0,
+      "frames_with_one_of_two_chunks": 0,
+      "frames_without_live_marker": 0,
+      "initial_samples_before_tracks_available": 429,
+      "later_samples_without_track_polylines": 0,
+      "overlay_nodes_removed": {
+        "tracks": 105,
+        "live": 230
+      },
+      "camera_jump_calls": 105,
+      "style_replacements": 0,
+      "recording_phases_ms": {
+        "zoom": 2363,
+        "drag": 4273.799999999988,
+        "combined": 8011.299999999988,
+        "finish": 12793.700000000012
+      },
+      "map_request_status_counts": {
+        "200": 6,
+        "404": 4
+      },
+      "map_request_errors": {
+        "/local/maps/portable2-59f49225f977981be94cb48332af04ba/tiles/vector/7/65/42": 404,
+        "/local/maps/portable2-59f49225f977981be94cb48332af04ba/tiles/vector/7/64/42": 404,
+        "/local/maps/portable2-59f49225f977981be94cb48332af04ba/tiles/vector/7/64/43": 404,
+        "/local/maps/portable2-59f49225f977981be94cb48332af04ba/tiles/vector/7/66/42": 404
+      },
+      "external_requests": 0,
+      "browser_errors": []
+    }
+  },
+  "trace_replays": {
+    "legacy": {
+      "before": {
+        "window_ms": 17707.302,
+        "retained_events": 12490,
+        "compositor_draw_events": 137,
+        "draw_interval_p95_ms": 231.671,
+        "event_counts": {
+          "Layout": 863,
+          "EventDispatch": 1054,
+          "Paint": 846,
+          "RasterTask": 530,
+          "DirectRenderer::DrawFrame": 137
+        }
+      },
+      "after": {
+        "window_ms": 21214.534,
+        "retained_events": 12017,
+        "compositor_draw_events": 127,
+        "draw_interval_p95_ms": 367.782,
+        "event_counts": {
+          "EventDispatch": 919,
+          "Layout": 784,
+          "Paint": 844,
+          "RasterTask": 485,
+          "DirectRenderer::DrawFrame": 127
+        }
+      }
+    },
+    "enhanced": {
+      "before": {
+        "window_ms": 12768.703,
+        "retained_events": 14644,
+        "compositor_draw_events": 192,
+        "draw_interval_p95_ms": 106.288,
+        "event_counts": {
+          "EventDispatch": 450,
+          "Layout": 1299,
+          "Paint": 948,
+          "RasterTask": 940,
+          "DirectRenderer::DrawFrame": 192
+        }
+      },
+      "after": {
+        "window_ms": 12342.755,
+        "retained_events": 14145,
+        "compositor_draw_events": 119,
+        "draw_interval_p95_ms": 229.714,
+        "event_counts": {
+          "EventDispatch": 450,
+          "Layout": 1268,
+          "Paint": 658,
+          "RasterTask": 693,
+          "DirectRenderer::DrawFrame": 119
+        }
+      }
+    }
+  }
+}

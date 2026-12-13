@@ -90,7 +90,7 @@
    112,
    52
   ],
-  "_pixels": "6df3ddf8557b25988a8c1bbaa61f7f06eac04dcef9b408ed336bf4363fc9c689"
+  "_pixels": "80a05e3f8c370fb0bc3622fb7fac9a880374546a72c04713fc1c3cc40bd5c839"
  },
  "tracking-active": {
   "Surface#1": [
@@ -183,7 +183,7 @@
    112,
    52
   ],
-  "_pixels": "92f64d32afd2b79797a1c774f8453b2c158f6777614f23fe9852b94a28f7798c"
+  "_pixels": "23ca815b6f305e548506ae4121a54491ad703514f046952a221c475f977f5f45"
  },
  "tracking-offline": {
   "Surface#1": [
@@ -276,7 +276,7 @@
    112,
    52
   ],
-  "_pixels": "3e447a6a6392375c3191462508c92c9a282b975c0cdac2474823466998b61f54"
+  "_pixels": "3895413ea9926bd7e13c4c414b75f9a5c6f91748de06f08d20cc8104695f6c2c"
  },
  "tracking-error": {
   "Surface#1": [
@@ -369,7 +369,7 @@
    112,
    52
   ],
-  "_pixels": "319b1ef6e92545b56dc1fabc56fd3746bfcda4f09dce1edbd483c9e4f7bc1c24"
+  "_pixels": "53273b70ff0bf8194aa986c5445075d90f3432800f5a0e8c1b4ccbd3bdf482aa"
  },
  "tracking-sos-pending": {
   "Surface#1": [
@@ -456,7 +456,7 @@
    112,
    52
   ],
-  "_pixels": "2b79595be4843768b7988273b65b341761ed1186097aa7118f6b5c3b68ea897f"
+  "_pixels": "41471da3db868217a9af6943a34dd101429222f1b327a696dcfbd0c5d7b3e8df"
  },
  "tracking-urgent-alert": {
   "Surface#1": [
@@ -469,60 +469,60 @@
    17,
    391,
    326,
+   88
+  ],
+  "Icon#1": [
+   307,
+   424,
+   22,
+   22
+  ],
+  "Surface#3": [
+   17,
+   491,
+   326,
    115
   ],
   "Button:Start Tracking#1": [
    31,
-   444,
+   543,
    298,
    48
   ],
-  "Surface#3": [
-   17,
-   549,
-   159,
-   74
-  ],
   "Surface#4": [
-   184,
-   549,
+   17,
+   649,
    159,
    74
   ],
   "Surface#5": [
-   17,
-   631,
+   184,
+   649,
    159,
    74
   ],
   "Surface#6": [
-   184,
-   631,
+   17,
+   730,
    159,
    74
   ],
   "Surface#7": [
+   184,
+   730,
+   159,
+   74
+  ],
+  "Surface#8": [
    17,
-   748,
+   847,
    326,
    222
   ],
   "Button:Sync now#1": [
    31,
-   908,
+   1007,
    298,
-   48
-  ],
-  "Surface#8": [
-   17,
-   982,
-   326,
-   124
-  ],
-  "Button:Acknowledge \/ Stop Alert#1": [
-   29,
-   1046,
-   302,
    48
   ],
   "Surface#9": [
@@ -555,73 +555,73 @@
    112,
    52
   ],
-  "_pixels": "3417425d30f93710f7877ef26c4b7e806ed300d006013a7e7a786fe4c88ebb1b"
+  "_pixels": "1a56f8e15229e51e6700acb097d82c4a352d8236bcc51a97d1e4fc1c78913361"
  },
  "tracking-urgent-alert-bottom": {
   "Surface#1": [
    17,
-   -426,
+   -389,
    326,
    273
   ],
   "Surface#2": [
    17,
-   -141,
+   -104,
+   326,
+   88
+  ],
+  "Icon#1": [
+   307,
+   -72,
+   22,
+   22
+  ],
+  "Surface#3": [
+   17,
+   -5,
    326,
    115
   ],
   "Button:Start Tracking#1": [
    31,
-   -88,
+   48,
    298,
    48
   ],
-  "Surface#3": [
-   17,
-   17,
-   159,
-   74
-  ],
   "Surface#4": [
-   184,
    17,
+   153,
    159,
    74
   ],
   "Surface#5": [
-   17,
-   99,
+   184,
+   153,
    159,
    74
   ],
   "Surface#6": [
-   184,
-   99,
+   17,
+   235,
    159,
    74
   ],
   "Surface#7": [
+   184,
+   235,
+   159,
+   74
+  ],
+  "Surface#8": [
    17,
-   216,
+   352,
    326,
    222
   ],
   "Button:Sync now#1": [
    31,
-   376,
+   512,
    298,
-   48
-  ],
-  "Surface#8": [
-   17,
-   450,
-   326,
-   124
-  ],
-  "Button:Acknowledge \/ Stop Alert#1": [
-   29,
-   514,
-   302,
    48
   ],
   "Surface#9": [
@@ -654,7 +654,7 @@
    112,
    52
   ],
-  "_pixels": "06f2fe0688306bb48f0ff773efc2dfb68563ce24b1278773f1e29cff8e269f45"
+  "_pixels": "f5b8dcb0afe2a9bc426c0669a670380438e89bb7548338abbd5155e5fa39925e"
  },
  "settings": {
   "Surface#1": [
@@ -865,49 +865,43 @@
    17,
    284,
    326,
-   411
+   196
   ],
-  "Button:Copy phone ID#1": [
-   71,
-   456,
-   162,
-   48
-  ],
-  "EditText:Paste Command credential#1": [
+  "EditText:8 characters#1": [
    31,
-   634,
+   320,
    298,
    48
   ],
-  "Button:Review & authorize#1": [
-   17,
-   735,
-   326,
+  "Button:Continue#1": [
+   31,
+   417,
+   298,
    48
   ],
   "Surface#3": [
    17,
-   826,
+   523,
    326,
    127
   ],
   "Button:About trust#1": [
    17,
-   893,
+   590,
    326,
    60
   ],
   "Surface#4": [
    17,
-   973,
+   670,
    326,
-   60
+   66
   ],
-  "Button:Evidence & rejection reasons#1": [
-   17,
-   973,
-   326,
-   60
+  "Icon#1": [
+   307,
+   691,
+   22,
+   22
   ],
   "Surface#5": [
    12,
@@ -939,7 +933,7 @@
    112,
    52
   ],
-  "_pixels": "c91c99eab0c5363cf459b20de0f9466fb6dc1e5644642ca65a91965f7df043f0"
+  "_pixels": "eaefc25568c847079975e1b6d111efb1ff847bd924662a59b349b94e66ec8790"
  },
  "command-access-bottom": {
   "Button:Back to Settings#1": [
@@ -950,57 +944,51 @@
   ],
   "Surface#1": [
    17,
-   -380,
+   -82,
    326,
    149
   ],
   "Surface#2": [
    17,
-   -188,
+   110,
    326,
-   411
+   196
   ],
-  "Button:Copy phone ID#1": [
-   71,
-   -16,
-   162,
-   48
-  ],
-  "EditText:Paste Command credential#1": [
+  "EditText:8 characters#1": [
    31,
-   163,
+   147,
    298,
    48
   ],
-  "Button:Review & authorize#1": [
-   17,
-   263,
-   326,
+  "Button:Continue#1": [
+   31,
+   244,
+   298,
    48
   ],
   "Surface#3": [
    17,
-   355,
+   349,
    326,
    127
   ],
   "Button:About trust#1": [
    17,
-   422,
+   416,
    326,
    60
   ],
   "Surface#4": [
    17,
-   502,
+   496,
    326,
-   60
+   66
   ],
-  "Button:Evidence & rejection reasons#1": [
-   17,
-   502,
-   326,
-   60
+  "Icon#1": [
+   307,
+   518,
+   22,
+   22
   ],
   "Surface#5": [
    12,
@@ -1032,7 +1020,7 @@
    112,
    52
   ],
-  "_pixels": "e145e98503874b6df026e3c0a3b319147247c3bdd94f21e7c33ee580048390e7"
+  "_pixels": "ed7aced22280e6332d2484e5d32807949ba97513f0861e35bc759bc9641204ab"
  },
  "field-readiness": {
   "Button:Back to Settings#1": [
@@ -1194,7 +1182,7 @@
    112,
    52
   ],
-  "_pixels": "435b9cac8e7a8ff4e0670b6bef641c31a24c31bd33ee38fd8f50321571e2f414"
+  "_pixels": "117100933ddd314f83a0e847e034b5cf466164d0d316adb913fde065c67e07da"
  },
  "tracking-policy-bottom": {
   "Button:Back to Settings#1": [
@@ -1293,7 +1281,7 @@
    112,
    52
   ],
-  "_pixels": "ed39f234f1766b4c2c9a48512cde2e13b6b0dbe786beaba032a43a9fb1df7f85"
+  "_pixels": "63db77a527a1d50cb9db1828a16df9f427389615786f24285291d177263c1925"
  },
  "emergency": {
   "Button:Back to Settings#1": [
@@ -1518,7 +1506,7 @@
    112,
    52
   ],
-  "_pixels": "05478036eaeba0ed1ff7bf709713ad15107a28f0cc5e8bb623a0605de381f175"
+  "_pixels": "2ad2b3bbc38b47c18a05c71ea690e91a66df424ceb12b7fd5d20021ce0ddecb4"
  },
  "diagnostics-bottom": {
   "Surface#1": [
@@ -1647,7 +1635,7 @@
    112,
    52
   ],
-  "_pixels": "9b59a7fd55cba0759993cf3052a23d6bd7c7b196686b7da904acafa469566644"
+  "_pixels": "eef389000993895612273b48306460cb5357541a331b648bcbff1f4686b5f9b1"
  },
  "command-instructions": {
   "Surface#1": [
@@ -1782,7 +1770,7 @@
    112,
    52
   ],
-  "_pixels": "13aa92c4071341454714d7ce294ed1a54e043b53f63043eeaa99280d8e45e42a"
+  "_pixels": "6fdbce75a40d5ccf43be046d212ff6caeb72b5c2abce994692052a7a99aeec15"
  },
  "command-instructions-bottom": {
   "Surface#1": [
@@ -1917,7 +1905,7 @@
    112,
    52
   ],
-  "_pixels": "cfd3c88dce03276b49b8050a1555a4f3209e8c5058eb19575323194d12a92786"
+  "_pixels": "63b968f19ad62f50c006fa404445b36c475f2da588b964eeb4503c0610ab86fe"
  },
  "instruction-details": {
   "Surface#1": [
@@ -1956,7 +1944,7 @@
    75,
    48
   ],
-  "_pixels": "91b195979c79a883b9bf91f901a2270f7183c8f5e58e28db7f6b19e4345ca593"
+  "_pixels": "e9d71e34dc2f938a7241a0a6e41b80537ee0df9b4e3897e9bb682aca221e0e26"
  },
  "history-search-filters": {
   "Button:Back to Diagnostics#1": [
@@ -2049,7 +2037,7 @@
    112,
    52
   ],
-  "_pixels": "30f7378dcbd2a60f8d6a7821b22d8fbe9c55fae67f9d3dcd87253351de5fb551"
+  "_pixels": "c7bdcb2ec2af70ffaa6ddfc1f2d155b8133c88c5ee18c662bd06a7622f1cbaca"
  },
  "history-search-filters-bottom": {
   "Button:Back to Diagnostics#1": [
@@ -2142,7 +2130,7 @@
    112,
    52
   ],
-  "_pixels": "fa5f5df534d60f9c401ccb3fade831a2d3daf0bd68eb3b02202fe7a8f629fb2a"
+  "_pixels": "d43b69115d4d7d45724a5c3538347f8ef6d48c95666c351d2673c71e088ada84"
  },
  "instruction-filters": {
   "Button:Back to History search & filters#1": [
@@ -2310,7 +2298,7 @@
    112,
    52
   ],
-  "_pixels": "b54d49f1b1ae3c1900147de3221adbe823d2a299c4211a499773183020cf60e1"
+  "_pixels": "078ceaa0ab4e8a3ef93f98aa78d0abe2d34f8ca03feaecbe095cdc977568e273"
  },
  "phone-alerts-bottom": {
   "Surface#1": [
@@ -2421,7 +2409,7 @@
    112,
    52
   ],
-  "_pixels": "faea1cd9bdc4f27d3d47bdab417f785e74600d2633ded5ac8e1e99638b68bba2"
+  "_pixels": "a678b5c54ca1d9f225138406430a6b701c918e0a9a12e3835d8c080edd1e9ac5"
  },
  "saved-data-sync": {
   "Surface#1": [
@@ -2550,7 +2538,7 @@
    112,
    52
   ],
-  "_pixels": "6a2d4a841eef36709e0f3597fd52783846209f7b87ed69921e2e0401ca72939c"
+  "_pixels": "2ad2b3bbc38b47c18a05c71ea690e91a66df424ceb12b7fd5d20021ce0ddecb4"
  },
  "saved-data-sync-bottom": {
   "Surface#1": [
@@ -2679,7 +2667,7 @@
    112,
    52
   ],
-  "_pixels": "9b59a7fd55cba0759993cf3052a23d6bd7c7b196686b7da904acafa469566644"
+  "_pixels": "eef389000993895612273b48306460cb5357541a331b648bcbff1f4686b5f9b1"
  },
  "sos-event-history": {
   "Surface#1": [
@@ -2797,21 +2785,21 @@
    28,
    210,
    272,
-   254
+   232
   ],
   "Button:Export evidence#1": [
    28,
-   476,
+   454,
    272,
    48
   ],
   "Button:Close#1": [
    226,
-   536,
+   514,
    75,
    48
   ],
-  "_pixels": "d9ccf5ec36dfe4bdcadc99f694c205475fb7021682d19de11a638bc6924e199a"
+  "_pixels": "0af66b7e711abf1339e7b275ea1d6548a47af458faaa74e1359d656d3736c9cb"
  },
  "diagnostic-tools": {
   "Surface#1": [
@@ -2989,41 +2977,41 @@
    17,
    1932,
    326,
-   211
+   296
   ],
   "Button:Copy#7": [
    274,
-   2161,
+   2246,
    70,
    48
   ],
   "Surface#7": [
    17,
-   2209,
+   2294,
    326,
    259
   ],
   "Button:Copy#8": [
    274,
-   2485,
+   2571,
    70,
    48
   ],
   "Surface#8": [
    17,
-   2533,
+   2619,
    326,
    48
   ],
   "Button:Copy#9": [
    274,
-   2599,
+   2685,
    70,
    48
   ],
   "Surface#9": [
    17,
-   2647,
+   2733,
    326,
    644
   ],
@@ -3067,75 +3055,75 @@
   ],
   "Button:Copy#1": [
    274,
-   -2669,
+   -2754,
    70,
    48
   ],
   "Surface#1": [
    17,
-   -2621,
+   -2706,
    326,
    48
   ],
   "Button:Copy#2": [
    274,
-   -2565,
+   -2650,
    70,
    48
   ],
   "Surface#2": [
    17,
-   -2517,
+   -2602,
    326,
    191
   ],
   "Button:Copy#3": [
    274,
-   -2318,
+   -2403,
    70,
    48
   ],
   "Surface#3": [
    17,
-   -2270,
+   -2355,
    326,
    312
   ],
   "Button:Copy#4": [
    274,
-   -1950,
+   -2035,
    70,
    48
   ],
   "Surface#4": [
    17,
-   -1902,
+   -1987,
    326,
    292
   ],
   "Button:Copy#5": [
    274,
-   -1602,
+   -1687,
    70,
    48
   ],
   "Surface#5": [
    17,
-   -1554,
+   -1639,
    326,
    660
   ],
   "Button:Copy#6": [
    274,
-   -876,
+   -961,
    70,
    48
   ],
   "Surface#6": [
    17,
-   -828,
+   -913,
    326,
-   211
+   296
   ],
   "Button:Copy#7": [
    274,
@@ -3480,7 +3468,7 @@
    112,
    52
   ],
-  "_pixels": "cd98582e2d8d4791669343c87a9b3c5e9e5b57cee7dd1fa4b7c5e9e76010920d"
+  "_pixels": "dcde9663ab84fce32bfd6532872b722e07c721f7f55b9fac27f78225b3e35408"
  },
  "dialog-stop-tracking": {
   "Button:Stop Tracking#1": [
@@ -3498,19 +3486,19 @@
   "_pixels": "c05da8f0f7f596700f4e1650e2a15f64024fc5b3f3cb3e8e81b45595ca11705d"
  },
  "dialog-review-authorization": {
+  "Button:Authorize Command#1": [
+   116,
+   166,
+   216,
+   48
+  ],
   "Button:Cancel#1": [
-   125,
-   408,
+   247,
+   214,
    85,
    48
   ],
-  "Button:Authorize#1": [
-   214,
-   408,
-   118,
-   48
-  ],
-  "_pixels": "2bc0f030ec485457bd15e4285a8b9b538a8a547b15f42eca3e5ed3a2fcd4df6b"
+  "_pixels": "9b6b495851b21d7016a5b3b4aad324a46d2e8d2185702836668c0e304205588a"
  },
  "dialog-disable-remote-control": {
   "Button:Cancel#1": [
@@ -3529,18 +3517,18 @@
  },
  "dialog-re-enroll": {
   "Button:Cancel#1": [
-   132,
-   137,
+   39,
+   253,
    85,
    48
   ],
-  "Button:Continue#1": [
-   221,
-   137,
-   112,
+  "Button:Replace enrollment#1": [
+   128,
+   253,
+   204,
    48
   ],
-  "_pixels": "f4c97ebc05e6afe499222cea2c4d0894fb62a8b576ff997d3e9a67a14ca6c0e0"
+  "_pixels": "5ec22a56ec3fc716d9a585049641953c4c8e6ed287a8decc1cde97f89d3c5c02"
  },
  "dialog-instruction-filter": {
   "Switch:Applied#1": [

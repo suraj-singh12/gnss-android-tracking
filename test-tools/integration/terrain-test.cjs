@@ -131,3 +131,30 @@ assert.equal(Terrain.hillshade(crossingLeft)[5*4+3],0,"unacquired neighbor canno
 
 assert.equal(Terrain.elevation(crossingRight,180,28+1/1200),100,"+180 aliases the acquired -180 native node");
 assert.equal(Terrain.elevation(crossingLeft,-180,28+1/1200),100,"-180 aliases the acquired +180 native node");
+
+// Query the compact enhanced read path across the former dimension boundary,
+// an adjacent-source seam, an exact edge and a byte-encoded source void.
+const wideMeta = {
+  bounds: [10, 59, 10 + 2499 / 3600, 59 + 1 / 3600],
+  columns: 2500,
+  rows: 2,
+  arc_seconds: 1,
+  vertical_datum: "EGM96",
+  components: { elevation: true },
+};
+const meta = Buffer.from(JSON.stringify(wideMeta));
+const packed = Buffer.alloc(12 + meta.length + wideMeta.columns * wideMeta.rows * 2);
+packed.write("GTERR001");
+packed.writeUInt32BE(meta.length, 8);
+meta.copy(packed, 12);
+for (let i = 0; i < wideMeta.columns * wideMeta.rows; i++) {
+  const col = i % wideMeta.columns;
+  packed.writeInt16BE(col === 2100 ? -32768 : col < 2048 ? -20 : 100, 12 + meta.length + i * 2);
+}
+const wide = Terrain.decodeGTerr(packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.length));
+const numeric = (column) => Terrain.elevation(wide, 10 + column / 3600, 59);
+assert.ok(Math.abs(numeric(2047) - -20) < 1e-6);
+assert.ok(Math.abs(numeric(2047.5) - 40) < 1e-6);
+assert.ok(Math.abs(numeric(2048) - 100) < 1e-6);
+assert.equal(numeric(2099.75), null);
+assert.equal(numeric(2499), 100);

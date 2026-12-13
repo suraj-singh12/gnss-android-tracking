@@ -51,6 +51,14 @@ internal class CollapsingTextView(context: Context) : TextView(context) {
         if (text.isNullOrEmpty()) setMeasuredDimension(View.MeasureSpec.getSize(widthMeasureSpec), 0)
         else super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
+
+    // TextView skips requestLayout when a new one-line text keeps its internal layout height,
+    // which left a collapsed (0 px) message invisible after setText (#89). Re-measure whenever
+    // the label toggles between empty and non-empty.
+    override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
+        super.onTextChanged(text, start, lengthBefore, lengthAfter)
+        if (measuredHeight == 0 || text.isNullOrEmpty()) requestLayout()
+    }
 }
 
 internal enum class StatusTone { POSITIVE, WARNING, NEUTRAL }
@@ -399,6 +407,16 @@ internal class NativeUi(private val context: Context) {
             setOnClickListener { action() }
             add(parent, this, if (grouped) 0 else 1)
         }
+
+    /**
+     * Turns a [menu] row into an in-place disclosure: the trailing chevron points down while
+     * open and right while closed, and TalkBack reads Expanded/Collapsed.
+     */
+    fun expand(row: LinearLayout, open: Boolean) {
+        (row.getChildAt(row.childCount - 1) as? ImageView)?.setImageDrawable(
+            icon(if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right, 20))
+        if (android.os.Build.VERSION.SDK_INT >= 30) row.stateDescription = if (open) "Expanded" else "Collapsed"
+    }
 
     /** Draws a field outline inset vertically so a 48dp target looks like a 44dp field. */
     fun fieldOutline(d: Drawable): Drawable =

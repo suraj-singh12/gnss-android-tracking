@@ -22,3 +22,16 @@ func mapDiskReserve(path string, bytes uint64) error {
 	}
 	return nil
 }
+
+// mapDiskFree reports free bytes available to Command on the database volume.
+func mapDiskFree(path string) (uint64, error) {
+	var stat unix.Statfs_t
+	dir := filepath.Dir(path)
+	if path == ":memory:" {
+		dir = "."
+	}
+	if err := unix.Statfs(dir, &stat); err != nil {
+		return 0, err
+	}
+	return uint64(stat.Bavail) * uint64(stat.Bsize), nil
+}

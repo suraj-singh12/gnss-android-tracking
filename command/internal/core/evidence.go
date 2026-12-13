@@ -87,6 +87,8 @@ type Evidence struct {
 	Revision             *Revision          `json:"revision,omitempty"`
 	Before               *RecordingEvidence `json:"recording_before,omitempty"`
 	After                *RecordingEvidence `json:"recording_after,omitempty"`
+
+	Preparation *mapPreparationReceipt `json:"map_preparation,omitempty"`
 }
 type PointEvidence struct {
 	Device   string  `json:"device_id"`

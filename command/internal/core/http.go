@@ -23,6 +23,9 @@ func failure(w http.ResponseWriter, status int, code string, err error) {
 }
 func (s *Store) IngestHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.pairingLAN(w, r) {
+			return
+		}
 		if r.URL.Path == "/api/v1/control" {
 			s.controlExchange(w, r)
 			return
@@ -90,10 +93,13 @@ func (s *Store) IngestHandler() http.Handler {
 // Only the separately bound local listener serves controls. Browser mutations must
 // be JSON and same-origin; no CORS is granted to a remote webpage.
 func (s *Store) LocalHandler(assets http.Handler) http.Handler {
-	maps := newMapProvider()
+	return s.localHandlerWithProvider(assets, newMapProvider())
+}
+
+func (s *Store) localHandlerWithProvider(assets http.Handler, maps *mapProvider) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", s.dashboardCSP())
 		if !strings.HasPrefix(r.URL.Path, "/local/") {
 			assets.ServeHTTP(w, r)
 			return
@@ -101,6 +107,20 @@ func (s *Store) LocalHandler(assets http.Handler) http.Handler {
 
 		if r.URL.Path == "/local/runtime-diagnostics" && r.Method == "GET" {
 			respond(w, 200, s.runtimeReport())
+			return
+		}
+		if r.URL.Path == "/local/map-preview-config" && r.Method == "GET" {
+			respond(w, 200, s.previewConfig())
+			return
+		}
+		if r.URL.Path == "/local/enhanced-map-capability" && r.Method == "GET" {
+			respond(w, 200, map[string]bool{"enabled": s.enhancedMapEnabled()})
+			return
+		}
+		if s.prepPackHTTP(w, r) {
+			return
+		}
+		if s.prepPackDownloadHTTP(w, r) {
 			return
 		}
 		switch r.URL.Path {
@@ -169,7 +189,12 @@ func (s *Store) LocalHandler(assets http.Handler) http.Handler {
 				failure(w, 503, "storage_unavailable", err)
 				return
 			}
-			respond(w, 200, dashboardView(st, s.Now()))
+			view := dashboardView(st, s.Now())
+			if view["sos_phone_notices"], err = s.sosPhoneNotices(r.Context()); err != nil {
+				failure(w, 503, "storage_unavailable", err)
+				return
+			}
+			respond(w, 200, view)
 			return
 		}
 		if r.URL.Path == "/local/sos-location" && r.Method == "GET" {
@@ -228,6 +253,10 @@ func (s *Store) LocalHandler(assets http.Handler) http.Handler {
 			view["history_sampled"] = sampled
 			view["history_point_limit"] = dashboardPointLimit
 			view["history_inspection_endpoint"] = "/local/history"
+			if view["sos_phone_notices"], err = s.sosPhoneNotices(r.Context()); err != nil {
+				failure(w, 503, "storage_unavailable", err)
+				return
+			}
 			respond(w, 200, view)
 			return
 		}

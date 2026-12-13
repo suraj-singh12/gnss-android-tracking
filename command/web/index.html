@@ -5,10 +5,13 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>GNSS · Command Centre</title>
     <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/enhanced.js"></script>
+    <script type="module" src="/playback-enhanced.js"></script>
     <script src="/map.js" defer></script>
     <script src="/terrain.js" defer></script>
     <script src="/sos-alarm.js" defer></script>
     <script src="/app.js" defer></script>
+    <script src="/getmap.js" defer></script>
     <script src="/recording.js" defer></script>
     <script src="/playback.js" defer></script>
     <script src="/library.js" defer></script>
@@ -72,12 +75,23 @@
     <dialog id="phone-control" aria-labelledby="phone-control-title">
       <div class="dialog-heading"><div class="dialog-title"><h1 id="phone-control-title">Phone controls</h1><p class="dialog-sub">Authenticated per-phone commands, enrollment and durable results</p></div><button data-close="phone-control" aria-label="Close phone controls"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
       <section class="control-identity" aria-label="Public Command identity">
-        <p class="note">The Command ID is public identity, not the enrollment secret. Verify each phone UUID on Android and transfer its per-phone credential privately. Network contact alone does not establish trust.</p>
+        <p class="note">The Command ID is public identity. Pairing proves the code before either device authorizes control.</p>
         <div class="formrow"><span class="form-label">Command ID · public</span><p id="control-authority">Command ID unavailable</p></div>
         <div class="control-identity-actions"><button id="control-copy-authority" type="button" disabled>Copy Command ID</button><span id="control-copy-status" role="status"></span></div>
       </section>
       <div id="control-enrollment" aria-label="Phone enrollment"></div>
-      <p class="footer-helper control-enrollment-help">Enroll, replace or revoke a phone credential here. Credentials are shown once in a private local prompt and are never stored by the browser. Android response verification is separate.</p>
+      <section id="control-pairing" class="control-credential" aria-labelledby="control-pairing-title">
+        <h2 id="control-pairing-title">Pair a phone</h2>
+        <p id="control-pairing-note" class="note" role="status">Create a one-time code for a phone on this LAN.</p>
+        <code id="control-pairing-code" class="control-credential-value" hidden></code>
+        <div class="control-identity-actions">
+          <button id="control-pair-start" type="button" class="primary">Create pairing code</button>
+          <button id="control-pair-approve" type="button" class="primary" hidden>Approve phone</button>
+          <button id="control-pair-cancel" type="button" hidden>Cancel</button>
+        </div>
+        <p id="control-pair-error" class="note" role="alert"></p>
+      </section>
+      <p class="footer-helper control-enrollment-help">Pair, review or revoke a phone here. Authenticated contact appears after the next verified phone exchange.</p>
       <div class="phone-form">
         <div class="formrow"><label for="control-recipients">Recipients</label><select id="control-recipients">
           <option value="selected">Selected party</option>
@@ -434,8 +448,7 @@
             recovery.</small
           >
         </div>
-        <div id="hover" role="status">
-                  </div>
+        <div id="hover" role="status"></div>
         <div class="canvas-legend">
           <span>● Live GNSS</span
           ><span id="track-layer-label">— Qualified history</span
@@ -521,6 +534,10 @@
         <label class="switchline layer-switch"><span><b>Hillshade</b><small id="availability-hillshade"></small></span><input type="checkbox" role="switch" id="layer-hillshade" /></label>
         <label class="switchline layer-switch"><span><b>Contours</b><small id="availability-contours"></small></span><input type="checkbox" role="switch" id="layer-contours" /></label>
         <label class="switchline layer-switch"><span><b>Elevation</b><small id="availability-elevation"></small></span><input type="checkbox" role="switch" id="layer-elevation" /></label>
+      </div>
+      <div class="layer-products" id="enhanced-layer-controls" hidden aria-label="Enhanced map layers">
+        <label class="switchline layer-switch"><span><b>Enhanced labels</b><small id="availability-enhanced-labels">Place, road and feature labels of the enhanced map.</small></span><input type="checkbox" role="switch" id="layer-enhanced-labels" checked /></label>
+        <label class="switchline layer-switch"><span><b>Enhanced hillshade</b><small id="availability-enhanced-hillshade">Terrain shading rendered from the map package DEM.</small></span><input type="checkbox" role="switch" id="layer-enhanced-hillshade" checked /></label>
       </div>
       <button type="button" id="apply-layers" class="primary">Apply layers</button>
       <p id="terrain-metadata" class="muted"></p>
@@ -681,7 +698,34 @@
             /></label>
           </div>
         </div>
-        <fieldset>
+        <div id="prep-pack-setup" hidden>
+          <p id="prep-pack-setup-text" class="muted"></p>
+          <div class="map-actions">
+            <button id="prep-pack-setup-button" class="primary">Set up preparation tools</button>
+          </div>
+          <p id="prep-pack-progress" role="status" class="muted" hidden></p>
+        </div>
+        <div id="prep-enhanced-progress" hidden>
+          <p id="prep-enhanced-stage" role="status" aria-live="polite"></p>
+          <p id="prep-enhanced-detail" class="muted"></p>
+          <div class="map-actions">
+            <button id="prep-enhanced-approve" hidden>Approve additional download</button>
+            <button id="prep-enhanced-cancel">Cancel preparation</button>
+          </div>
+        </div>
+        <div id="prep-enhanced-done" hidden>
+          <p id="prep-enhanced-done-text" role="status"></p>
+          <p id="prep-enhanced-coverage" class="muted"></p>
+          <div class="map-actions">
+            <button id="prep-enhanced-use" class="primary">Use this map now</button>
+          </div>
+        </div>
+        <details id="prep-legacy-fold" hidden>
+          <summary>Advanced · legacy chunked download</summary>
+          <p class="muted">The legacy downloader acquires vectors and optional terrain in small chunks with explicit per-transfer approval. The enhanced preparation above already produces the complete map automatically.</p>
+          <label><input type="checkbox" id="prep-use-legacy" /> Use the legacy downloader for this map instead</label>
+        </details>
+        <fieldset id="legacy-terrain-fieldset">
           <legend>Optional terrain · automatic offline acquisition</legend>
           <details class="map-provider-notice">
             <summary>Provider coverage & attribution</summary>

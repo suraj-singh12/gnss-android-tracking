@@ -141,22 +141,21 @@ async function wait(f) {
     path: path.join(out, "radius-requested-circle-fixture.png"),
     fullPage: true,
   });
+  const activeBefore = await page.evaluate(() => activeMapID || "");
   await page.locator("#download-map").click();
-  // This fixture intentionally contains source voids. Acquired grids are usable,
-  // but the application must disclose partial coverage instead of success.
-  await wait(async () =>
-    (await page.locator("#map-preparation-status").textContent()).includes(
-      "Partial map retained",
-    ),
-  );
-  assert.match(
-    await page.locator("#map-preparation-status").textContent(),
-    /coverage or layers remain unavailable/,
-  );
-  report.known_voids_reported_as_partial = true;
+  // This fixture intentionally contains source voids. The download itself is
+  // complete, so completion is reported in My Maps (#111) with an explicit
+  // coverage limitation instead of hiding the voids or calling it partial.
+  await page.locator("#getmap-library-banner").waitFor({ timeout: 120000 });
+  const banner = await page.locator("#getmap-library-banner").innerText();
+  assert.match(banner, /Map download finished/);
+  assert.match(banner, /Coverage limitation: .*source voids/);
+  assert.equal(await page.locator("#tab-maps-library").getAttribute("aria-selected"), "true", "completion opens My Maps");
+  assert.equal(await page.evaluate(() => activeMapID || ""), activeBefore, "completion never changes the active map");
+  report.known_voids_reported_as_limitation = true;
   const maps = await (await fetch(local + "/local/maps")).json();
   assert.equal(maps.length, 1);
-  await page.locator("#tab-maps-library").click();
+  assert.equal(await page.locator(`.saved-map-row[data-map-id="${maps[0].id}"] .map-row-tag`).innerText(), "New");
   await page.locator(`.saved-map-row[data-map-id="${maps[0].id}"] .map-row-main`).click();
   await wait(async () => !(await page.locator("#layer-contours").isDisabled()));
   await page.locator("#tab-map-preparation").click();
@@ -467,7 +466,8 @@ async function wait(f) {
     ),
   );
   assert.ok(report.manifest.chunks.some((c) => c.terrain.void_dem_cells > 0));
-  assert.equal(report.manifest.transfer.approved_bytes, 5000000);
+  // one upfront approval: the per-map ceiling, never escalated afterwards
+  assert.equal(report.manifest.transfer.approved_bytes, 1000000000);
   assert.equal(report.manifest.transfer.received_bytes, 0);
   report.elapsed_browser_ms = await page.evaluate(() => performance.now());
   await page.locator(`.saved-map-row[data-map-id="${maps[0].id}"] .map-row-main`).click();

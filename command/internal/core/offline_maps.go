@@ -38,14 +38,17 @@ type savedMap struct {
 	Bytes      int               `json:"bytes"`
 }
 type mapProvider struct {
+	preparationRegions   preparationRegionPlan
 	client               *http.Client
 	search, overpass     string
 	catalog              string
 	dem                  string
 	demCache             string
 	demClient            *http.Client
-	demTestAttemptBudget time.Duration
+	demTestStallTimeout  time.Duration
+	demTestHeaderTimeout time.Duration
 	demTestBackoff       time.Duration
+	areaTestInterval     time.Duration
 	prepared             *terrainGrid
 	preparedKey          string
 	preparedAt           time.Time
@@ -67,6 +70,9 @@ func (p *mapProvider) reserve(search bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	next, interval := &p.nextArea, 10*time.Second
+	if p.areaTestInterval > 0 {
+		interval = p.areaTestInterval
+	}
 	if search {
 		next, interval = &p.nextSearch, time.Second
 	}
@@ -169,9 +175,9 @@ func (s *Store) listMaps() ([]savedMap, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	rows, err := db.QueryContext(ctx, `SELECT m.id,m.source,m.created,length(m.data)+(SELECT coalesce(sum(coalesce(length(vector),0)+coalesce(length(terrain),0)),0) FROM offline_map_chunks WHERE map_id=m.id),coalesce(json_extract(m.data,'$.plan.bounds'),json_extract(m.data,'$.requested_bounds'),'null'),coalesce(substr(t.data,1,8204),x''),coalesce(json_array_length(m.data,'$.plan.chunks'),0),
+	rows, err := db.QueryContext(ctx, `SELECT m.id,m.source,m.created,length(m.data)+(SELECT coalesce(sum(coalesce(length(vector),0)+coalesce(length(terrain),0)),0) FROM offline_map_chunks WHERE map_id=m.id)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles WHERE map_id=m.id),coalesce(json_extract(m.data,'$.plan.bounds'),json_extract(m.data,'$.requested_bounds'),'null'),coalesce(substr(t.data,1,8204),x''),coalesce(json_array_length(m.data,'$.plan.chunks'),0),
  (SELECT count(*) FROM offline_map_chunks WHERE map_id=m.id AND vector IS NOT NULL),
- (SELECT count(*) FROM offline_map_chunks WHERE map_id=m.id AND terrain IS NOT NULL) FROM offline_maps m LEFT JOIN offline_terrain t ON t.map_id=m.id ORDER BY m.created DESC`)
+ (SELECT count(*) FROM offline_map_chunks WHERE map_id=m.id AND terrain IS NOT NULL) FROM offline_maps m LEFT JOIN offline_terrain t ON t.map_id=m.id WHERE m.id NOT LIKE 'prep-%' ORDER BY m.created DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -409,7 +415,7 @@ func (s *Store) saveMap(source string, b []byte) (savedMap, error) {
 	}
 	defer tx.Rollback()
 	var count, total int
-	if err = tx.QueryRow(`SELECT count(*),coalesce(sum(length(data)),0) FROM offline_maps`).Scan(&count, &total); err != nil {
+	if err = tx.QueryRow(`SELECT count(*),coalesce(sum(length(data)),0)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&count, &total); err != nil {
 		return savedMap{}, err
 	}
 	if count >= 64 || total+len(b) > 256*1024*1024 {
@@ -422,10 +428,19 @@ func (s *Store) saveMap(source string, b []byte) (savedMap, error) {
 	return m, tx.Commit()
 }
 func (s *Store) mapRequest(w http.ResponseWriter, r *http.Request, p *mapProvider) bool {
-	if s.mapPackageRequest(w, r) || s.mapSourceRequest(w, r, p) {
+	if s.mapPackageRequest(w, r) || s.mapSourceRequest(w, r, p) || s.mapTileRequest(w, r) || s.enhancedMapPinRequest(w, r) || s.enhancedRevisionRequest(w, r) {
+		return true
+	}
+	if s.mapEstimateRequest(w, r, p) {
 		return true
 	}
 	if s.mapJobRequest(w, r, p) {
+		return true
+	}
+	if s.legacyAcquireHTTP(w, r, p) {
+		return true
+	}
+	if s.mapPrepareHTTP(w, r, p) {
 		return true
 	}
 	if s.terrainRequest(w, r, p) {

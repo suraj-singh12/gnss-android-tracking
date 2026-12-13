@@ -263,7 +263,7 @@ channel, GNSS listener or runtime dependency is introduced.
 | WAITING_FOR_NETWORK   | Saved, no Wi-Fi; cannot transmit without a LAN path                                |
 | SENT / RETRYING       | Attempt evidence and durable retry metadata; still awaiting receipt                |
 | COMMAND_RECEIVED      | Matching validated v1 stored/duplicate ACK committed to Room                       |
-| OPERATOR_ACKNOWLEDGED | Command-only persisted acknowledgement of device + event; not transmitted to phone |
+| OPERATOR_ACKNOWLEDGED | Command-owned persisted acknowledgement of device + event; enrolled phones receive an authenticated `sos_acknowledged` control notice (#87), legacy/unenrolled phones do not |
 
 One successful activation is one event/message (`event_id=message_id`). Retries
 never allocate new IDs. Within three seconds of the last saved activation,
@@ -279,7 +279,11 @@ raw-ingestion transaction. Legacy reserved SOS envelopes are projected during
 additive database opening; no raw data is rewritten. Identical retries return the
 first receipt and cannot reset human acknowledgement. A local-only, same-origin
 JSON control acknowledges exactly `(device_id,event_id)` in a transaction, retaining
-the first acknowledgement time. Recording Start/Pause/Resume/Stop/Save/Discard never changes
+the first acknowledgement time. The same transaction queues the #87 `sos_acknowledged`
+control notice for an enrolled originating phone, or records why it could not
+(`phone_not_enrolled`, `phone_control_storage_full`); the acknowledgement never fails
+because of the phone. Android shows an operator acknowledgement only after applying
+that notice; Command receipt alone is shown as received, not acknowledged. Recording Start/Pause/Resume/Stop/Save/Discard never changes
 alerts. Neither acknowledgement nor any phone control cancels/deletes an event.
 All operational SOS and raw dedupe rows are retained indefinitely under the existing
 store policy, including ACKed Android rows; storage exhaustion must be corrected
@@ -339,6 +343,91 @@ The shared audible scheduler tests the persisted unacknowledged condition; dialo
 and arrival notices cannot acknowledge an event. Event History reads the existing
 `field_evidence` journal (latest 500 on screen; existing full export retained).
 Offline-map preparation uses fixed, bounded Nominatim/Overpass requests and adds
+
+## Native preparation pack
+
+Tracked in [#97](https://github.com/suraj-singh12/gnss-android-tracking/issues/97).
+
+Enhanced map preparation uses an optional, portable native pack (macOS ARM64,
+Windows x64, Linux x64): pinned GDAL/PROJ/Osmium runtimes plus the project-built
+`gnss-mvt-repair` (GEOS MakeValid, deterministic zero-invalid re-encode). The
+operator installs nothing: no Python/Node/Conda/WSL/compiler/PATH setup. Command
+detects, validates (per-file sha256), offline-imports and version-selects packs
+with last-valid fallback; corrupt or foreign-target packs are rejected
+preserving prior state. External import is authenticated by a mandatory,
+independently supplied whole-archive sha256 verified against the exact received
+bytes before extraction begins — never a digest carried inside the archive —
+so a substitute archive with a coherently rewritten manifest cannot be admitted.
+Viewing and importing maps never require the pack.
+See `preparation/README.md`.
+
+## Automated offline map preparation
+
+Tracked in [#98](https://github.com/suraj-singh12/gnss-android-tracking/issues/98).
+
+Get a Map uses one durable per-area transfer ledger for enhanced preparation,
+including a managed preparation-pack download started by that acquisition. The
+official pack still requires the independently compiled archive SHA-256 before
+installation. Retry and restart retain the body bytes charged to the original
+approval. Local processing shows a stage and publication replaces hidden staging
+state transactionally. Legacy mode remains the default.
+
+The estimate and preparation use the same regional planner. It tests the
+publisher footprint against the requested rectangle and 0.02° processing halo,
+then compares verified cached inputs and remaining transfer. A bounded pair can
+cover an area without a suitable single extract when its polygon union and PBF
+bounds cover the entire envelope. Both PBFs must identify one replication stream,
+sequence and timestamp. Preparation checks duplicate objects and references,
+constructs complete geometry before spatial clipping, then applies the existing
+classifier and GDAL MVT pipeline with `SIMPLIFICATION=4` and the independent
+`gnss-mvt-repair` gate. An incompatible or incomplete pair fails before
+publication. See [#113 evidence](../evidence/issue-113/REPORT.md) for the boundary
+fixture and the limit of publisher qualification.
+
+The preparation guard also serializes estimate-time native verification with
+active preparation. The pack runner caps output and worker settings, checks
+the native memory and scratch budgets, and owns the subprocess group. Windows
+uses a Job Object, and macOS and Linux use a dedicated process group. A job
+deadline, Stop or Command shutdown cancels the group before the database
+closes. Source-cache writes and native processing stay outside the receiver
+lock. One publication transaction replaces staging and records the completed
+operation in the existing field evidence journal.
+
+WorldCover uses version-bound, checksummed range blocks. GDAL receives a private
+loopback input which exposes one approved object through the same Go transfer
+ledger. The native pixel windows are locally materialized before mosaic and
+rendering. The class band uses categorical resampling before the existing
+palette is applied. A supported full-object fallback is admitted and counted
+against the same bounds. A prepared map renders without provider traffic.
+
+A successful range crop records the exact window and source blocks verified by
+the installed pack. An equivalent estimate checks those checksummed blocks
+directly. A new window or damaged record uses the existing bounded verification
+path. A warm Skadi source can be linked into staging after digest validation,
+which avoids another allocation while protecting the job from cache unlinking.
+After a successful commit, bounded source-cache cleanup may retire old owned
+blocks with no outstanding preparation approvals. Published maps and recording
+pins remain under SQLite ownership.
+
+A selected stale Geofabrik `-latest` archive is eligible for one bounded
+conditional check during the requested acquisition flow. An unavailable
+publisher leaves the previously verified archive and acquisition date intact.
+An admitted changed archive is verified in staging, then a pointer publishes
+the snapshot and its provenance together. Refresh bytes count against the
+original approval. The regional pair continues to require the shared snapshot
+and resource checks described above.
+
+Skadi remains the elevation source. Its signed metre, EGM96 native samples fill
+GTERR001 through row reads, within the existing total cell and byte bounds.
+Enhanced inspection loads that same binary asset through the existing pinned
+response path. Legacy JSON grid responses and prior pins remain readable. The
+existing provenance and missing-product disclosures describe sources and genuine
+coverage gaps. Format 2 publication still uses immutable `offline_map_tiles`
+and `offline_terrain` rows, with saved maps and recording pins retained.
+Prepared numeric elevation records its source identities. Completion time and
+transfer totals live in operation evidence, so preparing the same inputs again
+can return the existing immutable map ID. [#114 acceptance](../evidence/issue-114/REPORT.md)
+
 an `offline_maps` library table to the existing Command SQLite file. The PR #17
 extension adds an associated `offline_terrain` table in that same file: bounded
 binary DEM crops, not GeoJSON raster samples. One source grid supports the selected
@@ -509,6 +598,79 @@ publication. Verified chunks/GTERR001 and compatible terrain derivation remain t
 operational assets. This archive is not frozen recording evidence; #38 retains that
 separate ownership. UI uses one Map & Layers dialog with Download New Map, Use
 Existing Map and Import Map, existing Saved Maps selection and Layers controls.
+
+Enhanced maps (#93, issue #94) use `version=2` of the same `.gmap.zip` extension,
+carrying typed immutable tile products: `vector` (gzip MVT z6–14+ pyramid),
+`dem` (Terrarium PNG), `landcover` (PNG) and `terrain-gterr` (the existing
+GTERR001 numeric grid, reused unchanged). MBTiles is untrusted input: admitted
+read-only with an object allowlist (tables `tiles`/`metadata` only — no views,
+triggers, virtual tables or extensions), bounded tile count/bytes/zoom/coordinate
+limits and gzip/PNG content checks, then normalized once into Command-owned
+indexed storage (`offline_map_tiles`, XYZ orientation). Manifest accounting
+(tile counts, bytes, coverage, canonical tile-set hashes) must match actual
+admitted content exactly or the package is rejected before publication; import
+stays atomic and idempotent (`portable2-` identity derives from the immutable
+descriptor). Tiles serve read-only at
+`/local/maps/{id}/tiles/{product}/{z}/{x}/{y}` with correct MIME/gzip passthrough
+and bounded coordinates; the enhanced descriptor never enters the legacy GeoJSON
+renderer. Map revision identity (`revision`) is content-derived; whole-revision
+pin/release references (`offline_map_pins`) protect referenced revisions from
+deletion until recording/Travel Back integration (scope 3) uses them. Format 1
+packages, legacy maps and their import/export are untouched; both formats coexist
+in the one library under the same 64-map/256-MiB budget, now including tile bytes.
+
+Enhanced LIVE rendering (#93, issue #95) is restricted to controlled review by the
+default-off `-enhanced-map` launch flag; without it every surface behaves exactly
+as before, and enhanced packages still import, export and delete but cannot
+activate. The capability is disclosed at `/local/enhanced-map-capability`. When
+enabled, activating an enhanced map renders vendored MapLibre GL JS (BSD-3-Clause,
+`command/web/vendor/`, embedded with the dashboard assets) on an opaque WebGL
+canvas beneath the existing transparent operational SVG: the production camera
+(`viewport` centre/scale in Web-Mercator metres) remains the single authority —
+existing drag, wheel, keyboard, zoom/fit/focus controls and camera math are
+unchanged — and the MapLibre camera follows it every frame through the identical
+projection, so overlay alignment is exact by construction. The style is generated
+per map from the accepted #92 POC cartography with same-origin tiles/fonts only
+(no network access, no external requests); night mode derives a subdued-road
+palette from the same style so operational overlays stay prominent. The Layers
+menu gains enhanced-labels (default on) and hillshade controls only while an
+enhanced map is active. Attribution lives in the canvas corner per the approved
+design. Honest states merge into the existing projection-status surface: tiles
+loading, coverage incomplete (from package coverage metadata) and WebGL failure —
+which falls back to the exact legacy blank-canvas experience with the cause
+disclosed. Enhanced rendering is frame-coherent (flat, no world copies, zoom
+clamped to the operational range with tile overzoom beyond z14).
+
+Enhanced recording, playback and Travel Back (#93, issue #96) extend the existing
+recording model in place — never a parallel system. Display frames carry an
+`enhanced` object: renderer identity and version, the immutable map revision,
+the exact generated style documents as recording evidence, layer toggles and
+bounded availability evidence (loaded/idle/stable settlement state plus a
+deduplicated missing-tile record, truncated conservatively rather than blocking
+capture). Frames carrying enhanced evidence pin the referenced revision durably
+for the recording (`rec:` pins); Save freezes references into the snapshot
+(`saved:` pins); discard and confirmed deletion release their own pins inside
+the same transaction, and deletion of any referenced revision is refused
+atomically with `map_referenced`. Playback re-renders the recorded cartography
+from the pinned revision through the vendored renderer beneath the frozen SVG
+evidence — actual interactive maps, never raster capture — driven by the
+recorded camera through the identical transform, reconstructing pan, zoom,
+inspection divergence, layer controls and timeline navigation exactly as the
+legacy reader does. Recorded-missing tiles are gated out of reconstruction even
+when cached or usable as parent/child fallbacks: geographical information
+unavailable during capture is absent, never substituted by subsequently
+available data. Missing revisions, foreign renderers and incomplete style
+evidence degrade to the overlay-only blank experience with explicit disclosure
+in the playback evidence surface. Travel Back pins the applicable revision at
+entry through a same-origin backend endpoint (`travel` pins, atomic against
+deletion) and releases it at exit; ephemeral travel pins are swept at startup
+because sessions never survive a restart. Legacy v1 recordings replay exactly
+as before permanently; mixed enhanced/legacy recordings degrade per frame.
+Portable self-contained enhanced recordings (#38) remain future work: the
+recording embeds style documents and availability evidence but references map
+revisions by identity, so export must either bundle the referenced tile sets
+or degrade honestly at import — that contract is documented here without
+implementing #38.
 
 ### Android presentation boundary
 
@@ -730,7 +892,9 @@ introduced. Missing assets, trailing/unverified evidence and rendering-opportuni
 limitations remain visible. Exact native/physical and sustained multi-day acceptance
 must not be inferred from deterministic browser/SQLite tests.
 
-### Operational historical navigation (#34)
+### Operational historical navigation
+
+Tracked in [#34](https://github.com/suraj-singh12/gnss-android-tracking/issues/34).
 
 `travelView` reads retained `raw` envelopes and the current policy in one existing
 SQLite read transaction. It calls the same `Derive`/quality/distance authority as

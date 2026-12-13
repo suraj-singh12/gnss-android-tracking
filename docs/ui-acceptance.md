@@ -1,5 +1,115 @@
 # UI acceptance evidence
 
+## Issue #119 — Android readiness and status refresh
+
+The native View probe ran on `dev` at `76cabab69ff4aa6dca8432d2856127bd0d5eda6a`
+and again with the fix, using the same six synthetic GNSS age updates.
+
+| Observation | Before | After |
+| --- | ---: | ---: |
+| Readiness Fix detaches / attaches | 18 / 18 | 0 / 0 |
+| Readiness Fix input focus | Lost | Retained |
+| Identical tracking-service text assignments | 5 | 0 |
+| Tracking hero text assignments | 24 | 1 |
+
+The single hero assignment is `Not tracking` → `Tracking`. The readiness renderer
+moves only rows whose group changes. The Tracking fields use their existing
+presentation owner and write changed values. `RefreshStabilityTest` exercises
+focus, scroll, Recheck, permission and GPS changes, and the canonical Tracking,
+fix, delivery and SOS states. The prior audit and its [repeatable probe](https://github.com/suraj-singh12/gnss-android-tracking/tree/b359d3b04f6680dc4f05b06491431d3962e4c1ff/docs/design/evidence/issue-119/probe)
+record View assignments. The first row of the native comparison shows pixel-identical
+Tracking pairs. The second shows the readiness captures checked against the
+approved Day/Night normal, large-text and compact baselines.
+[Native comparison](evidence/issue-119/native-comparison.png)
+
+The operator's Command map flicker is tracked in [#121](https://github.com/suraj-singh12/gnss-android-tracking/issues/121).
+
+## Issue #111 — Get a Map in both map modes (9 December 2026)
+
+Parent `dev` `8717e238eb636cbe93e69a98f785dec2030efe62`. Approved design and final
+decisions: `evidence/issue-111-design/PROPOSAL.md` and its addendum. The acceptance
+evidence and report are in the `evidence/issue-111-design/acceptance/` folder on the
+`evidence/issue-111-design` branch.
+
+- **Real running application:** real Command and Chromium, Delhi (Connaught Place),
+  live Nominatim, OSM tiles, Overpass, Geofabrik, Skadi, ESA WorldCover and the
+  official preparation-tool release, with videos. Three runs: legacy, legacy with
+  Overpass refused by a local proxy, and enhanced. This was a Linux sandbox on a
+  shared link of about 0.6 MB/s; macOS, Windows and field networks were not tested.
+- **Resume (measured):** after Stop and Retry, the Northern Zone extract took
+  225,823,955 bytes in total in both engines, so no byte was downloaded twice. A
+  second Retry while Overpass was still down transferred 0 bytes. A nearby 2 km map
+  after the enhanced map transferred 0 bytes.
+- **Deterministic gates:**
+  - `test-tools/integration/getmap-flow.cjs` covers all six improvements in both modes.
+  - `map-mode-isolation.cjs` covers the default and enhanced launches and restarts.
+  - Updated `map-radius-ui.cjs` and `ui-dashboard.cjs`.
+  - Go tests for resume, estimate, preview policy and part progress.
+- **Legacy differential against v1.1.1 `3e2d5f6`:** Import, import completion,
+  My Maps and Display are pixel-identical. Get a Map differs only where the approved
+  changes apply.
+- **Known limitation:** the legacy engine refuses the Northern Zone extract on its
+  512 MiB crop-index budget. With Overpass down, legacy Delhi maps therefore wait for
+  Overpass. The UI says so, and the kept extract is not downloaded again.
+
+## Issue #90 — Command access evidence and rejection reasons in v3 language (2 December 2026, E90-series)
+
+Parent `5116b847194cab08bf001ca76370a5eda2d8eff2` (`dev`). Operator instruction to start
+#90 with approval required before merge; the design below is presented in the PR for that
+approval. Evidence: Robolectric native renders with synthetic fixtures (not committed).
+
+| ID | Finding on dev | Change |
+|---|---|---|
+| E90-01 | Expanding *Evidence & rejection reasons* showed a bordered card nested inside the list surface (double border, hairline directly above the card) | Expanded facts are peer rows of the same `NativeUi.list`; no nested card |
+| E90-02 | The block re-split the trust text into label/value pairs, repeating Authority bound, Saved endpoint, Current state and Last verified response that already have rows on the same page, with different wording ("Unknown; current connection is unconfirmed" vs "None for this binding"); "Unenrolled · remote instructions unavailable" was split into a false label/value pair | Each of those facts stays only in its own row (Status, Authenticated contact, Identity, Saved Command address, Last verified response) |
+| E90-03 | Only the latest security rejection appeared, as one prose sentence with a raw ISO time including milliseconds; no count, no record detail, Copy or Export | One row per canonical reason (plain title, code, count, latest time as `d MMM · HH:mm UTC`), newest first; tap opens the existing Activity record sheet (reason, explanation, Copy security event ID, Export evidence, Full record). Empty: *Security rejections · None* |
+| E90-04 | The last authenticated instruction/result time was embedded in a paragraph with the trust note | *Last authenticated instruction or result* value row; the note is a footer under the group, shown while expanded |
+| E90-05 | The collapsed row gave no state | Collapsed row subtitle: *No security rejections* or *n security rejections · latest …*; TalkBack reads Expanded/Collapsed (`NativeUi.expand`) |
+
+Unchanged: rejection recording, reason codes, the 30 s contact rule, enrollment, the
+`commandTrustDescription` source used elsewhere, export text and `FLAG_SECURE`. Baselines
+re-recorded for `command-access` and `command-access-bottom` only (all six profiles).
+Rendered self-review: day-360x800-1.0, night-360x800-1.0, day-360x800-1.5 and
+night-800x360-1.0 contact sheets plus the expanded states (empty, verified, contact
+unavailable, authentication failed with seven rejections and a long address) and the record
+sheet; no audit findings, clipping or overlap. Times in rejection subtitles use non-breaking
+spaces so they wrap as one unit. Not verified: physical device, TalkBack on hardware,
+emulator capture (Command access is `FLAG_SECURE`).
+
+**Night-mode regression (CI run 46964738977, `night-360x800-1.0` command-access pixels).** Root cause: the screen was captured 174 ms into the 250 ms scroll-indicator fade that the Settings navigation started, so the thumb was ~30% opaque; the CI host blended it as (40,52,58), the recording host as (41,54,59). Only that 8 px column differed; text and geometry matched. Fix: `VisualCapture` draws without scroll indicators. Re-record verified: geometry identical in all six profiles; every changed capture differs only in a <=10 px scroll-indicator column (host-dependent physical-button-event excluded); #90's own geometry changes remain confined to command-access(-bottom).
+
+## Issue #87 — truthful SOS acknowledgement and phone notice (2 December 2026, S87-series)
+
+Parent `5116b847194cab08bf001ca76370a5eda2d8eff2` (`dev`). Wording and layout await
+operator approval in the #87 PR (AGENTS.md §6); not merged.
+
+| ID | Surface | Change |
+|---|---|---|
+| S87-01 | Android SOS card | Step "Delivered to Command" → "Received by Command". "Acknowledged by an operator" completes with `<time UTC> · confirmed by Command` only from an applied `sos_acknowledged` notice; otherwise "Not yet — Command has not reported an operator acknowledgement", "Not shown on this phone — enroll this phone in Command access to receive it" or "Waiting until Command receives the SOS" |
+| S87-02 | Android SOS dock | "SOS received · Operator ACK at Command" → "SOS received · awaiting operator ACK" / "SOS received · ACK not shown on phone" (unenrolled) / "SOS acknowledged by an operator" |
+| S87-03 | Android Diagnostics/SOS details | SOS health row "Operator ACK · Command only" → "Nothing awaiting Command receipt"; SOS details fact "Operator ACK" shows the time, "Not yet" or "Not available"; Advanced logs SOS lines state the acknowledgement per event |
+| S87-04 | Command SOS emergencies | Acknowledged cards add one phone-notice line (waiting / confirmed at HH:MM / not enrolled / app too old / expired / revoked) and a "Phone notice" timeline row; Phone controls history labels "SOS acknowledgement notice" without a Cancel action |
+
+Visual baselines re-recorded in all six profiles; changes confined to
+tracking-sos-pending, tracking-urgent-alert(-bottom), sos-details and
+advanced-logs(-bottom) (see `visual-baseline/APPROVALS.md`). Captures reviewed.
+Not verified: physical device, TalkBack on hardware.
+
+## Issue #91 — SOS trigger success feedback and return to Tracking (2 December 2026)
+
+Parent `5116b847194cab08bf001ca76370a5eda2d8eff2` (`dev`). Operator instruction: "start #91,
+stop before merging, ask my approval". Interaction change only; no layout, token or
+baseline change.
+
+| ID | Surface | Change |
+|---|---|---|
+| S91-01 | SOS hold, Volume-Up shortcut | One success path after a new durable local SOS: a dedicated `Vibrator` waveform (220/120/220 ms, alarm usage, independent of the touch-feedback setting; replaces the hold's former completion `LONG_PRESS`) plus return to Tracking home. Operator decision 3 December 2026. The hold-start `VIRTUAL_KEY` tick stays as progress feedback. Coalesced, failed, cancelled, disabled-shortcut and diagnostic-test triggers give neither. Covered in `SosTriggerParityTest` |
+| S91-02 | Any destination | Open dialogs (including record sheets) and the keyboard are dismissed; no navigation when already on Tracking; releasing a completed hold after the return is not a tap |
+| S91-03 | Screen recreation | Success pending in `TrackingApp` and consumed once by the resumed screen: a save that completes during recreation is delivered to the new screen; resume/recreate never replays it; older than 10 s it is dropped |
+
+Not verified: physical vibration strength and timing on a phone (no device available); Robolectric
+records the waveform and attributes passed to the system Vibrator, not tactile output.
+
 ## Issue #73 — Android UI polish: Settings groups, Tracking policy, Command access, Advanced logs (23 November 2026, P73-series)
 
 Parent `f08f8c365fe5f28dda2c0b24d1c2b8e3418179fd` (`dev` = `main`). Design authority: the
@@ -1975,3 +2085,111 @@ browser counter. Startup waits for the recording state, active intention remains
 locked during unverified presentation, and Go Back is also locked if a recording
 is started/paused while temporarily away in LIVE. Selected-range metadata may be
 listed before a phone's first fix; no future position is rendered.
+
+## Issue #89 · Command access enrollment feedback and transfer
+
+Parent `origin/dev` 5116b847194cab08bf001ca76370a5eda2d8eff2. Robolectric (SDK 35) and
+local Command + Chromium only; no physical device, emulator, IME or TalkBack run.
+
+- **Reproduced cause.** Review & authorize did run validation, but its inline message
+  (`CollapsingTextView`) stayed 0 px tall: `TextView.setText` skips `requestLayout` when a
+  one-line text keeps its internal layout height, and the collapsed override reported 0.
+  Every invalid case also showed the same generic sentence, so repeated taps changed
+  nothing visible. Uppercase hex and pasted spaces/line breaks were rejected.
+- **Fix.** `CollapsingTextView` re-measures when it gains text (shared component; no other
+  capture changed). Command access shows one specific reason under the credential field,
+  focuses the field, scrolls it on screen and re-announces repeats; a public-facts preview
+  appears for a valid credential; **Paste** reads the clipboard only on tap.
+  `ControlCrypto.normalizeCredential` strips whitespace/zero-width characters and
+  lower-cases before the unchanged strict parse. Command replaces the native `prompt()`
+  with an in-dialog Private credential panel (grouped display, Copy credential copies the
+  canonical string, Done hides and clears it; closing Phone controls or revoking clears it).
+- **Baselines.** `command-access` and `command-access-bottom` only, in all six profiles
+  (Paste button + feedback line, 56 dp shift below). Evidence & rejection reasons unchanged.
+- **Rendered self-review.** Reviewed day 360×800 empty / each error / pasted / review
+  dialog, all six profile captures, and Command 1440×900 panel shown / copied / hidden.
+  Found and fixed: the `→` glyph is missing from the Command web font (rendered as a gap);
+  guidance now uses words. Remaining: preview text wraps to two lines at 360 dp (accepted).
+
+## Issue #125 · Production polish (Android V3, Command V5.14)
+
+Parent `origin/dev` 2a9859016ef849ffa67594ed70b88adc2c5836b1. The local evidence uses
+Robolectric, Room and a macOS arm64 Command process with SQLite and Chromium. See
+[PR #127](https://github.com/suraj-singh12/gnss-android-tracking/pull/127) for the
+tested revisions, paired captures, operator design decision and CI results.
+
+- **A1 · SOS card.** The Tracking card was hidden 30 minutes after an SOS was received by
+  Command, acknowledged or not, and showed only the newest SOS. It now shows the newest SOS
+  without an applied `sos_acknowledged` notice for that exact event
+  (`SosAcknowledgement.unresolved`). The dock, history and card use the same Room observations.
+  An unenrolled phone retains the card with enrollment guidance. The newest sequence wins
+  even after a wall-clock correction.
+- **A2 · Sync now.** The button was removed from Delivery when nothing waited, moving the
+  content below it. It is now always mounted at the same size: disabled at zero, enabled
+  for eligible history, "Syncing…" / "Waiting for Command" (disabled) while the Sender's
+  manual drain runs. `TrackingApp.syncAllNow` → `Sender.requestDrain` remains the only
+  sync path. Saved data can continue an existing drain via `RetainedTransferService`.
+  At 200% font the offline hint needs a second line. Reserving it keeps Sync now at
+  the same bounds. The dock caption wraps fully and navigation labels fit one line
+  using the existing segmented control text minimum.
+- **A3 · Command alerts.** The alert block drawn below Delivery (off screen on a 360×800
+  phone with an SOS card) is replaced by one warning cue row above the status card, built
+  from the existing `ui.menu` row and the retained Room journal. It opens the existing
+  alert dialog. A local preference stores opened command IDs, pruned against pending
+  Room records on the next read. Opening a record or dialog advances the cue through
+  unread messages, urgent first. Recipient acknowledgement remains a separate journal
+  action. The Activity alert record shows the message text.
+- **Command.** Operator-facing accuracy is formatted to one decimal place in the inspector,
+  party summary, SOS, event details, history and playback; stored values are unchanged.
+  The empty map readout (`#hover`) no longer draws an empty chip.
+- **Baselines.** `tracking-urgent-alert` and `tracking-urgent-alert-bottom` only, in all six
+  profiles. On the development host the three night profiles also report an
+  `instruction-filters` pixel digest difference on unmodified `dev`; those digests were
+  left untouched.
+- **Rendered self-review.** Day 360×800 and night 800×360 alert cue with SOS card, Sync now
+  idle/pending/working, SOS pending/received/acknowledged, and Command 1440×900 inspector
+  before/after. In landscape with an SOS card the cue is reached by scrolling.
+
+### #125 audit checklist
+
+Android paths start at a bottom tab. The navigation suite covers Day and Night,
+compact and wide screens, portrait and landscape, normal and 150% text. The 200%
+check covers Tracking at 360×800 dp. Command paths use the local dashboard with
+synthetic parties, recordings and offline map fixtures. The PR links the evidence.
+
+| Path and state | Disposition | Component, evidence or remaining check |
+|---|---|---|
+| Tracking → SOS card, dock and Diagnostics → Activity → SOS → details | Fixed and verified | Existing checkpoint rows and wrapping dock. Compare A1 recent and aged receipts. Check exact event ID after reconnect, older notice, relaunch and replay in ProductionPolishTest and CommandIntegrationTest. |
+| Tracking → Delivery and Diagnostics → Health → Saved data & sync | Fixed and verified | Existing Sync action, ACK caption and transfer service. A2 traces compare bounds at idle, pending and offline. Tests cover repeated taps, quarantined, paused, background continuation and durable completion. |
+| Tracking → alert cue → dialog and Diagnostics → Activity → Alerts → instruction details | Fixed and verified | Existing warning menu row and alert actions. A3 compares arrival, Activity detail, read and next alert. Tests cover duplicate, long, empty, blocked, urgent, relaunch, stop and acknowledge. Placement awaits #62 review. |
+| Tracking → bottom tabs at 200% | Fixed and verified | Segmented label sizing. Compare 200% A3 footer and check one-line Diagnostics. |
+| Tracking → status, Position, readiness, start, stop confirmation, stopped last fix, offline, error | Audited unchanged | UiNavigationVisualTest, TrackingLifecycleTest and RefreshStabilityTest cover operational transitions, mounted actions and refresh. |
+| Settings → Party & Command, Tracking policy, adaptive options, policy details, save, invalid interval, discard | Audited unchanged | Native navigation and dialog captures, draft isolation and Back in V46RefinementTest. |
+| Settings → Command access, enroll, review authorization, manage, change, disable and evidence | Audited unchanged | Native views, dialogs and CommandControlTest. Check keyboard and clipboard with the field handset. |
+| Settings → Appearance, Field readiness, Emergency and physical button test | Audited unchanged | Day/Night captures, readiness refresh, listening and event states, clear results dialog. |
+| Diagnostics → Activity → Instructions, search, filters, details and full record | Audited unchanged | Console copy, outcome filters and restored state. The local night digest discrepancy above remains open. |
+| Diagnostics → Health, retry, Tools → Advanced logs, copy, export evidence and test results | Audited unchanged | Native routes and dialogs, export checks on APIs 26, 28 and 35. |
+| Android system permission prompts, file picker, IME/caret, TalkBack, alert output, hardware buttons, background limits | Not verified | OS and hardware can affect focus, output or service lifetime. Use the physical retest below. |
+| Command LIVE → party list, inspector, point readout, history layers and Playback → details | Fixed and verified | V5.14 fact rows use one formatter. Workspace and playback fixtures check displayed accuracy and the empty readout. The local state response retains full precision. |
+| Command → SOS drawer, expanded evidence and Event History | Fixed and verified | Same formatter in event facts. SOS dashboard exercises reload, blocked audio, focus, duplicate, acknowledgement and history. |
+| LIVE → Legacy and Enhanced → map, controls, layers, search, fit and resize | Audited unchanged | Map rendering and isolation tests cover Legacy chunks and MapLibre overlay alignment, restart, pan and zoom. |
+| Command → mode menu, devices, party filters, settings, reporting, quality, sound, tools and dialogs | Audited unchanged | Workspace and UI dashboard cover Day/Night, 390–1440 px widths, keyboard, Escape, focus return, axe, provider failure and empty/live states. |
+| Command → phone controls, enrollment, messages, results, confirmation and cancellation | Audited unchanged | Control UI and real bridge cover normal/urgent delivery, selected and frozen recipients, late join and unknown outcomes. |
+| Command → Get a Map → preview, offline, estimate, progress, failure, report export, retry and My Maps | Audited unchanged | getmap-flow and map-download-ui use local fixtures and scripted transfer responses. #124 owns acquisition corrections. |
+| My Maps → real pack import/export round trip, live provider and publication | Not verified | Offline fixtures cover software behavior. Check real pack portability and acquisition outcomes under #124. |
+| Recording → pause/resume, stop, clear, Library, details and actions, Playback, Travel Back, historical availability | Audited unchanged | Recording playback, history dashboard and Travel Back cover 21 parties, late join, gaps, delayed history, revision pins, restart, resize and rewind. |
+| Packaged desktop field use, speaker output and offline handset LAN | Not verified | Browser and bridge checks cannot establish physical connectivity or audibility. Exercise the matched builds on the target machines. |
+
+### Physical retest
+
+1. Enroll a test phone, disconnect Wi-Fi and raise an SOS. Reconnect and check
+   receipt. Acknowledge that event in Command with the phone offline. Raise a
+   second SOS, reconnect and verify the second card persists. Acknowledge it,
+   restart the app and inspect both events in Activity.
+2. At 100%, 150% and 200%, queue observations offline and tap Sync now repeatedly.
+   Check position, focus and waiting state. Restore Wi-Fi, stop tracking, continue
+   the transfer from Health if offered, lock the phone and compare durable counts.
+3. Deny notifications, send an urgent alert followed by a normal one and open each.
+   Close and relaunch, reopen in Activity and acknowledge explicitly. Check the
+   separate Command receipt. Repeat with notifications enabled and check audio,
+   vibration, TalkBack, keyboard focus, Back and the system export picker.

@@ -1,0 +1,505 @@
+{
+  "implementation_revision": "c8285861499c67366fad9e3875881dc4b732cb96",
+  "workflow_run": 48433169179,
+  "platform_checks": [
+    {
+      "job": 148764920802,
+      "platform": "linux/amd64",
+      "object_versions_match": true,
+      "maximum_absolute_sample_delta": {
+        "X": 0,
+        "Y": 0,
+        "Z": 0
+      }
+    },
+    {
+      "job": 148764921260,
+      "platform": "windows/amd64",
+      "object_versions_match": true,
+      "maximum_absolute_sample_delta": {
+        "X": 0,
+        "Y": 0,
+        "Z": 0
+      }
+    },
+    {
+      "job": 148764921316,
+      "platform": "darwin/arm64",
+      "object_versions_match": true,
+      "maximum_absolute_sample_delta": {
+        "X": 2.168404344971009e-19,
+        "Y": 0,
+        "Z": 0
+      }
+    }
+  ],
+  "worldcover": {
+    "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N27E087_Map.tif",
+    "etag": "\"285e9a49ae74b6eb8b88508fafe3a6f8-11\"",
+    "bounds": [
+      88.597,
+      27.33,
+      88.616,
+      27.347
+    ],
+    "source_grid": [
+      87,
+      0.0000833333333333,
+      0,
+      30,
+      0,
+      -0.0000833333333333
+    ],
+    "source_size": [
+      36000,
+      36000
+    ],
+    "nodata": 0,
+    "window_grid": [
+      88.58683333333333,
+      0.0000833333333333,
+      0,
+      27.357166666666668,
+      0,
+      -0.0000833333333333
+    ],
+    "window_size": [
+      473,
+      449
+    ],
+    "full_bytes": 88835880,
+    "cold_body_bytes": 786432,
+    "warm_body_bytes": 0,
+    "percent_saved": 99.11473607285704,
+    "pixel_counts": {
+      "10": 174283,
+      "30": 7112,
+      "40": 4,
+      "50": 30783,
+      "60": 132,
+      "80": 63
+    },
+    "window_sha256": "cd5e883b358498388c8f4bcae105ba238560c6eeb7a1d6332b56753d1d70a909",
+    "source_sha256": "d0f9b21302fbf6b1f9c33b52d7357604753614756acce809174479a7bf90eaa7",
+    "tile_set_sha256": "e7257ee4194af7ba11f64946a7ae3c879567e4e66d25fb04023d0f27a2f4a8da"
+  },
+  "geofabrik": [
+    {
+      "kind": "geofabrik-single-boundary",
+      "bands": {
+        "boundary__z6": 2,
+        "building__z13": 2,
+        "building__z14": 8476,
+        "landcover__z10": 11,
+        "landcover__z11": 2,
+        "landcover__z12": 5,
+        "landcover__z14": 3,
+        "landcover__z7": 8,
+        "landcover__z8": 3,
+        "landcover__z9": 5,
+        "landuse__z10": 9,
+        "landuse__z12": 20,
+        "landuse__z14": 10,
+        "landuse__z8": 3,
+        "place__z10": 17,
+        "place__z12": 1,
+        "place__z7": 2,
+        "poi__z13": 1,
+        "poi__z14": 12,
+        "transportation__z10": 2,
+        "transportation__z12": 1177,
+        "transportation__z13": 24,
+        "transportation__z14": 22,
+        "transportation__z6": 13,
+        "transportation__z9": 3,
+        "waterway__z12": 1
+      },
+      "bounds": [
+        -15.63,
+        13.56,
+        -15.583,
+        13.615
+      ],
+      "sources": [
+        {
+          "url": "https://download.geofabrik.de/africa/senegal-and-gambia/senegal-and-gambia-261209.osm.pbf",
+          "name": "Senegal and Gambia",
+          "sha256": "17344654f75e5cdf48334551cd64618b3da6f3cf11df87558aeae6921deb046e",
+          "bytes": 105750031,
+          "acquired": "2026-12-09T23:48:14Z"
+        }
+      ],
+      "tiles": 157,
+      "tiles_sha256": "59a4d6e35572814f81cfa70694265c97592d61cc3443839f9e38ad2bbb2abab2"
+    },
+    {
+      "kind": "geofabrik-header",
+      "base": "https://download.geofabrik.de/south-america/guyana/updates",
+      "header_bytes_limit": 65536,
+      "id": "guyana",
+      "sequence": 1665,
+      "size": 15682037,
+      "status": 206,
+      "timestamp": 1796764892,
+      "url": "https://download.geofabrik.de/south-america/guyana/guyana-261208.osm.pbf"
+    },
+    {
+      "kind": "geofabrik-header",
+      "base": "https://download.geofabrik.de/south-america/suriname/updates",
+      "header_bytes_limit": 65536,
+      "id": "suriname",
+      "sequence": 3938,
+      "size": 21477051,
+      "status": 206,
+      "timestamp": 1796764892,
+      "url": "https://download.geofabrik.de/south-america/suriname/suriname-261208.osm.pbf"
+    },
+    {
+      "kind": "geofabrik-pair",
+      "bounds": [
+        -57.154,
+        5.899,
+        -57.138,
+        5.915
+      ],
+      "case": "Guyana–Suriname",
+      "snapshot": "regional sources do not identify the same OpenStreetMap snapshot; choose a smaller area or move away from the boundary",
+      "union_covers_halo": true,
+      "within_pair_bytes": true
+    },
+    {
+      "kind": "geofabrik-header",
+      "base": "https://download.geofabrik.de/south-america/suriname/updates",
+      "header_bytes_limit": 65536,
+      "id": "suriname",
+      "sequence": 3938,
+      "size": 21477051,
+      "status": 206,
+      "timestamp": 1796764892,
+      "url": "https://download.geofabrik.de/south-america/suriname/suriname-261208.osm.pbf"
+    },
+    {
+      "kind": "geofabrik-header",
+      "base": "https://download.geofabrik.de/europe/france/guyane/updates",
+      "header_bytes_limit": 65536,
+      "id": "guyane",
+      "sequence": 4998,
+      "size": 14470282,
+      "status": 206,
+      "timestamp": 1796764892,
+      "url": "https://download.geofabrik.de/europe/france/guyane/guyane-261208.osm.pbf"
+    },
+    {
+      "kind": "geofabrik-pair",
+      "bounds": [
+        -54.049,
+        5.49,
+        -54.032999999999994,
+        5.506
+      ],
+      "case": "Suriname–French Guiana",
+      "snapshot": "regional sources do not identify the same OpenStreetMap snapshot; choose a smaller area or move away from the boundary",
+      "union_covers_halo": true,
+      "within_pair_bytes": true
+    },
+    {
+      "kind": "geofabrik-header",
+      "base": "https://download.geofabrik.de/africa/rwanda/updates",
+      "header_bytes_limit": 65536,
+      "id": "rwanda",
+      "sequence": 3721,
+      "size": 69758939,
+      "status": 206,
+      "timestamp": 1796851255,
+      "url": "https://download.geofabrik.de/africa/rwanda/rwanda-261209.osm.pbf"
+    },
+    {
+      "kind": "geofabrik-header",
+      "base": "https://download.geofabrik.de/africa/burundi/updates",
+      "header_bytes_limit": 65536,
+      "id": "burundi",
+      "sequence": 3628,
+      "size": 46324239,
+      "status": 206,
+      "timestamp": 1796851255,
+      "url": "https://download.geofabrik.de/africa/burundi/burundi-261209.osm.pbf"
+    },
+    {
+      "kind": "geofabrik-pair",
+      "bounds": [
+        30.308,
+        -2.358,
+        30.323999999999998,
+        -2.342
+      ],
+      "case": "Rwanda–Burundi",
+      "snapshot": "regional sources do not identify the same OpenStreetMap snapshot; choose a smaller area or move away from the boundary",
+      "union_covers_halo": true,
+      "within_pair_bytes": false
+    },
+    {
+      "kind": "geofabrik-header",
+      "base": "https://download.geofabrik.de/africa/djibouti/updates",
+      "header_bytes_limit": 65536,
+      "id": "djibouti",
+      "sequence": 3720,
+      "size": 7032563,
+      "status": 206,
+      "timestamp": 1796851255,
+      "url": "https://download.geofabrik.de/africa/djibouti/djibouti-261209.osm.pbf"
+    },
+    {
+      "kind": "geofabrik-header",
+      "base": "https://download.geofabrik.de/africa/somalia/updates",
+      "header_bytes_limit": 65536,
+      "id": "somalia",
+      "sequence": 4985,
+      "size": 165001005,
+      "status": 206,
+      "timestamp": 1796764892,
+      "url": "https://download.geofabrik.de/africa/somalia/somalia-261208.osm.pbf"
+    },
+    {
+      "kind": "geofabrik-pair",
+      "bounds": [
+        43.242999999999995,
+        11.453000000000001,
+        43.259,
+        11.469
+      ],
+      "case": "Djibouti–Somalia",
+      "snapshot": "regional sources do not identify the same OpenStreetMap snapshot; choose a smaller area or move away from the boundary",
+      "union_covers_halo": true,
+      "within_pair_bytes": false
+    },
+    {
+      "kind": "geofabrik-header",
+      "base": "https://download.geofabrik.de/europe/andorra/updates",
+      "header_bytes_limit": 65536,
+      "id": "andorra",
+      "sequence": 4992,
+      "size": 3505927,
+      "status": 206,
+      "timestamp": 1796764892,
+      "url": "https://download.geofabrik.de/europe/andorra/andorra-261208.osm.pbf"
+    },
+    {
+      "kind": "geofabrik-header",
+      "base": "https://download.geofabrik.de/europe/spain/cataluna/updates",
+      "header_bytes_limit": 65536,
+      "id": "cataluna",
+      "sequence": 1891,
+      "size": 275352625,
+      "status": 206,
+      "timestamp": 1796764892,
+      "url": "https://download.geofabrik.de/europe/spain/cataluna/cataluna-261208.osm.pbf"
+    },
+    {
+      "kind": "geofabrik-pair",
+      "bounds": [
+        1.44,
+        42.421,
+        1.456,
+        42.437000000000005
+      ],
+      "case": "Andorra–Catalonia",
+      "snapshot": "regional sources do not identify the same OpenStreetMap snapshot; choose a smaller area or move away from the boundary",
+      "union_covers_halo": true,
+      "within_pair_bytes": false
+    }
+  ],
+  "independent_glo30": {
+    "run": 48434352686,
+    "job": 148769049718,
+    "records": [
+      {
+        "kind": "numeric",
+        "name": "Gangtok",
+        "etag": "\"d548d860cb8c2a693fb8b6f6dcce4107\"",
+        "matches": 16,
+        "nodata_tag": false,
+        "bytes": 3145728
+      },
+      {
+        "kind": "numeric",
+        "name": "Delhi",
+        "etag": "\"6550b4ed06eb808f109da99fbe12365a\"",
+        "matches": 16,
+        "nodata_tag": false,
+        "bytes": 3145728
+      },
+      {
+        "kind": "numeric",
+        "name": "Andorra",
+        "etag": "\"1d8327413bbadde1f62fc88d6a179a80\"",
+        "matches": 16,
+        "nodata_tag": false,
+        "bytes": 3145728
+      },
+      {
+        "kind": "numeric",
+        "name": "Dead Sea",
+        "etag": "\"e505be5b031c34ed397bbcf1e866c5b9\"",
+        "matches": 16,
+        "nodata_tag": false,
+        "bytes": 2097152
+      },
+      {
+        "kind": "numeric",
+        "name": "English Channel, west of zero meridian",
+        "etag": "\"fbcaf8c2d9d7564ca5712ea9aa59e9a2\"",
+        "matches": 16,
+        "nodata_tag": false,
+        "bytes": 1099087,
+        "last_west_or_first_east_sample": [
+          -0.0004166666666667318,
+          50.77,
+          0
+        ]
+      },
+      {
+        "kind": "numeric",
+        "name": "English Channel, east of zero meridian",
+        "etag": "\"bca84f199c52888c0b7a6785424d26b3\"",
+        "matches": 16,
+        "nodata_tag": false,
+        "bytes": 3145728,
+        "last_west_or_first_east_sample": [
+          0,
+          50.77,
+          0
+        ]
+      },
+      {
+        "kind": "seam",
+        "west": [
+          -0.0004166666666667318,
+          50.77,
+          0
+        ],
+        "east": [
+          0,
+          50.77,
+          0
+        ],
+        "step_degrees": 0.00041666666666666664
+      },
+      {
+        "kind": "mask",
+        "case": "Gangtok",
+        "mask": "EDM",
+        "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N27_00_E088_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N27_00_E088_00_EDM.tif",
+        "etag": "\"9c3e4433efc2afe9d34e9245bccca202\"",
+        "nodata_tag": null,
+        "values": [
+          1
+        ],
+        "bytes": 726703
+      },
+      {
+        "kind": "mask",
+        "case": "Gangtok",
+        "mask": "FLM",
+        "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N27_00_E088_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N27_00_E088_00_FLM.tif",
+        "etag": "\"7c47ef4d8a273531fb5f78f2a4dd5d2e\"",
+        "nodata_tag": null,
+        "values": [
+          2
+        ],
+        "bytes": 524288
+      },
+      {
+        "kind": "mask",
+        "case": "Gangtok",
+        "mask": "HEM",
+        "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N27_00_E088_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N27_00_E088_00_HEM.tif",
+        "etag": "\"6e16cebc6cf207980b88aadc9f3fee4a\"",
+        "nodata_tag": "-32767",
+        "values": [
+          0.5116611123085022,
+          0.5580366849899292,
+          0.5789409279823303,
+          0.6009823083877563,
+          0.6120160222053528,
+          0.6213706731796265,
+          0.6291916370391846,
+          0.6718316674232483,
+          0.6983696222305298,
+          0.7660377621650696,
+          0.8413167595863342,
+          1.1351343393325806,
+          1.2817296981811523
+        ],
+        "bytes": 3670016
+      },
+      {
+        "kind": "mask",
+        "case": "Gangtok",
+        "mask": "WBM",
+        "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N27_00_E088_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N27_00_E088_00_WBM.tif",
+        "etag": "\"ddb9d8587d08fae35aa880d92f785503\"",
+        "nodata_tag": null,
+        "values": [
+          0
+        ],
+        "bytes": 46361
+      },
+      {
+        "kind": "mask",
+        "case": "English Channel, east of zero meridian",
+        "mask": "WBM",
+        "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N50_00_E000_00_DEM/AUXFILES/Copernicus_DSM_COG_10_N50_00_E000_00_WBM.tif",
+        "etag": "\"f3aa306340457a128b4f29be2f48cade\"",
+        "nodata_tag": null,
+        "values": [
+          1
+        ],
+        "bytes": 71549
+      },
+      {
+        "kind": "missing",
+        "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N00_00_W030_00_DEM/Copernicus_DSM_COG_10_N00_00_W030_00_DEM.tif",
+        "status": 404,
+        "height": null
+      },
+      {
+        "kind": "metadata",
+        "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N27_00_E088_00_DEM/Copernicus_DSM_10_N27_00_E088_00.xml",
+        "sha256": "dab62f2efa5effeef140fe4a9165e08ae376a60bb24539968570cd3f0569d9b6",
+        "selected_fields": [
+          "Airbus Defence and Space GmbH",
+          "vertical: \"WGS 84 Geoid EGM08\"",
+          "Airbus Defence and Space GmbH",
+          "EGM2008 geoid",
+          "2016-04-29T09:04:25.000000Z",
+          "DLR",
+          "2016-04-29T09:04:25.000000Z",
+          "Airbus Defence and Space GmbH",
+          "2011-01-11T12:09:02.308718Z",
+          "2014-09-14T12:11:13.550596Z"
+        ]
+      },
+      {
+        "kind": "license",
+        "url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N27_00_E088_00_DEM/INFO/eula_F.pdf",
+        "sha256": "32049914c37f14e7d53b48d13d74a49e77c030236e2acc7a0df426f9344feba2",
+        "excerpt": [
+          "‘Copernicus WorldDEM-30’ means the WorldDEM product derived from the TanDEM-X Mission data produced by Airbus",
+          "‘Provider’ means the Copernicus WorldDEM-30 provider, i.e. Airbus Defence and Space GmbH, Germany;",
+          "1 Copernicus is a trade mark owned by the European Union, WorldDEM is a trade mark owned by Airbus Defence and Space GmbH.",
+          "© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS",
+          "by the European Union and ESA; all rights reserved.",
+          "\"produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH",
+          "2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved”."
+        ]
+      },
+      {
+        "kind": "result",
+        "native_reference_revision": "c8285861499c67366fad9e3875881dc4b732cb96",
+        "revision": "44e7be6ad17656906c316ef4ae8edbc62f27edc8",
+        "tifffile": "2025.6.11",
+        "body_bytes": 20980288
+      }
+    ]
+  }
+}

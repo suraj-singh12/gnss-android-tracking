@@ -117,7 +117,7 @@ func TestDEMSlowStreamingInterruptedRecoveryAndCancellation(t *testing.T) {
 			defer server.Close()
 			p := newMapProvider()
 			p.demTestBackoff = time.Millisecond
-			p.demTestAttemptBudget = 200 * time.Millisecond
+			p.demTestStallTimeout = 200 * time.Millisecond
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			report := DEMReport{}
@@ -286,7 +286,7 @@ func TestDEMActiveDownloadPreservesCriticalOperationsAndCancellation(t *testing.
 func (f demRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func TestDEMConnectionDeadlineUnavailableMetrics(t *testing.T) {
 	p := newMapProvider()
-	p.demTestAttemptBudget = 20 * time.Millisecond
+	p.demTestHeaderTimeout = 20 * time.Millisecond
 	p.demTestBackoff = time.Millisecond
 	p.demClient = &http.Client{Transport: demRoundTripper(func(r *http.Request) (*http.Response, error) { <-r.Context().Done(); return nil, r.Context().Err() })}
 	report := DEMReport{}

@@ -24,7 +24,7 @@ version and its pinned SHA-256 unchanged. Set `ANDROID_HOME` to an SDK with plat
 35, Build Tools 35.0.0 and Platform Tools. A wrapper download succeeding does not
 prove SDK availability, compiler availability or test execution.
 
-Install JDK 17+ and Android SDK platform 35/build tools 35.0.0. Set `ANDROID_HOME`
+Install JDK 17, Go 1.26.12, Android SDK platform 35/build tools 35.0.0 and NDK 28.2.13676358. Set `ANDROID_HOME`
 or an untracked `local.properties` with `sdk.dir`. From this directory:
 
 ```sh
@@ -230,8 +230,9 @@ contact; an ACK never enrolls a new trusted authority. Authenticated #25 reporti
 instructions reuse the persisted desired/effective revision machinery. Older revisions
 cannot roll back; overrides survive restart/local edits and explicit null restores
 the current local interval. Endpoint address changes retain trusted authority.
-“Enroll with a different Command” clears authority/override and requires a new
-privately verified credential before any further remote setting can apply. In-flight responses from an edited endpoint generation are ignored.
+A confirmed replacement pairing installs a new authority and clears the old override.
+An unconfirmed pairing leaves the current authority in place. In-flight responses
+from an edited endpoint generation are ignored.
 Historical packets retain their captured applied configuration. “Retry saved messages”
 releases delivery errors after explicit confirmation without clearing authority,
 override or message identity.
@@ -266,7 +267,7 @@ Tracked in [#5](https://github.com/suraj-singh12/gnss-android-tracking/issues/5)
 
 Save the Party/Command settings before field use. **Hold “SOS — hold to activate”**
 continuously for **1.2 seconds**. A visible progress bar and percentage show the
-hold; completion gives haptic feedback. A tap explains how to activate;
+hold; touching the button gives a short tick. A tap explains how to activate;
 there is no additional confirmation dialog. Accessibility users can invoke the
 button's long-click action. Immediate “trigger detected” changes to “saved on phone”
 only after durable Room save. A storage failure explicitly says **NOT SAVED**.
@@ -279,14 +280,43 @@ invokes the existing durable SOS engine once; its three-second debounce is uncha
 The adapter does not create a second sender, service or event store. Device-specific
 touch/haptic reliability still requires physical acceptance.
 
+**Success feedback ([#91](https://github.com/suraj-singh12/gnss-android-tracking/issues/91)).**
+The completed hold and the triple Volume-Up shortcut share one success path
+(`MainActivity.sosSavedLocally`, `SosSuccessFeedback`). It runs once, only after the engine
+durably created a **new** local SOS, and never waits for Wi-Fi, Command receipt or
+acknowledgement. It plays one dedicated SOS vibration through the system `Vibrator`
+(two 220 ms pulses 120 ms apart, alarm usage, existing `VIBRATE` permission), so Android's
+touch-feedback setting does not switch it off; ringer/Do Not Disturb, OEM settings and
+hardware can still suppress or weaken it. It then dismisses open dialogs and the keyboard, and
+returns to this app's Tracking home with the SOS dock visible. From Tracking it stays put.
+Unsaved Settings fields stay in their pages, as with the Tracking tab; credential entry is
+cleared as on any navigation. A coalesced repeat, failed save (**SOS NOT SAVED**), cancelled
+hold, disabled shortcut or running Physical Button Test gives no success haptic and no
+navigation. The app, not the triggering screen, holds the pending success: if the screen is
+recreated (for example rotated) before the save completes, the next resumed screen delivers it
+exactly once. A success not picked up within 10 s of the save (app left in the background) is
+dropped rather than replayed later. Physical vibration is not yet device-accepted.
+
 “Received by Command” requires a valid matching transport ACK. “Retrying”, “awaiting
 Command receipt” or “no Wi-Fi” is not success. A saved SOS whose delivery attempt fails
 (for example the sender's `Wi-Fi unavailable` transport error) stays **SOS pending** in
 the dock with its original event ID while the sender retries; Tracking shows it as
 pending with Command offline, not as a red failure. Only a local persistence failure
-shows **SOS NOT SAVED**. Operator acknowledgement is **Command-only**;
-Protocol v1 has no return channel for it. A received emergency remains on Command
+shows **SOS NOT SAVED**. Operator acknowledgement belongs to Command.
+An enrolled phone shows it only after an authenticated Command notice (Issue #87):
+the SOS card's **Acknowledged by an operator** step then reads `<time UTC> ·
+confirmed by Command` and the dock reads **SOS acknowledged by an operator**. Until
+then it reads **Not yet — Command has not reported an operator acknowledgement**
+(dock **SOS received · awaiting operator ACK**); an unenrolled phone reads **Not
+shown on this phone — enroll this phone in Command access to receive it**; before
+receipt it reads **Waiting until Command receives the SOS**. The notice is display
+evidence only and never changes SOS delivery. A received emergency remains on Command
 until the operator acknowledges it, and acknowledgement retains the event.
+The Tracking SOS card stays until the applied notice for that exact event arrives
+(Issue #125): Command receipt, sync and elapsed time never clear it, an older
+event's notice never clears a newer SOS, and duplicates are harmless. An unenrolled
+phone keeps the card and explains how to receive acknowledgements. The event stays
+in SOS history after acknowledgement.
 Activate again after three seconds for a distinct deliberate event; rapid duplicate
 activations coalesce, even across engine/database recreation. Do not use repeated
 triggers as a delivery test: the saved event already retries unchanged.
@@ -503,13 +533,14 @@ original recording/quality rules or human SOS acknowledgement.
 
 Tracked in [#25](https://github.com/suraj-singh12/gnss-android-tracking/issues/25).
 
-In existing Settings configure the Command IP:port, then compare this installation's
-phone UUID directly at the local Command → Phone controls console. Generate a private
-per-phone credential there, enter it under **Settings → Command access → Enter credential**, and
-explicitly authorize. Address/authority first contact never authorizes commands.
+In Settings configure the local Command address. In **Phone controls → Enrollment**
+create a pairing code and enter its eight characters in **Settings → Command access**
+on the phone. Review and approve the phone at Command, then authorize the named
+Command on the phone. Use **Check status** if the final response was interrupted.
+Address/authority first contact never authorizes commands.
 Keystore-sealed credentials are excluded from backups and diagnostic exports.
-Disable remote control locally to remove authorization; **Enroll with a different
-Command** requires new verified provisioning. Current installs and upgrades never adopt remote settings/authority from an
+Disable remote control locally to remove authorization. To replace an enrollment,
+repeat the short-code pairing with the intended Command. Current installs and upgrades never adopt remote settings/authority from an
 unauthenticated first-contact ACK and never fall back after local Disable. Existing GNSS/SOS uploads
 continue; they remain Protocol v1, not authenticated device attestation.
 
@@ -538,7 +569,9 @@ See the [wire/security contract](../protocol/protocol-v1.md).
 Physical Android background, Keystore/OEM, GNSS and LAN acceptance remain **NOT TESTED**
 by JVM tests; #24 remains OPEN for its deferred physical field checks.
 
-## Command-origin phone alerts (#26)
+## Command-origin phone alerts
+
+Tracked in [#26](https://github.com/suraj-singh12/gnss-android-tracking/issues/26).
 
 Enrolled phones receive Normal/Urgent alerts over the same #25 Sender conversation.
 Normal attempts one notification; urgent requests repeated notification sound and
@@ -549,8 +582,14 @@ Separate normal/urgent Android 8+ channels preserve user settings; no volume/DND
 bypass, new service, full-screen launch or wake lock. Notifications are private on
 the lock screen; content may still be visible according to the user's OS settings.
 
-Use the notification **Acknowledge / Stop Alert**, or the in-app Tracking action and the same action on the received
-alert in **Diagnostics → Command Instructions**. The explicit local action is saved
+Use the notification **Acknowledge / Stop Alert**, the Tracking alert cue (one row
+above the status card that opens the alert; Issue #125) or the same action on the
+received alert in **Diagnostics → Activity → Alerts**. The cue is built from the
+retained journal, so it does not depend on notification permission, survives
+relaunch and stays until the alert is acknowledged. Opening the dialog or record marks
+that alert read locally. Unread urgent alerts appear first, followed by the other
+unread alerts. Once all are read, the cue shows **Read** for an alert still awaiting
+acknowledgement. Closing the dialog retains the message. The explicit local action is saved
 in the existing Room v6 journal before reporting; Command confirms exact result
 custody later. Notification shown/API success is never human acknowledgement.
 Permission denied/channel disabled is blocked; DND/mute/channel restrictions and
@@ -570,7 +609,9 @@ Room v6 columns store the validated alert request; no destructive migration/new 
 See [physical acceptance](DEVICE-ACCEPTANCE.md); real sound/vibration, DND/mute,
 locked/OEM/Doze behavior remain NOT TESTED without actual hardware.
 
-## Android redesign (#39)
+## Android redesign
+
+Tracked in [#39](https://github.com/suraj-singh12/gnss-android-tracking/issues/39).
 
 The production presentation follows the immutable operator-approved
 [Android V4.6](https://github.com/suraj-singh12/gnss-android-tracking/blob/8d95eafe6fdcd1423027194ea128ae7a8b91236d/docs/design/approved/android-v4.6-interactive.html).
@@ -582,7 +623,7 @@ and verification. Command V5.14, protocol and approved artifacts are unchanged.
 
 - **Tracking:** Needs attention row, status card, Position tiles (Fix, Accuracy, Last fix,
   Battery) and one Delivery card (Command status, Room On phone → Delivered counts, last
-  durable Command ACK) with shared Sync now only while data waits, protected Start/Stop
+  durable Command ACK) with Sync now always present and enabled for eligible work, protected Start/Stop
   and the approved pale-red Stop in both themes. Sync while stopped uses the existing bounded dataSync service, never GNSS.
   Larger text and short windows scroll; urgent alerts and failures remain reachable.
 - **Global safety:** the same 1.2-second hold/Room SOS engine is available throughout
@@ -646,7 +687,9 @@ owner's saved value without invoking the listener. Failed commits retain the las
 saved consent/revision, with the existing dense error fallback until a successful
 save. Historical observations and tracking-service lifecycle are unchanged.
 
-### Command access and identity (#48)
+### Command access and identity
+
+Tracked in [#48](https://github.com/suraj-singh12/gnss-android-tracking/issues/48).
 
 Settings → **Command access** shows this phone UUID and the enrolled Command authority
 UUID as read-only values. Generate the per-phone private credential on Command, paste

@@ -19,8 +19,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 
-private const val SOS_TRACKING_CARD_MILLIS = 30 * 60_000L
-
 class MainActivity : Activity() {
     private val app
         get() = application as TrackingApp
@@ -60,6 +58,8 @@ class MainActivity : Activity() {
     private var sosPage = 0
     private var selectedSos: String? = null
     private var renderedSosEvidence: List<Any?>? = null
+    /** #87: SOS event ID → operator acknowledgement time proven by an applied Command notice. */
+    private var sosAcknowledgements: Map<String, String> = emptyMap()
     private lateinit var emergencyDock: LinearLayout
     private lateinit var sosHold: SosHoldGesture
     private lateinit var keyOption: CheckBox
@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     private lateinit var historyProgressLabel: TextView
     private lateinit var historyProgressBar: ProgressBar
     private var currentQueueCounts: QueueCounts? = null
+    private var hasEligibleHistory = false
     private var historyProgressStartDelivered: Long? = null
     private lateinit var batterySummary: TextView
     private lateinit var cancelStartButton: Button
@@ -133,7 +134,10 @@ class MainActivity : Activity() {
     private lateinit var commandTrustEvidence: TextView
     private var enrollmentSecret: ControlCredential? = null
     private var enrollmentInput: EditText? = null
+    private var pairingTask: kotlinx.coroutines.Job? = null
+    private var pairingReview = 0L
     private var refreshCommandAccess: (() -> Unit)? = null
+    private var renderAccessEvidence: ((List<CommandRecord>) -> Unit)? = null
     private var contactExpiry: kotlinx.coroutines.Job? = null
     private lateinit var reportingPolicy: TextView
     private lateinit var reportingDetails: TextView
@@ -151,16 +155,13 @@ class MainActivity : Activity() {
     private var instructionPage = 0
     private var refreshConsole: (() -> Unit)? = null
     private var renderSaveBarsHook: (() -> Unit)? = null
-    private var sosCardExpiry = Runnable {}
-    private val sosCardTimer = Handler(Looper.getMainLooper())
     private var refreshTrust: (() -> Unit)? = null
     private val consoleFilters = linkedMapOf<String, Spinner>()
     private var consumedNotificationAction = false
     private var initialized = false
     private lateinit var syncNowButton: Button
     private lateinit var trackingActions: LinearLayout
-    private lateinit var trackingAlerts: LinearLayout
-    private var activePhoneAlerts = false
+    private val alertReads by lazy { getSharedPreferences("opened-alerts", MODE_PRIVATE) }
     private var showTracking: (() -> Unit)? = null
     private lateinit var startButton: Button
     private lateinit var readiness: TextView
@@ -182,10 +183,21 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
+    private fun TextView.updateText(value: String) {
+        if (!android.text.TextUtils.equals(text, value)) text = value
+    }
+
     /** Legacy call sites share the design-system secondary action. */
     private fun styleSecondary(button: Button) = NativeUi(this).style(button)
 
-    private fun AlertDialog.Builder.showRefined(): AlertDialog = show().also { NativeUi(this@MainActivity).dialog(it) }
+    // Shown dialogs, so a successful SOS can return to Tracking without leaving one open (#91).
+    private val shownDialogs = mutableListOf<AlertDialog>()
+
+    private fun AlertDialog.Builder.showRefined(): AlertDialog = show().also {
+        NativeUi(this@MainActivity).dialog(it)
+        shownDialogs.removeAll { dialog -> !dialog.isShowing }
+        shownDialogs.add(it)
+    }
 
     /** Legacy start-aligned text action, rendered with the shared quiet action style. */
     private fun styleQuiet(button: Button) {
@@ -327,6 +339,10 @@ class MainActivity : Activity() {
                 app.physicalButtonTest.activityPaused()
             if (::sosHold.isInitialized) sosHold.cancel()
             if (route != name) {
+                if (route == "Command access") {
+                    pairingTask?.cancel()
+                    pairingReview++
+                }
                 if (name !in listOf("Enter credential", "Review authorization")) {
                     enrollmentSecret = null
                     enrollmentInput?.text?.clear()
@@ -638,17 +654,37 @@ class MainActivity : Activity() {
         sosDetails = text("No saved SOS event")
         content = pages.getValue("Tracking")
         scope.launch {
-            combine(app.repository.dao.observeSos(), app.sosNotice, app.operational) {
-                    rows,
-                    notice,
-                    op ->
+            combine(
+                    app.repository.dao.observeSos(),
+                    app.repository.dao.observeSosAcknowledgements(),
+                    app.sosNotice,
+                    app.operational,
+                    app.repository.dao.observeState(),
+                ) { rows, notices, notice, op, installation ->
                     val pending = rows.count { it.deliveredAt == null }
-                    val relevant = rows.firstOrNull { it.deliveredAt == null } ?: rows.firstOrNull()
+                    val acknowledgements = SosAcknowledgement.byEvent(notices)
+                    val incidentChanged = rows != sosAll || acknowledgements != sosAcknowledgements
+                    sosAcknowledgements = acknowledgements
+                    val enrolled = SosAcknowledgement.enrolled(installation)
+                    // An acknowledgement of one SOS never speaks for another unresolved one.
+                    val relevant =
+                        rows.firstOrNull { it.deliveredAt == null }
+                            ?: SosAcknowledgement.unresolved(rows, acknowledgements)
+                            ?: rows.firstOrNull()
+                    // Received by Command (transport ACK) is never shown as a human
+                    // acknowledgement; only an applied Command notice proves one (#87).
                     sosStatus.text =
                         when {
                             relevant == null -> "Hold 1.2 s · Release to cancel"
                             pending > 0 -> "SOS pending · $pending awaiting receipt"
-                            else -> "SOS received · Operator ACK at Command"
+                            else ->
+                                SosAcknowledgement.dockStatus(
+                                    SosAcknowledgement.step(
+                                        true,
+                                        acknowledgements[relevant.messageId],
+                                        enrolled,
+                                    )
+                                )
                         }
                     // A latest save failure or debounce result must not be hidden
                     // merely because an older SOS is still queued or received.
@@ -685,6 +721,7 @@ class MainActivity : Activity() {
                             )
                             .joinToString(". ")
                     renderSosHistory(rows)
+                    if (incidentChanged) v46Refresh?.invoke()
                     sosDetails.text = buildString {
                         notice?.let { appendLine(it) }
                         if (rows.isEmpty()) appendLine("SOS: no saved event")
@@ -701,10 +738,24 @@ class MainActivity : Activity() {
                                         app.activityVisible || op.tracking,
                                     )
                             )
+                            val acknowledgedAt = acknowledgements[row.messageId]
+                            appendLine(
+                                "Operator acknowledgement: " +
+                                    SosAcknowledgement.stepDetail(
+                                        SosAcknowledgement.step(
+                                            row.deliveredAt != null,
+                                            acknowledgedAt,
+                                            enrolled,
+                                        ),
+                                        acknowledgedAt,
+                                    )
+                            )
                         }
                         if (rows.size > 5)
                             appendLine("${rows.size} SOS events retained; latest five shown")
-                        append("Operator acknowledgement: Command-only")
+                        append(
+                            "Command receipt is not an operator acknowledgement; only Command reports one."
+                        )
                     }
                 }
                 .catch { sosStatus.text = getString(R.string.sos_read_failed) }
@@ -714,88 +765,28 @@ class MainActivity : Activity() {
         content = group("Advanced technical evidence", false)
         status = text("Loading saved settings…")
         content = pages.getValue("Tracking")
-        val phoneAlertActions =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                visibility = View.GONE
-                val pad = NativeUi(this@MainActivity).px(R.dimen.space_md)
-                setPadding(pad, pad, pad, pad)
-                background = NativeUi(this@MainActivity).surface(R.color.emergency_surface)
-            }
-        trackingAlerts = phoneAlertActions
-        content.addView(phoneAlertActions)
-        scope.launch {
-            var lastActive: List<CommandRecord>? = null
-            app.repository.dao.observeCommands().collect { rows ->
-                val active =
-                    rows.filter {
-                        it.trusted &&
-                            it.operation == "alert" &&
-                            it.state in listOf("output_attempted", "alert_blocked", "unknown")
-                    }
-                if (lastActive == active) return@collect
-                lastActive = active
-                phoneAlertActions.removeAllViews()
-                activePhoneAlerts = active.isNotEmpty()
-                val alertUi = NativeUi(this@MainActivity)
-                for (row in active) {
-                    val spec =
-                        runCatching { PhoneAlertSpec.parse(Protocol.parse(row.requested)) }
-                            .getOrNull()
-                    val heading = if (spec?.mode == "urgent") "Urgent alert" else "Command alert"
-                    val state =
-                        if (row.state == "unknown") " · Output unconfirmed"
-                        else if (row.state == "alert_blocked") " · Output blocked" else ""
-                    alertUi.add(
-                        phoneAlertActions,
-                        alertUi.label(
-                            "$heading$state · ${spec?.message.orEmpty()}",
-                            TextRole.RowTitle,
-                            R.color.danger,
-                        ),
-                        if (phoneAlertActions.childCount == 0) 0 else 12,
-                    )
-                    alertUi.add(
-                        phoneAlertActions,
-                        alertUi
-                            .button("Acknowledge / Stop Alert") {
-                                app.workScope.launch { app.acknowledgePhoneAlert(row.id) }
-                            }
-                            .apply {
-                                // Filled emergency action: same burgundy fill/radius as other actions.
-                                background =
-                                    android.graphics.drawable.RippleDrawable(
-                                        android.content.res.ColorStateList.valueOf(getColor(R.color.ripple)),
-                                        alertUi.shape(R.color.emergency_action, R.dimen.radius_button, null),
-                                        null,
-                                    )
-                                setTextColor(android.graphics.Color.WHITE)
-                            },
-                        8,
-                    )
-                }
-                refreshTrackingBanners()
-            }
-        }
         syncNowButton =
             button("Sync Now") {
                 // A new manual drain gets its own progress baseline. Repeated presses
                 // preserve the in-progress baseline while a drain is already active.
                 val op = app.operational.value
-                if (!app.sender.aggressive && !op.drainStarting && !op.historyPaused)
+                if (!op.historyPaused && (op.drainStarting || app.sender.aggressive)) {
+                    if (syncNowButton.isEnabled) startBackgroundTransfer()
+                    return@button
+                }
+                if (!op.historyPaused)
                     historyProgressStartDelivered = currentQueueCounts?.deliveredGnss?.toLong()
                 app.syncAllNow()
-                if (!app.operational.value.tracking) {
-                    try {
-                        startForegroundService(Intent(this, RetainedTransferService::class.java))
-                    } catch (e: RuntimeException) {
-                        app.operational.update {
-                            it.copy(
-                                error = "Background transfer unavailable; keep this app visible"
-                            )
-                        }
+                // The Sender's manual-drain flag is not observable state: show the request
+                // at once and again when it has been handed to (or refused by) the Sender.
+                refreshTrust?.invoke()
+                app.drainWork?.let { work ->
+                    scope.launch {
+                        work.join()
+                        if (!isDestroyed) refreshTrust?.invoke()
                     }
                 }
+                startBackgroundTransfer()
             }
         content = pages.getValue("Settings")
         val fieldSettings = group("Field readiness", false)
@@ -1445,6 +1436,7 @@ class MainActivity : Activity() {
                     app.commandControl.contact,
                 )
             refreshCommandAccess?.invoke()
+            renderAccessEvidence?.invoke(commandHistory)
             commandTrust.text = "Command access · $trustState"
             diagnosticTrust.text = commandTrustEvidence.text
             healthRows
@@ -1578,7 +1570,6 @@ class MainActivity : Activity() {
             tabButtons,
             enrollmentSettings,
             commandGroup,
-            phoneAlertActions,
             saveSettingsButton,
             cancelEditsButton,
             appearanceButton,
@@ -1648,20 +1639,23 @@ class MainActivity : Activity() {
                     app.persistencePolicy.updates,
                 ) { state, queues, blockedError, _, localPolicy ->
                     if (state != null) {
-                        val oldestPending =
+                        val (oldestPending, eligible) =
                             withContext(Dispatchers.IO) {
-                                app.repository.dao.oldestPendingCapturedMillis()?.let { utc(it) }
+                                val dao = app.repository.dao
+                                // Counts include quarantined originals. Only query for a mixed queue.
+                                val canSend = queues.gnss > 0 &&
+                                    (queues.blocked == 0 || dao.hasPendingHistory())
+                                dao.oldestPendingCapturedMillis()?.let { utc(it) } to canSend
                             }
                         // The diagnostic query suspends. Snapshot current operational state once
                         // afterwards, so the fix, Tracking pill and controls describe one instant.
                         val op = app.operational.value
                         savedInstallation = state
                         renderSaveBarsHook?.invoke()
-                        // Present this emission's counts in every refresh below. A stale value
-                        // made Sync controls flip disabled/enabled within one emission, which
-                        // can move focus and cancel a protected accessibility SOS attempt.
+                        // Set the counts before rendering so Sync never sees stale controls
+                        // that can move focus and cancel a protected accessibility SOS attempt.
                         currentQueueCounts = queues
-                        refreshTrust?.invoke()
+                        hasEligibleHistory = eligible
 
                         if (!initialized) {
                             if (!settingsDraftLoaded) restoreSettings(state)
@@ -1679,23 +1673,26 @@ class MainActivity : Activity() {
                             state.partyName.ifBlank { "Not configured" } + " · " + state.partyId
                         connectionSummary.text = state.endpoint.ifBlank { "Not configured" }
                         changeCurrent.text = state.endpoint.ifBlank { "Not configured" }
-                        serviceReadiness.text =
+                        serviceReadiness.updateText(
                             if (op.tracking) "Foreground tracking active"
                             else "Start from the app · Android limits apply"
+                        )
                         partyAck.text =
                             "Message ACK · ${state.lastAck?.let { shortUtcTime(it) } ?: "None"}"
                         policyLocal.text = "${state.localInterval} s"
                         policyApplied.text = "${state.config().effective_reporting_interval_s} s"
                         policyRequested.text = reportingRequestSummary(state, commandHistory)
-                        trackingSummary.text =
-                            when {
-                                op.starting -> "Starting…"
-                                op.stopping -> "Stopping…"
-                                op.tracking -> "Tracking on"
-                                else -> "Tracking off"
-                            }
-                        // V4.6 presents this owner as the hero title (see installV46Screens).
-                        if (!v46Layout) NativeUi(this@MainActivity).pill(trackingSummary, op.tracking)
+                        // V4.6 owns the visible hero and fix fields in its refresh below.
+                        if (!v46Layout) {
+                            trackingSummary.text =
+                                when {
+                                    op.starting -> "Starting…"
+                                    op.stopping -> "Stopping…"
+                                    op.tracking -> "Tracking on"
+                                    else -> "Tracking off"
+                                }
+                            NativeUi(this@MainActivity).pill(trackingSummary, op.tracking)
+                        }
                         // A retryable delivery attempt (e.g. "Wi-Fi unavailable" while an SOS
                         // or observation is safely saved) is not a failure on Tracking; the
                         // Command indicator and SOS dock state carry it. Paused receivers and
@@ -1704,30 +1701,32 @@ class MainActivity : Activity() {
                             state.operationalError?.takeIf {
                                 !v46Layout || state.deliveryPaused || queues.blocked > 0
                             }
-                        trackingError.text = op.error ?: deliveryProblem ?: ""
+                        trackingError.updateText(op.error ?: deliveryProblem.orEmpty())
                         trackingError.visibility =
                             if (trackingError.text.isEmpty()) View.GONE else View.VISIBLE
-                        gnssSummary.text =
-                            when {
-                                !op.tracking ->
-                                    if (op.ageMillis != null) "Last known fix" else "No current fix"
-                                op.gnss == "fix" &&
-                                    op.ageMillis != null &&
-                                    op.ageMillis in 0..30000 -> "Fresh fix"
-                                op.ageMillis != null -> "Stale fix"
-                                else -> "No fix"
-                            }
-                        fixAccuracy.text =
-                            op.accuracy?.let { "± %.1f m".format(java.util.Locale.ROOT, it) }
-                                ?: "— m"
-                        fixAge.text =
-                            when {
-                                !op.tracking ->
-                                    op.ageMillis?.let { "At last update · ${it / 1000} s" }
-                                        ?: "Age unavailable · Tracking off"
-                                else ->
-                                    op.ageMillis?.let { "${it / 1000} s old" } ?: "Waiting for GNSS"
-                            }
+                        if (!v46Layout) {
+                            gnssSummary.text =
+                                when {
+                                    !op.tracking ->
+                                        if (op.ageMillis != null) "Last known fix" else "No current fix"
+                                    op.gnss == "fix" &&
+                                        op.ageMillis != null &&
+                                        op.ageMillis in 0..30000 -> "Fresh fix"
+                                    op.ageMillis != null -> "Stale fix"
+                                    else -> "No fix"
+                                }
+                            fixAccuracy.text =
+                                op.accuracy?.let { "± %.1f m".format(java.util.Locale.ROOT, it) }
+                                    ?: "— m"
+                            fixAge.text =
+                                when {
+                                    !op.tracking ->
+                                        op.ageMillis?.let { "At last update · ${it / 1000} s" }
+                                            ?: "Age unavailable · Tracking off"
+                                    else ->
+                                        op.ageMillis?.let { "${it / 1000} s old" } ?: "Waiting for GNSS"
+                                }
+                        }
                         // Tracking state has its own pill; fix age never changes the card height.
                         val connection =
                             if (app.sender.commandReachable == true) "Command Connected"
@@ -1739,8 +1738,8 @@ class MainActivity : Activity() {
                             NativeUi(this@MainActivity)
                                 .pill(commandSummary, app.sender.commandReachable == true)
                         }
-                        pendingMetric.text = queues.gnss.toString()
-                        deliveredMetric.text = queues.deliveredGnss.toString()
+                        pendingMetric.updateText(queues.gnss.toString())
+                        deliveredMetric.updateText(queues.deliveredGnss.toString())
                         pendingDetail.text = queues.gnss.toString()
                         deliveredDetail.text = queues.deliveredGnss.toString()
                         unresolvedDetail.text = queues.blocked.toString()
@@ -1760,9 +1759,6 @@ class MainActivity : Activity() {
                             trackingContext.visibility =
                                 if (trackingContext.text.isEmpty()) View.GONE else View.VISIBLE
                         }
-                        currentQueueCounts = queues
-                        // Re-present with this emission's counts and Command contact.
-                        if (v46Layout) v46Refresh?.invoke()
                         val progressBaseline =
                             historyProgressStartDelivered
                                 ?: queues.deliveredGnss.toLong().also {
@@ -1893,7 +1889,7 @@ class MainActivity : Activity() {
                             .update(
                                 if (queues.sos > 0) "Active" else "None",
                                 if (queues.sos > 0) "${queues.sos} awaiting Command receipt"
-                                else "Operator ACK · Command only",
+                                else "Nothing awaiting Command receipt",
                                 if (queues.sos > 0) R.color.warning else R.color.muted,
                             )
                         val freeSpace = freeSpaceForTests ?: filesDir.usableSpace
@@ -1965,7 +1961,7 @@ class MainActivity : Activity() {
                             appendLine()
                             appendLine("SOS · ${queues.sos} awaiting durable delivery")
                             appendLine(
-                                "Operator acknowledgement: view Command; phone delivery is separate. See SOS event details."
+                                "Operator acknowledgement is separate from Command receipt; see SOS event details."
                             )
                             appendLine()
                             val free = filesDir.usableSpace
@@ -2061,12 +2057,13 @@ class MainActivity : Activity() {
                         }
                         updateStartControls(op)
                         refreshTrackingBanners()
-                        v46Refresh?.invoke()
+                        refreshTrust?.invoke()
                     }
                 }
                 .catch { e ->
                     initialized = false
                     currentQueueCounts = null
+                    hasEligibleHistory = false
                     pendingMetric.text = "—"
                     deliveredMetric.text = "—"
                     pendingDetail.text = "Unavailable"
@@ -2199,7 +2196,8 @@ class MainActivity : Activity() {
 
     /** v3: Activity records open in a sheet over Diagnostics; the route remains for deep links. */
     private fun presentRecord(page: LinearLayout, name: String) {
-        if (!v46Layout || route != "Diagnostics") {
+        // #90: a rejection opened from Command access uses the same sheet as Activity.
+        if (!v46Layout || route !in setOf("Diagnostics", "Command access")) {
             navigateTo?.invoke(name)
             return
         }
@@ -2241,6 +2239,8 @@ class MainActivity : Activity() {
                 row,
                 app.operational.value.health.wifi_connected,
                 app.activityVisible || app.operational.value.tracking,
+                sosAcknowledgements[row.messageId],
+                SosAcknowledgement.enrolled(savedInstallation),
             )
         if (renderedSosEvidence == evidence) {
             if (navigate) presentRecord(sosDetailPage, "SOS details")
@@ -2293,7 +2293,19 @@ class MainActivity : Activity() {
             else if (row.quarantined) "Unresolved" else "Pending",
         )
         ui.fact(facts, "Message ACK", row.deliveredAt?.let(::shortUtcTime) ?: "Unconfirmed")
-        ui.fact(facts, "Operator ACK", "View Command")
+        val acknowledgedAt = sosAcknowledgements[row.messageId]
+        ui.fact(
+            facts,
+            "Operator ACK",
+            SosAcknowledgement.shortValue(
+                SosAcknowledgement.step(
+                    row.deliveredAt != null,
+                    acknowledgedAt,
+                    SosAcknowledgement.enrolled(savedInstallation),
+                ),
+                acknowledgedAt,
+            ),
+        )
         ui.add(
             facts,
             ui.label(
@@ -2344,6 +2356,15 @@ class MainActivity : Activity() {
             )
             ui.add(summary, header)
             ui.add(summary, ui.label(row.id, TextRole.Meta).apply { setTextIsSelectable(true) }, 4)
+            if (row.trusted && row.operation == "alert")
+                ui.add(
+                    summary,
+                    ui.label(
+                        phoneAlertSpec(row)?.message?.takeIf { it.isNotBlank() } ?: "No message text",
+                        TextRole.RowTitle,
+                    ),
+                    12,
+                )
             ui.fact(summary, "Received", shortCommandTime(row.received)).also {
                 ((it.parent as View).layoutParams as LinearLayout.LayoutParams).topMargin = dp(12)
             }
@@ -2444,7 +2465,10 @@ class MainActivity : Activity() {
             instructionDetailsPage.addView(toggle, instructionDetailsPage.indexOfChild(full),
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
         }
-        if (navigate) presentRecord(instructionDetailsPage, "Instruction details")
+        if (navigate) {
+            presentRecord(instructionDetailsPage, "Instruction details")
+            markAlertRead(row)
+        }
     }
 
     /** Compose the PDF's native destinations around the existing operational controls. */
@@ -2456,7 +2480,6 @@ class MainActivity : Activity() {
         tabs: Map<String, Button>,
         enrollment: LinearLayout,
         console: LinearLayout,
-        phoneAlertActions: LinearLayout,
         saveButton: Button,
         cancelButton: Button,
         appearance: Button,
@@ -3239,7 +3262,6 @@ class MainActivity : Activity() {
             }
         ui.add(tracking, trackingContext, 12)
         ui.add(tracking, trackingError, 8)
-        ui.add(tracking, phoneAlertActions, 6)
         // Read-only extra telemetry belongs to Diagnostics, never the routine dashboard.
         ui.add(routes.getValue("Advanced logs"), readiness)
         ui.add(routes.getValue("Advanced logs"), batterySummary)
@@ -3347,18 +3369,6 @@ class MainActivity : Activity() {
                     LinearLayout.LayoutParams(0, -2, 1f),
                 )
             }
-            detach(trackingAlerts)
-            root.addView(
-                trackingAlerts,
-                (if (actions.parent === root) root.indexOfChild(actions)
-                else root.indexOfChild(actions.parent as View)),
-                LinearLayout.LayoutParams(-1, -2).apply {
-                    leftMargin = dp(20)
-                    rightMargin = dp(20)
-                    topMargin = dp(4)
-                    bottomMargin = dp(4)
-                },
-            )
         }
     }
 
@@ -3634,20 +3644,27 @@ class MainActivity : Activity() {
             return mark to detail
         }
         val sosSaved = sosStep("Saved on phone")
-        val sosDelivered = sosStep("Delivered to Command")
+        val sosDelivered = sosStep("Received by Command")
         val sosOperator = sosStep("Acknowledged by an operator")
         fun markStep(step: Pair<TextView, TextView>, done: Boolean, detail: String) {
-            step.first.text = if (done) "✓" else "…"
+            step.first.updateText(if (done) "✓" else "…")
             ui.statusPill(step.first, if (done) StatusTone.POSITIVE else StatusTone.NEUTRAL)
             step.first.setPadding(0, 0, 0, 0)
             step.first.background = ui.shape(if (done) R.color.positive_surface else R.color.surface, R.dimen.radius_pill, null)
-            step.second.text = detail
+            step.second.updateText(detail)
         }
         // Needs attention: one tinted row above the status card.
         val attentionList = ui.list(tracking, 12).apply {
             background = ui.shape(R.color.warning_surface, R.dimen.radius_card, null)
         }
         var attentionShown: Triple<String, String, String>? = null
+        // Unread Command alerts: one quiet row that opens the message. The durable
+        // record and its acknowledgement stay with Diagnostics → Activity → Alerts.
+        val alertCue = ui.list(tracking, 12).apply {
+            background = ui.shape(R.color.warning_surface, R.dimen.radius_card, null)
+            visibility = View.GONE
+        }
+        var alertCueShown: Triple<String, String, Int>? = null
         val hero = ui.card(tracking, 12)
         detach(trackingSummary)
         trackingSummary.setPadding(0, 0, 0, 0)
@@ -3712,36 +3729,32 @@ class MainActivity : Activity() {
         })
         deliveryCount(deliveredMetric, "Delivered")
         deliveryCard.addView(flow, LinearLayout.LayoutParams(-1, -2))
-        val lastAckValue = ui.label("", TextRole.Caption).apply { gravity = android.view.Gravity.CENTER }
+        val lastAckValue = ui.label("", TextRole.Caption).apply {
+            gravity = android.view.Gravity.CENTER
+            // Reserve the second line used by the offline hint at large text.
+            if (resources.configuration.fontScale > 1.5f) minLines = 2
+        }
         add(deliveryCard, lastAckValue, 8)
         detach(syncNowButton)
         ui.style(syncNowButton)
         syncNowButton.text = "Sync now"
         add(deliveryCard, syncNowButton, 12)
-        val syncRow: View = syncNowButton
         add(tracking, trackingContext, 12)
         add(tracking, trackingError, 12)
-        add(tracking, trackingAlerts, 12)
         for (banner in listOf(trackingContext, trackingError)) {
             ui.text(banner, TextRole.Value, if (banner === trackingError) R.color.danger else R.color.ink)
             banner.setPadding(ui.px(R.dimen.space_md), dp(10), ui.px(R.dimen.space_md), dp(10))
         }
-        var latestSos: List<Outbound> = emptyList()
+        var shownSos: Outbound? = null
         fun renderSosCard() {
-            val latest = latestSos.maxByOrNull { it.capturedMillis }
-            val now = System.currentTimeMillis()
-            val active = latest != null &&
-                (latest.deliveredAt == null || now - latest.capturedMillis < SOS_TRACKING_CARD_MILLIS)
-            sosCard.visibility = if (active) View.VISIBLE else View.GONE
-            hero.visibility = View.VISIBLE
-            sosCardTimer.removeCallbacks(sosCardExpiry)
-            if (latest == null || !active) return
-            // Room only emits on outbox writes; re-evaluate when the delivered card's window ends.
-            if (latest.deliveredAt != null)
-                sosCardTimer.postDelayed(sosCardExpiry, latest.capturedMillis + SOS_TRACKING_CARD_MILLIS - now + 1_000L)
             val installation = savedInstallation
+            val latest = SosAcknowledgement.unresolved(sosAll, sosAcknowledgements)
+            shownSos = latest
+            sosCard.visibility = if (latest != null) View.VISIBLE else View.GONE
+            hero.visibility = View.VISIBLE
+            if (latest == null) return
             val raised = shortCommandTime(latest.capturedMillis)
-            sosRaised.text = "Raised $raised on this phone"
+            sosRaised.updateText("Raised $raised on this phone")
             markStep(sosSaved, true, raised)
             markStep(
                 sosDelivered,
@@ -3753,15 +3766,18 @@ class MainActivity : Activity() {
                     else -> "Waiting for Command receipt · retries automatically"
                 },
             )
-            markStep(sosOperator, false, "Check Command. Delivery is not a human acknowledgement.")
-        }
-        sosCardExpiry = Runnable { renderSosCard(); v46Refresh?.invoke() }
-        scope.launch {
-            app.repository.dao.observeSos().collect { rows ->
-                latestSos = rows
-                renderSosCard()
-                v46Refresh?.invoke()
-            }
+            val acknowledgedAt = sosAcknowledgements[latest.messageId]
+            val operatorStep =
+                SosAcknowledgement.step(
+                    latest.deliveredAt != null,
+                    acknowledgedAt,
+                    SosAcknowledgement.enrolled(installation),
+                )
+            markStep(
+                sosOperator,
+                operatorStep == SosAcknowledgement.Step.ACKNOWLEDGED,
+                SosAcknowledgement.stepDetail(operatorStep, acknowledgedAt),
+            )
         }
         val settings = routes.getValue("Settings")
         rootTitle(settings, "Settings")
@@ -4068,7 +4084,6 @@ class MainActivity : Activity() {
         val readinessOkHeader = ui.section(ready, "Ready")
         val readinessList = ui.list(ready)
         class ReadinessRow(val view: LinearLayout, val state: TextView, val action: Button, val detail: TextView, val issue: String)
-        val readinessRows = mutableListOf<ReadinessRow>()
         fun readinessRow(title: String, owner: Button, actionLabel: String, issue: String): ReadinessRow {
             val row = LinearLayout(this).apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
@@ -4090,7 +4105,7 @@ class MainActivity : Activity() {
                 visibility = View.GONE
             }
             row.addView(fix, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
-            return ReadinessRow(row, state, fix, detail, issue).also { readinessRows += it }
+            return ReadinessRow(row, state, fix, detail, issue)
         }
         val preciseRow = readinessRow("Precise location", locationAction, "Allow precise location", "Allow precise location so fixes are accurate.")
         val gpsRow = readinessRow("Location (GPS)", gpsAction, "Open Location settings", "Turn on location to collect GNSS fixes.")
@@ -4101,17 +4116,26 @@ class MainActivity : Activity() {
             renderReadiness?.invoke()
             v46Refresh?.invoke()
         }
-        val readinessOk = mutableMapOf<ReadinessRow, Boolean>()
-        fun showReadiness(row: ReadinessRow, ok: Boolean, value: String) {
-            row.state.text = value
-            ui.statusPill(row.state, StatusTone.POSITIVE)
-            row.state.visibility = if (ok) View.VISIBLE else View.GONE
-            row.action.visibility = if (ok) View.GONE else View.VISIBLE
-            row.detail.text = value
-            row.detail.visibility = if (ok) View.GONE else View.VISIBLE
-            readinessOk[row] = ok
-        }
         renderReadiness = {
+            var readyIndex = 0
+            var attentionIndex = 0
+            fun showReadiness(row: ReadinessRow, ok: Boolean, value: String) {
+                val group = if (ok) readinessList else readinessAttention
+                // Rows are visited in display order. Move only a row whose group changed,
+                // leaving keyboard and accessibility focus on any unchanged sibling.
+                val index = if (ok) readyIndex++ else attentionIndex++
+                if (row.view.parent === group && row.state.text == value) return
+                row.state.text = value
+                ui.statusPill(row.state, StatusTone.POSITIVE)
+                row.state.visibility = if (ok) View.VISIBLE else View.GONE
+                row.action.visibility = if (ok) View.GONE else View.VISIBLE
+                row.detail.text = value
+                row.detail.visibility = if (ok) View.GONE else View.VISIBLE
+                if (row.view.parent !== group) {
+                    detach(row.view)
+                    group.addView(row.view, index, LinearLayout.LayoutParams(-1, -2))
+                }
+            }
             val setup = preflight.snapshot()
             showReadiness(preciseRow, setup.precise, if (setup.precise) "Allowed" else "Required")
             showReadiness(gpsRow, setup.gps == true, when (setup.gps) { true -> "On"; false -> "Off"; null -> "Unknown" })
@@ -4122,13 +4146,6 @@ class MainActivity : Activity() {
                 setup.optimizationExemption == true,
                 if (setup.optimizationExemption == true) "Exempt" else "May be limited",
             )
-            // Issues sort to the top; every row keeps its place inside its group.
-            readinessAttention.removeAllViews()
-            readinessList.removeAllViews()
-            for (row in readinessRows) {
-                detach(row.view)
-                (if (readinessOk[row] == true) readinessList else readinessAttention).addView(row.view, LinearLayout.LayoutParams(-1, -2))
-            }
             readinessAttentionHeader.visibility = if (readinessAttention.childCount > 0) View.VISIBLE else View.GONE
             readinessAttention.visibility = readinessAttentionHeader.visibility
             readinessOkHeader.visibility = if (readinessList.childCount > 0) View.VISIBLE else View.GONE
@@ -4250,137 +4267,172 @@ class MainActivity : Activity() {
             setPadding(ui.px(R.dimen.list_row_padding_h), dp(4), ui.px(R.dimen.list_row_padding_h), ui.px(R.dimen.list_row_padding_h))
         }
         statusList.addView(recheckBox, LinearLayout.LayoutParams(-1, -2))
-        // Not enrolled: the Command-side steps and the credential are one group.
-        val enrollHeader = ui.section(access, "Enroll this phone")
-        val stepsCard = ui.list(access, inset = ui.px(R.dimen.step_badge) + ui.px(R.dimen.space_md))
+        val enrollHeader = ui.section(access, "Pair this phone")
+        val stepsCard = ui.list(access)
         val phone = mono(ui.label("", TextRole.Mono))
-        val stepPhone = mono(ui.label("", TextRole.Mono))
-        listOf(
-            "On the Command computer" to "Open Phone controls and select this phone.",
-            "Compare this phone ID" to "",
-            "Paste the private credential" to "Transfer it privately from Phone controls.",
-        ).forEachIndexed { n, (title, detail) ->
-            val row = LinearLayout(this).apply {
-                gravity = android.view.Gravity.TOP
-                val h = ui.px(R.dimen.list_row_padding_h)
-                setPadding(h, ui.px(R.dimen.list_row_padding_v), h, ui.px(R.dimen.list_row_padding_v))
-            }
-            row.addView(ui.label("${n + 1}", TextRole.Pill, R.color.on_accent).apply {
-                gravity = android.view.Gravity.CENTER
-                includeFontPadding = false
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(getColor(R.color.accent))
-                }
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(ui.px(R.dimen.step_badge), ui.px(R.dimen.step_badge)).apply { marginEnd = ui.px(R.dimen.space_md) })
-            row.addView(ui.column().apply {
-                addView(ui.label(title, TextRole.RowTitle))
-                if (detail.isNotEmpty()) add(this, ui.label(detail, TextRole.Meta), 2)
-                if (n == 1) {
-                    add(this, stepPhone, 3)
-                    addView(clip("Copy phone ID") { savedInstallation?.deviceId }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-                }
-                contentDescription = "Step ${n + 1}. $title. $detail"
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            stepsCard.addView(row, LinearLayout.LayoutParams(-1, -2))
-        }
-        val secret =
-            EditText(this).apply {
-                id = View.generateViewId()
-                inputType =
-                    android.text.InputType.TYPE_CLASS_TEXT or
-                        android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                isSaveEnabled = false
-                hint = "Paste Command credential"
-                if (Build.VERSION.SDK_INT >= 26)
-                    importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            }
-        ui.input(secret)
-        enrollmentInput = secret
-        val secretLabel =
-            ui.label("Private enrollment credential", TextRole.FieldLabel).apply {
-                labelFor = secret.id
-            }
-        val credential = ui.column().apply {
+        val entry = ui.column().apply {
             val h = ui.px(R.dimen.list_row_padding_h)
-            setPadding(h, ui.px(R.dimen.space_md), h, ui.px(R.dimen.space_md))
+            setPadding(h, h, h, h)
         }
-        stepsCard.addView(credential, LinearLayout.LayoutParams(-1, -2))
-        add(credential, secretLabel)
-        ui.addPx(credential, secret, ui.px(R.dimen.field_label_gap))
-        val secretHint = footer(access, "Issued by Command; never exported.")
-        val accessError = ui.collapsingLabel(TextRole.Caption, R.color.danger)
-        add(access, accessError)
+        stepsCard.addView(entry, LinearLayout.LayoutParams(-1, -2))
+        val code = EditText(this).apply {
+            id = View.generateViewId()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            filters = arrayOf(android.text.InputFilter.LengthFilter(8))
+            hint = "8 characters"
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            isSaveEnabled = false
+            imeOptions = imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            setSingleLine()
+        }
+        ui.input(code)
+        enrollmentInput = code
+        val codeLabel = ui.label("Pairing code", TextRole.FieldLabel).apply { labelFor = code.id }
+        add(entry, codeLabel)
+        ui.addPx(entry, code, ui.px(R.dimen.field_label_gap))
+        val codeHint = ui.label("Enter the code from Phone controls on your Command laptop.", TextRole.Meta)
+        add(entry, codeHint, 4)
+        val accessError = ui.collapsingLabel(TextRole.Caption, R.color.danger).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val pairingStatus = ui.collapsingLabel(TextRole.Caption, R.color.muted).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        add(entry, accessError)
+        add(entry, pairingStatus)
         var checking = false
-        val authorize =
-            ui.button("Authorize") {
-                val state = savedInstallation ?: return@button
-                if (checking || enrollmentSecret != null) return@button
-                if (state.controlDisabled) return@button
-                if (state.controlEnrollment != null) {
-                    checking = true
-                    v46Refresh?.invoke()
-                    scope.launch {
-                        try {
-                            app.commandControl.recheck()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            accessError.text = "Recheck unavailable; current contact is unconfirmed"
-                        } finally {
-                            checking = false
-                            v46Refresh?.invoke()
+        var pairingBusy = false
+        var pairingReplacement = false
+        lateinit var startPairing: Button
+        lateinit var abortPairing: Button
+        lateinit var statusPairing: Button
+        lateinit var discardPairing: Button
+        fun renderPairing() {
+            val pending = app.controlKeys.hasPendingPairing()
+            val entering = !pending && !pairingBusy
+            for (view in listOf(codeLabel, code, codeHint, startPairing))
+                view.visibility = if (entering) View.VISIBLE else View.GONE
+            abortPairing.visibility = if (pairingTask?.isActive == true && !pending) View.VISIBLE else View.GONE
+            statusPairing.visibility = if (pending) View.VISIBLE else View.GONE
+            discardPairing.visibility = statusPairing.visibility
+            statusPairing.isEnabled = !pairingBusy
+            discardPairing.isEnabled = !pairingBusy
+        }
+        fun finishPairingAction(action: suspend () -> Unit, success: String) {
+            if (pairingBusy) return
+            pairingBusy = true
+            accessError.text = ""
+            pairingStatus.text = "Saving authorization…"
+            renderPairing()
+            app.workScope.launch {
+                try {
+                    action()
+                    withContext(Dispatchers.Main) {
+                        pairingReplacement = false
+                        pairingStatus.text = success
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    withContext(Dispatchers.Main) {
+                        accessError.text = if (app.controlKeys.hasPendingPairing())
+                            "Pairing could not be confirmed. Rejoin the LAN and check status."
+                        else "Pairing could not be saved. Check secure storage and try again."
+                        pairingStatus.text = ""
+                    }
+                } finally {
+                    withContext(Dispatchers.Main) {
+                        pairingBusy = false
+                        if (!isDestroyed) { renderPairing(); v46Refresh?.invoke() }
+                    }
+                }
+            }
+        }
+        startPairing = ui.button("Continue") {
+            val current = savedInstallation ?: return@button
+            if (pairingBusy || app.controlKeys.hasPendingPairing()) return@button
+            val entered = code.text.toString()
+            if (!PairingClient.validCode(entered)) {
+                accessError.text = "Enter the eight characters shown in Command."
+                code.requestFocus()
+                entry.post {
+                    entry.requestRectangleOnScreen(android.graphics.Rect(0, 0, entry.width, entry.height))
+                }
+                return@button
+            }
+            code.text.clear()
+            pairingBusy = true
+            accessError.text = ""
+            pairingStatus.text = "Checking code…"
+            pairingTask = scope.launch {
+                try {
+                    val review = withContext(Dispatchers.IO) {
+                        app.pairing.begin(current, entered) {
+                            scope.launch { pairingStatus.text = "Waiting for approval in Command…" }
                         }
                     }
-                    return@button
-                }
-                try {
-                    val key = ControlCrypto.parseCredential(secret.text.toString())
-                    require(key.device == state.deviceId)
-                    secret.text.clear()
-                    accessError.text = ""
-                    enrollmentSecret = key
-                    val reviewedGeneration = state.endpointGeneration
-                    AlertDialog.Builder(this)
-                        .setTitle("Authorize Command?")
-                        .setMessage(
-                            "This phone UUID\n${state.deviceId}\n\nCommand UUID from credential\n${key.authority}\n\nCompare Command identities before authorizing."
-                        )
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Authorize") { _, _ ->
-                            val approved = enrollmentSecret
-                            enrollmentSecret = null
-                            if (approved == null) {
-                                accessError.text =
-                                    "Authorization review expired; paste the private credential and compare identities again."
-                            } else
-                                app.workScope.launch {
-                                    try {
-                                        app.commandControl.bind(
-                                            approved,
-                                            expectedGeneration = reviewedGeneration,
-                                        ) {
-                                            app.controlKeys.save(approved)
-                                        }
-                                    } catch (_: Exception) {
-                                        withContext(Dispatchers.Main) {
-                                            accessError.text =
-                                                "Authorization failed; verify identity and secure storage"
-                                        }
-                                    }
-                                }
-                        }
-                        .setOnDismissListener { enrollmentSecret = null }
-                        .showRefined()
+                    if (route != "Command access") return@launch
+                    pairingStatus.text = ""
+                    showPairingAuthorization(review.command, current.controlEnrollment != null) {
+                        finishPairingAction({ app.authorizePairing(review.pending) }, "Enrolled")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: PairingProblem) {
+                    accessError.text = e.message
+                    pairingStatus.text = ""
                 } catch (_: Exception) {
-                    accessError.text = "Enter a valid gnss1 credential for this phone UUID."
-                    secret.requestFocus()
+                    accessError.text = "Command is unavailable. Check the LAN and try again."
+                    pairingStatus.text = ""
+                } catch (_: UnsatisfiedLinkError) {
+                    accessError.text = "This installation could not load secure pairing."
+                    pairingStatus.text = ""
+                } finally {
+                    pairingTask = null
+                    pairingBusy = false
+                    renderPairing()
                 }
             }
-        ui.style(authorize, primary = true)
-        add(access, authorize, 16)
-        val recheck = ui.button("Recheck") { authorize.performClick() }
+            renderPairing()
+        }.apply { ui.style(this, primary = true) }
+        abortPairing = ui.button("Cancel") {
+            pairingTask?.cancel()
+            pairingStatus.text = ""
+        }
+        statusPairing = ui.button("Check status") {
+            finishPairingAction({ app.resumePairing() }, "Enrolled")
+        }.apply { ui.style(this, primary = true) }
+        discardPairing = ui.button("Discard pending pairing") {
+            AlertDialog.Builder(this)
+                .setTitle("Discard pending pairing?")
+                .setMessage("An existing local enrollment is retained. If Command already accepted the new enrollment, start a new pairing.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Discard") { _, _ ->
+                    finishPairingAction({ app.discardPairing() }, "Pending pairing discarded.")
+                }
+                .showRefined()
+        }
+        for (button in listOf(startPairing, abortPairing, statusPairing, discardPairing)) add(entry, button, 8)
+        renderPairing()
+        val recheck = ui.button("Recheck") {
+            if (checking) return@button
+            checking = true
+            v46Refresh?.invoke()
+            scope.launch {
+                try {
+                    app.commandControl.recheck()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    accessError.text = "Recheck unavailable; current contact is unconfirmed"
+                } finally {
+                    checking = false
+                    v46Refresh?.invoke()
+                }
+            }
+        }
         add(recheckBox, recheck)
         // Not enrolled: trust facts follow the enrollment steps; once enrolled they join the status group.
         val trustHeader = ui.section(access, "Trust")
@@ -4452,26 +4504,9 @@ class MainActivity : Activity() {
         }
         ui.style(disableAccess, danger = true)
         val reenrollAccess = action(manage, "Re-enroll Command") {
-            AlertDialog.Builder(this)
-                .setTitle("Start re-enrollment?")
-                .setMessage("The current authority must not be silently replaced.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Continue") { _, _ ->
-                    manageOperation {
-                        app.commandControl.changeSettings {
-                            val state = app.repository.state()
-                            app.repository.settings(
-                                state.partyId,
-                                state.partyName,
-                                state.endpoint,
-                                state.localInterval,
-                                true,
-                            )
-                        }
-                        withContext(Dispatchers.Main) { navigate("Command access") }
-                    }
-                }
-                .showRefined()
+            pairingReplacement = true
+            navigate("Command access")
+            v46Refresh?.invoke()
         }
         routeParents["Policy details"] = "Tracking policy"
         // The retained More evidence disclosure already mirrors this authoritative source.
@@ -4640,7 +4675,11 @@ class MainActivity : Activity() {
         add(savedCard, syncState)
         // v3: the rows above carry the counts; a 0/0 "Queue clear" bar read as delivered.
         detach(historyProgressBar)
-        val savedSync = action(savedCard, "Sync All Now", true) { syncNowButton.performClick() }
+        val savedSync = action(savedCard, "Sync All Now", true) {
+            if (app.sender.aggressive && !app.operational.value.historyPaused)
+                startBackgroundTransfer()
+            else if (syncNowButton.isEnabled) syncNowButton.performClick()
+        }
         detach(retryButton)
         ui.style(retryButton)
         add(savedCard, retryButton, 8)
@@ -4853,24 +4892,7 @@ class MainActivity : Activity() {
                     navigate("History search & filters")
                     return@action
                 }
-                val spec =
-                    runCatching { PhoneAlertSpec.parse(Protocol.parse(row.requested)) }.getOrNull()
-                AlertDialog.Builder(this)
-                    .setTitle("Urgent phone alert")
-                    .setMessage(
-                        "${spec?.message.orEmpty()}\n${row.reason}\nActual sound/vibration is unverified."
-                    )
-                    .setNegativeButton("Close", null)
-                    .setPositiveButton("Acknowledge") { _, _ ->
-                        app.workScope.launch { app.acknowledgePhoneAlert(row.id) }
-                    }
-                    .apply {
-                        if (row.localOutputStoppedAt == 0L)
-                            setNeutralButton("Stop output") { _, _ ->
-                                app.workScope.launch { app.stopPhoneAlertOutput(row.id) }
-                            }
-                    }
-                    .showRefined()
+                showPhoneAlert(row)
             }
         export(alertCard, "Export alert journal")
         val alertNoMatch = ui.label("No matching phone alerts", TextRole.RowTitle, R.color.muted).apply { visibility = View.GONE }
@@ -4910,12 +4932,47 @@ class MainActivity : Activity() {
             }
             // The journal lists unconfirmed results first; the card wants the most recently received alert.
             val alerts = all.filter { it.trusted && it.operation == "alert" }.sortedByDescending { it.received }
-            val activeAlert =
-                alerts.firstOrNull { it.state in listOf("output_attempted", "alert_blocked", "unknown") }
-            // Search and outcome filters pick the newest matching alert, preferring the active one.
+            val pending = alerts.filter { it.needsRecipient() }
+            val read = alertReads.getStringSet("ids", emptySet()).orEmpty()
+            val unread = pending.filterNot { it.id in read }
+            // Show urgent messages first within each group. Reading advances the cue
+            // without forcing a recipient acknowledgement to get to the next alert.
+            val candidates = unread.ifEmpty { pending }
+            val activeAlert = candidates.firstOrNull { phoneAlertSpec(it)?.mode == "urgent" }
+                ?: candidates.firstOrNull()
+            // The Activity filters must never hide the Tracking cue.
             val latestAlert =
-                activeAlert?.takeIf(::activityMatches) ?: alerts.firstOrNull(::activityMatches)
-            val active = activeAlert?.takeIf { it === latestAlert }
+                activeAlert?.takeIf(::activityMatches) ?: pending.firstOrNull(::activityMatches)
+                    ?: alerts.firstOrNull(::activityMatches)
+            // The request is immutable. Reporting its result to Command must not steal focus.
+            val cue = activeAlert?.let { Triple(it.id, it.state, unread.size) }
+            if (cue != alertCueShown) {
+                alertCueShown = cue
+                alertCue.removeAllViews()
+                activeAlert?.let { row ->
+                    val spec = phoneAlertSpec(row)
+                    val status = when (unread.size) {
+                        0 -> "Read"
+                        1 -> "Open"
+                        else -> "${unread.size} new"
+                    }
+                    ui.menu(
+                        alertCue,
+                        (if (spec?.mode == "urgent") "Urgent alert" else "Command alert") +
+                            when (row.state) {
+                                "unknown" -> " · Output unconfirmed"
+                                "alert_blocked" -> " · Output blocked"
+                                else -> ""
+                            },
+                        spec?.message?.takeIf { it.isNotBlank() } ?: "No message text",
+                        status to StatusTone.WARNING,
+                    ) {
+                        v46Records.firstOrNull { it.id == row.id && it.needsRecipient() }?.let(::showPhoneAlert)
+                    }
+                }
+                alertCue.visibility = if (activeAlert == null) View.GONE else View.VISIBLE
+            }
+            val active = latestAlert?.takeIf { it.needsRecipient() }
             cardActiveAlert = active
             val alertShown = latestAlert != null || (alerts.isEmpty() && activityQuery.isBlank())
             alertCard.visibility = if (alertShown) View.VISIBLE else View.GONE
@@ -5005,29 +5062,71 @@ class MainActivity : Activity() {
         // Command access shows identity and contact as rows of its own; from the retired
         // identity page only the single authoritative evidence disclosure is kept.
         val evidenceList = ui.list(accessTrust, 20)
-        run {
-            val children = (0 until identityPage.childCount).map { identityPage.getChildAt(it) }
-            identityPage.removeAllViews()
-            val disclosure = children.filterIsInstance<Button>().single { it.text == "More evidence & rejection reasons" }
-            val evidence = children[children.indexOf(disclosure) + 1] as LinearLayout
-            disclosure.text = "Evidence & rejection reasons"
-            ui.quiet(disclosure)
-            ui.text(disclosure, TextRole.RowTitle)
-            disclosure.gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
-            disclosure.minHeight = ui.px(R.dimen.list_row_min_height)
-            disclosure.setPadding(ui.px(R.dimen.list_row_padding_h), 0, ui.px(R.dimen.list_row_padding_h), 0)
-            disclosure.background = ui.rowRipple()
-            fun chevron() = disclosure.setCompoundDrawablesRelative(null, null,
-                ui.icon(if (evidence.visibility == View.VISIBLE) R.drawable.ic_chevron_down else R.drawable.ic_chevron_right, 20), null)
-            disclosure.setOnClickListener {
-                evidence.visibility = if (evidence.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                chevron()
+        // #90: one Evidence & rejection reasons disclosure whose rows are peers of the same
+        // list. Identity, address, contact state and last verified response already have
+        // their own rows above; this group shows only the facts that live nowhere else.
+        identityPage.removeAllViews()
+        var evidenceOpen = false
+        val evidenceRows = mutableListOf<View>()
+        // Footer under the group, like Change access: a note never sits below a divider.
+        val evidenceNote = footer(
+            accessTrust,
+            "Empty authenticated polls update response evidence, not the instruction journal. Wi-Fi and message ACK do not establish remote-control trust.",
+        )
+        val evidenceTitle = "Evidence & rejection reasons"
+        lateinit var evidenceEntry: LinearLayout
+        fun evidenceEntryState() {
+            ui.expand(evidenceEntry, evidenceOpen)
+            (evidenceRows + evidenceNote).forEach { it.visibility = if (evidenceOpen) View.VISIBLE else View.GONE }
+        }
+        evidenceEntry = ui.menu(evidenceList, evidenceTitle, "Loading…") {
+            evidenceOpen = !evidenceOpen
+            evidenceEntryState()
+        }
+        evidenceEntryState()
+        var renderedEvidence: Any? = null
+        renderAccessEvidence = { history ->
+            val state = savedInstallation
+            val groups = securityRejections(state, history)
+            val lastAuthenticated = lastAuthenticatedEvidence(state, history)
+            val signature = listOf(state?.controlEnrollment, groups, lastAuthenticated)
+            if (signature != renderedEvidence) {
+                renderedEvidence = signature
+                evidenceRows.forEach(evidenceList::removeView)
+                evidenceRows.clear()
+                // A time wraps as one unit rather than splitting "2 Dec · 19:17 UTC".
+                fun unbroken(time: String) = time.replace(' ', '\u00A0')
+                val total = groups.sumOf { it.records.size }
+                val summary =
+                    if (total == 0) "No security rejections"
+                    else "$total security ${if (total == 1) "rejection" else "rejections"} · latest ${unbroken(shortCommandTime(groups.first().latest.received))}"
+                ((evidenceEntry.getChildAt(0) as LinearLayout).getChildAt(1) as TextView).text = summary
+                evidenceEntry.contentDescription = "$evidenceTitle. $summary"
+                fun added() = evidenceList.getChildAt(evidenceList.childCount - 1).also { evidenceRows += it }
+                valueRow(
+                    evidenceList,
+                    "Last authenticated instruction or result",
+                    ui.label(lastAuthenticated?.let(::shortCommandTime) ?: "None", TextRole.Value, R.color.muted)
+                        .apply { setTextIsSelectable(true) },
+                )
+                added()
+                if (groups.isEmpty()) {
+                    valueRow(evidenceList, "Security rejections", ui.label("None", TextRole.Value, R.color.muted))
+                    added()
+                }
+                // One row per canonical reason, newest first; the record opens the existing
+                // Activity detail sheet (reason, explanation, Copy security event ID, Export).
+                for (group in groups) {
+                    val count = group.records.size
+                    ui.menu(
+                        evidenceList,
+                        commandReasonTitle(group.reason),
+                        "${group.reason} · $count ${if (count == 1) "rejection" else "rejections"} · latest ${unbroken(shortCommandTime(group.latest.received))}",
+                    ) { showInstruction(group.latest) }
+                    added()
+                }
             }
-            chevron()
-            evidence.setPadding(ui.px(R.dimen.list_row_padding_h), 0, ui.px(R.dimen.list_row_padding_h), ui.px(R.dimen.space_md))
-            nativeViewsForV46(evidence).filterIsInstance<TextView>().forEach { ui.text(it, TextRole.Meta); it.setTextIsSelectable(true) }
-            evidenceList.addView(disclosure, LinearLayout.LayoutParams(-1, -2))
-            evidenceList.addView(evidence, LinearLayout.LayoutParams(-1, -2))
+            evidenceEntryState()
         }
         // Re-enroll and Disable are rows of one Change access group, shown only when they apply.
         detach(managementError)
@@ -5121,11 +5220,14 @@ class MainActivity : Activity() {
             renderPolicyInEffect?.invoke()
             val enrolled = state?.controlEnrollment != null
             val accessDisabled = state?.controlDisabled == true
-            val enrolling = state != null && !enrolled && !accessDisabled
-            // A completed enrollment retires any earlier enrollment-attempt message.
-            if (enrolled && accessWasEnrolled == false) accessError.text = ""
+            val enrolling = state != null && ((!enrolled && !accessDisabled) ||
+                pairingReplacement || app.controlKeys.hasPendingPairing())
+            if (enrolled && accessWasEnrolled == false && !app.controlKeys.hasPendingPairing()) {
+                accessError.text = ""
+            }
             if (state != null) accessWasEnrolled = enrolled
-            for (v in listOf(enrollHeader, stepsCard, secretHint, authorize)) v.visibility = if (enrolling) View.VISIBLE else View.GONE
+            for (v in listOf(enrollHeader, stepsCard)) v.visibility = if (enrolling) View.VISIBLE else View.GONE
+            renderPairing()
             contactRow.visibility = if (enrolled || accessDisabled) View.VISIBLE else View.GONE
             statusAddressRow.visibility = if (enrolled) View.GONE else View.VISIBLE
             placeTrust(enrolled)
@@ -5158,10 +5260,10 @@ class MainActivity : Activity() {
             val configured = !state?.endpoint.isNullOrBlank()
             val reachable = app.sender.commandReachable
             val unreachable = configured && reachable == false
-            partyLine.text = if (configured && state != null) "${state.partyName} · ${state.partyId}" else ""
+            partyLine.updateText(if (configured && state != null) "${state.partyName} · ${state.partyId}" else "")
             partyLine.visibility = if (partyLine.text.isEmpty()) View.GONE else View.VISIBLE
             val intervalSeconds = state?.overrideSeconds ?: state?.localInterval ?: 10
-            trackingCopy.text =
+            trackingCopy.updateText(
                 when {
                     op.stopping -> "Stopping…"
                     op.starting -> "Starting…"
@@ -5174,17 +5276,19 @@ class MainActivity : Activity() {
                     !configured -> "Saving on phone · no Command address"
                     else -> "Every $intervalSeconds s"
                 }
+            )
             trackingCopy.visibility = if (trackingCopy.text.isEmpty()) View.GONE else View.VISIBLE
             ui.text(trackingSummary, TextRole.Hero)
             trackingSummary.background = null
             trackingSummary.setPadding(0, 0, 0, 0)
-            trackingSummary.text =
+            trackingSummary.updateText(
                 when {
                     op.starting -> "Starting tracking"
                     op.stopping -> "Stopping tracking"
                     op.tracking -> "Tracking"
                     else -> "Not tracking"
                 }
+            )
             statusDot(
                 trackingSummary,
                 when {
@@ -5197,21 +5301,23 @@ class MainActivity : Activity() {
             // 60 s phone is not called stale between fixes.
             val freshLimit = maxOf(30_000L, intervalSeconds * 2_000L)
             val fresh = op.tracking && op.gnss == "fix" && op.ageMillis != null && op.ageMillis in 0..freshLimit
-            gnssSummary.text =
+            gnssSummary.updateText(
                 when {
                     !op.tracking -> "Stopped"
                     fresh -> "Fresh"
                     op.ageMillis != null -> "Stale"
                     else -> "Unavailable"
                 }
+            )
             ui.text(gnssSummary, TextRole.Tile, if (!op.tracking) null else if (fresh) R.color.accent else R.color.warning)
-            fixAccuracy.text =
+            fixAccuracy.updateText(
                 if (op.tracking)
                     op.accuracy?.let { "±%.1f m".format(java.util.Locale.ROOT, it) } ?: "—"
                 else "—"
-            fixAge.text = if (op.tracking) op.ageMillis?.let { "${it/1000} s ago" } ?: "—" else "—"
-            batteryValue.text = op.health.battery_percent?.let { "$it%" } ?: "Unavailable"
-            batteryCaption.text = if (op.health.charging == true) "Battery · Charging" else "Battery"
+            )
+            fixAge.updateText(if (op.tracking) op.ageMillis?.let { "${it/1000} s ago" } ?: "—" else "—")
+            batteryValue.updateText(op.health.battery_percent?.let { "$it%" } ?: "Unavailable")
+            batteryCaption.updateText(if (op.health.charging == true) "Battery · Charging" else "Battery")
             // Reachable only after a real Command response; unknown is never "offline".
             val (commandText, commandTone) =
                 when {
@@ -5220,12 +5326,12 @@ class MainActivity : Activity() {
                     reachable == false -> "Unreachable" to StatusTone.WARNING
                     else -> "Not checked yet" to StatusTone.NEUTRAL
                 }
-            commandSummary.text = commandText
+            commandSummary.updateText(commandText)
             commandSummary.setCompoundDrawablesRelative(null, null, null, null)
             ui.statusPill(commandSummary, commandTone)
             commandSummary.contentDescription =
                 "Command, $commandText" + if (unreachable) "; saved data retries automatically" else ""
-            lastAckValue.text =
+            lastAckValue.updateText(
                 when {
                     (currentQueueCounts?.blocked ?: 0) > 0 || state?.deliveryPaused == true ->
                         "Delivery needs attention · see Saved data"
@@ -5233,10 +5339,11 @@ class MainActivity : Activity() {
                     state?.lastAck != null -> "Last ACK ${shortUtcTime(state.lastAck)}"
                     else -> "No ACK yet"
                 }
+            )
             renderSosCard()
             val setup = preflight.snapshot()
             val sosBlocked = sosCard.visibility == View.VISIBLE &&
-                latestSos.maxByOrNull { it.capturedMillis }?.let { it.deliveredAt == null && (it.quarantined || state?.deliveryPaused == true) } == true
+                shownSos?.let { it.deliveredAt == null && (it.quarantined || state?.deliveryPaused == true) } == true
             val attention =
                 when {
                     sosBlocked -> Triple("SOS not delivered", "Delivery needs attention. Open Saved data & sync.", "Saved data & sync")
@@ -5267,7 +5374,6 @@ class MainActivity : Activity() {
                 else -> StatusTone.NEUTRAL
             })
             phone.text = state?.deviceId ?: "Reading identity…"
-            stepPhone.text = phone.text
             authority.text = state?.controlAuthority ?: "Not enrolled"
             // Monospace is for identifiers only; a "Not enrolled" placeholder stays sans.
             enrollmentState.text =
@@ -5282,18 +5388,27 @@ class MainActivity : Activity() {
                 state?.controlDisabled == true -> StatusTone.WARNING
                 else -> StatusTone.NEUTRAL
             })
-            authorize.text =
+            // Always mounted with fixed geometry; only its enabled state and label change.
+            // "Working" is the Sender's own manual-drain state, never an optimistic guess.
+            val waiting = (currentQueueCounts?.gnss ?: 0) > 0
+            val eligible = initialized && configured && state?.deliveryPaused == false && hasEligibleHistory
+            val draining =
+                eligible && !op.historyPaused && (op.drainStarting || app.sender.aggressive)
+            syncNowButton.isEnabled = eligible && !draining
+            syncNowButton.updateText(
                 when {
-                    checking -> "Checking…"
-                    state?.controlDisabled == true -> "Disabled"
-                    state?.controlEnrollment != null -> "Recheck"
-                    else -> "Review & authorize"
+                    !draining -> "Sync now"
+                    unreachable -> "Waiting for Command"
+                    else -> "Syncing…"
                 }
-            authorize.isEnabled = state != null && !state.controlDisabled && !checking
-            syncNowButton.isEnabled =
-                initialized && (currentQueueCounts?.gnss ?: 0) > 0 && !op.drainStarting
-            syncRow.visibility = if ((currentQueueCounts?.gnss ?: 0) > 0) View.VISIBLE else View.GONE
-            savedSync.isEnabled = syncNowButton.isEnabled
+            )
+            syncNowButton.contentDescription =
+                if (waiting) null else "Sync now. Nothing waiting on this phone"
+            // A drain can outlive tracking or originate from Command, with no background
+            // service. Offer the existing transfer lifetime without starting another drain.
+            val canContinue = draining && !op.drainStarting && !op.tracking && !op.transferActive
+            savedSync.updateText(if (canContinue) "Continue in background" else "Sync All Now")
+            savedSync.isEnabled = syncNowButton.isEnabled || canContinue
         }
         refreshTrust = {
             originalRefresh?.invoke()
@@ -5322,7 +5437,7 @@ class MainActivity : Activity() {
             sosStatus.minHeight = 0
             sosStatus.minLines = 1
             // Safety caption wraps at large text instead of truncating ("Release to can…").
-            sosStatus.maxLines = 2
+            sosStatus.maxLines = Int.MAX_VALUE
             ui.text(sosStatus, TextRole.Micro, R.color.danger)
             sosStatus.setPadding(0, 0, 0, 0)
             sosStatus.ellipsize = null
@@ -5385,6 +5500,14 @@ class MainActivity : Activity() {
         tabs.forEach { (name, tab) ->
             tab.text = name
             tab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_micro))
+            if (resources.configuration.fontScale > 1.5f) {
+                // Fit the bottom labels to their segments like the interval selector.
+                tab.maxLines = 1
+                tab.setAutoSizeTextTypeUniformWithConfiguration(
+                    ui.px(R.dimen.segment_text_min), tab.textSize.toInt(), 1,
+                    android.util.TypedValue.COMPLEX_UNIT_PX,
+                )
+            }
             tab.minHeight = ui.px(R.dimen.nav_height)
             tab.setPadding(dp(4), dp(5), dp(4), dp(5))
             tab.stateListAnimator = null
@@ -5459,15 +5582,64 @@ class MainActivity : Activity() {
                 (0 until v.childCount).flatMap { nativeViewsForV46(v.getChildAt(it)) }
             else emptyList())
 
+    private fun startBackgroundTransfer() {
+        val op = app.operational.value
+        if (op.tracking || op.transferActive) return
+        try {
+            startForegroundService(Intent(this, RetainedTransferService::class.java))
+        } catch (e: RuntimeException) {
+            app.operational.update {
+                it.copy(error = "Background transfer unavailable; keep this app visible")
+            }
+        }
+    }
+
+    private fun phoneAlertSpec(row: CommandRecord) =
+        runCatching { PhoneAlertSpec.parse(Protocol.parse(row.requested)) }.getOrNull()
+
+    private fun CommandRecord.needsRecipient() =
+        trusted && operation == "alert" && state in listOf("output_attempted", "alert_blocked", "unknown")
+
+    /** Only active alert IDs need a local read marker. Opening never updates a wire result. */
+    private fun markAlertRead(row: CommandRecord) {
+        if (!row.needsRecipient()) return
+        val read = alertReads.getStringSet("ids", emptySet()).orEmpty()
+        if (row.id in read) return
+        // The details page can open before the Activity journal's first emission.
+        val retained = if (v46Records.isEmpty()) read else
+            v46Records.filter { it.needsRecipient() && it.id in read }.mapTo(mutableSetOf()) { it.id }
+        alertReads.edit().putStringSet("ids", retained + row.id).apply()
+        refreshActivity?.invoke()
+    }
+
+    private fun showPhoneAlert(row: CommandRecord) {
+        val spec = phoneAlertSpec(row)
+        AlertDialog.Builder(this)
+            .setTitle(if (spec?.mode == "urgent") "Urgent phone alert" else "Phone alert")
+            .setMessage(
+                "${spec?.message?.takeIf { it.isNotBlank() } ?: "No message text"}\n${row.reason}\nActual sound/vibration is unverified."
+            )
+            .setNegativeButton("Close", null)
+            .setPositiveButton("Acknowledge") { _, _ ->
+                app.workScope.launch { app.acknowledgePhoneAlert(row.id) }
+            }
+            .apply {
+                if (row.localOutputStoppedAt == 0L)
+                    setNeutralButton("Stop output") { _, _ ->
+                        app.workScope.launch { app.stopPhoneAlertOutput(row.id) }
+                    }
+            }
+            .showRefined()
+        markAlertRead(row)
+    }
+
     private fun refreshTrackingBanners() {
-        if (!::trackingContext.isInitialized || !::trackingAlerts.isInitialized) return
-        val showAlert = destination == "Tracking" && activePhoneAlerts
-        trackingAlerts.visibility = if (showAlert) View.VISIBLE else View.GONE
+        if (!::trackingContext.isInitialized) return
         // One contextual priority; all retained details remain available in Diagnostics.
         trackingError.visibility =
-            if (!showAlert && trackingError.text.isNotEmpty()) View.VISIBLE else View.GONE
+            if (trackingError.text.isNotEmpty()) View.VISIBLE else View.GONE
         trackingContext.visibility =
-            if (!showAlert && trackingError.text.isEmpty() && trackingContext.text.isNotEmpty())
+            if (trackingError.text.isEmpty() && trackingContext.text.isNotEmpty())
                 View.VISIBLE
             else View.GONE
     }
@@ -5636,7 +5808,7 @@ class MainActivity : Activity() {
         if (v46Layout && op.tracking) NativeUi(this).stopStyle(startButton)
         else NativeUi(this).style(startButton, primary = !op.tracking, danger = op.tracking)
         startButton.minHeight = dp(48)
-        startButton.text =
+        startButton.updateText(
             when {
                 !initialized -> "Loading settings…"
                 op.stopping -> "Stopping…"
@@ -5644,6 +5816,7 @@ class MainActivity : Activity() {
                 pendingStart || op.starting -> "Starting…"
                 else -> "Start Tracking"
             }
+        )
         if (v46Layout && op.tracking && !op.stopping) NativeUi(this).centeredActionIcon(startButton, R.drawable.ic_stop)
     }
 
@@ -5827,6 +6000,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        // #91: a success saved while this screen was being recreated is delivered here, once.
+        app.sosSuccessListener = sosSuccessListener
+        deliverSosSuccess()
         v46Refresh?.invoke()
         app.physicalButtonTest.activityResumed()
         if (::physicalButtonPanel.isInitialized && physicalButtonPanel.visibility == View.VISIBLE)
@@ -5848,12 +6024,30 @@ class MainActivity : Activity() {
         if (!hasFocus && ::sosHold.isInitialized) sosHold.cancel()
     }
 
+    internal fun showPairingAuthorization(command: String, replacing: Boolean, confirm: () -> Unit) {
+        val review = ++pairingReview
+        AlertDialog.Builder(this)
+            .setTitle("Authorize $command?")
+            .setMessage(
+                if (replacing) "This replaces the current Command enrollment at the saved address. Command can send tracking instructions and phone alerts."
+                else "Command can send tracking instructions and phone alerts."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(if (replacing) "Replace enrollment" else "Authorize Command") { _, _ ->
+                if (route == "Command access" && review == pairingReview) confirm()
+            }
+            .showRefined()
+    }
+
     override fun onPause() {
+        pairingReview++
+        pairingTask?.cancel()
         sosHold.cancel()
         enrollmentSecret = null
         enrollmentInput?.text?.clear()
         app.physicalButtonTest.activityPaused()
         resumed = false
+        if (app.sosSuccessListener === sosSuccessListener) app.sosSuccessListener = null
         volumePattern.reset()
         renderPhysicalButtonStatus()
         super.onPause()
@@ -5963,6 +6157,30 @@ class MainActivity : Activity() {
         internal const val EXPORT_DIAGNOSTICS = 40
         /** Test-only fixed free space so visual baselines do not follow the host disk. */
         internal var freeSpaceForTests: Long? = null
+    }
+
+    /**
+     * Shared success path for the on-screen hold and the volume-up shortcut (#91). Runs once,
+     * after the SOS engine durably created a new local SOS; not for coalesced repeats, failed
+     * saves or Command receipt. Returns to this app's Tracking home with the SOS status visible.
+     */
+    private val sosSuccessListener: () -> Unit = { deliverSosSuccess() }
+
+    private fun deliverSosSuccess() {
+        if (resumed && !isFinishing && !isDestroyed && app.takeSosSuccess()) sosSavedLocally()
+    }
+
+    private fun sosSavedLocally() {
+        if (isFinishing || isDestroyed) return
+        SosSuccessFeedback.perform(window.decorView)
+        shownDialogs.forEach { dialog -> runCatching { if (dialog.isShowing) dialog.dismiss() } }
+        shownDialogs.clear()
+        currentFocus?.let { focused ->
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                .hideSoftInputFromWindow(focused.windowToken, 0)
+        }
+        // Same as the Tracking tab: unsaved Settings fields stay in their views.
+        if (route != "Tracking") showTracking?.invoke()
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
@@ -6127,7 +6345,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         resumed = false
         if (::sosHold.isInitialized) sosHold.dispose()
-        sosCardTimer.removeCallbacksAndMessages(null)
         recordSheet?.dismiss()
         if (pendingStart && (!isChangingConfigurations || savingStart))
             app.operational.update { it.copy(starting = false) }

@@ -63,48 +63,40 @@ async function acquireChunk(local, id, key, layer, evidence, budget = transferBu
   }
   throw Error(`Bounded approval attempts exhausted for ${id}/${key}/${layer}: ${JSON.stringify(evidence)}`);
 }
-async function waitForAcquisition(page, local, evidence, budget = transferBudget()) {
+// #111: the dashboard approves once (Download map) and reports completion in
+// My Maps without activating the new map; the operator then selects it.
+async function waitForAcquisition(page, local, evidence) {
   const end = Date.now() + 12 * 60000;
-  let approvals = 0, last = "", progressAt = Date.now();
+  const activeBefore = await page.evaluate(() => activeMapID || "");
+  let last = "", progressAt = Date.now();
   while (Date.now() < end) {
     const state = await page.evaluate(() => ({
-      status: document.querySelector("#map-preparation-status").textContent,
-      progress: document.querySelector("#download-progress").textContent,
-      active: !!downloadAbort, id: activeMapID,
+      status: document.querySelector("#getmap-status")?.textContent || "",
+      finished: !!document.querySelector("#getmap-library-banner"),
+      retry: document.querySelector("#download-map").textContent === "Retry",
+      id: GetMap.last?.id || GetMap.runId,
     }));
-    if (state.status + state.progress !== last) { last = state.status + state.progress; progressAt = Date.now(); }
+    if (state.status !== last) { last = state.status; progressAt = Date.now(); }
     if (state.id) {
       const manifest = await json(local, `maps/${state.id}/manifest`, undefined, 10000);
       evidence.diagnostics = diagnostic(state.id, manifest);
-      if (!state.active && manifest.transfer?.approval_required_bytes) {
-        if (++approvals > 8) throw Error("Bounded UI approval attempts exhausted");
-        const n = approvalRequired(manifest, budget);
-        evidence.approvals ||= [];
-        evidence.approvals.push({ before: manifest.transfer, approved_bytes: n });
-        const dialog = page.waitForEvent("dialog", { timeout: 5000 }).then(async confirmation => {
-          if (!confirmation.message().includes(`${n} bytes`)) {
-            await confirmation.dismiss();
-            throw Error("UI confirmation does not display exact cumulative bytes");
-          }
-          await confirmation.accept();
-        });
-        await Promise.all([dialog, page.locator("#approve-transfer").click()]);
-        progressAt = Date.now();
-        await delay(200);
-        continue;
-      }
-      if (!state.active && state.status.includes("Saved locally")) {
+      if (state.finished) {
         const missing = manifest.chunks.filter(c => c.vector.status !== "complete" ||
           (Object.values(manifest.components).some(Boolean) && c.terrain.status !== "complete"));
         if (missing.length) throw Error(`False completion: ${JSON.stringify(evidence.diagnostics)}`);
+        if ((await page.evaluate(() => activeMapID || "")) !== activeBefore) throw Error("Completion changed the active map");
+        if (manifest.transfer?.approved_bytes !== 1000000000) throw Error(`Unexpected approval ${JSON.stringify(manifest.transfer)}`);
+        // the operator selects the new map, as the completion banner says
+        await page.locator(`.saved-map-row[data-map-id="${state.id}"] .map-row-main`).click();
+        await page.waitForFunction((id) => activeMapID === id && !!radiusManifest, state.id, { timeout: 30000 });
         return { id: state.id, manifest };
       }
-      if (!state.active && /Partial map|retained|unavailable|failed/i.test(state.status)) {
+      if (state.retry) {
         const error = Error(`Acquisition stopped: ${state.status}; ${JSON.stringify(evidence.diagnostics)}`);
         error.providerMessage = manifest.chunks.flatMap(c => [c.vector.error, c.terrain.error]).filter(Boolean).join("; ");
         throw error;
       }
-    } else if (/failed|timed out|deadline|retained/i.test(state.status)) throw Error(state.status);
+    }
     if (Date.now() - progressAt > 150000)
       throw Error(`Acquisition stalled in network/processing state: ${JSON.stringify(state)}; ${JSON.stringify(evidence.diagnostics)}`);
     await delay(250);

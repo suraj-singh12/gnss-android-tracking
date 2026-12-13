@@ -21,7 +21,7 @@ function selectParty(id) {
   localStorage.setItem("gnss-selected-party", id);
   locatedSOS = undefined;
 }
-let viewport, offlineMap, inspectedPoint, locatedSOS, terrain, activeMapID;
+let viewport, offlineMap, enhancedMap, inspectedPoint, locatedSOS, terrain, activeMapID;
 function applyAppearance() {
   const night = localStorage.getItem("gnss-appearance") === "night";
   document.documentElement.dataset.appearance = night ? "night" : "day";
@@ -66,6 +66,10 @@ function el(tag, text, cls) {
 }
 function distance(m) {
   return m >= 1000 ? (m / 1000).toFixed(2) + " km" : m.toFixed(1) + " m";
+}
+// Display precision only; stored measurements and quality thresholds are untouched.
+function accuracy(m) {
+  return Number.isFinite(m) ? "±" + Number(m.toFixed(1)) + " m" : null;
 }
 function time(s) {
   return new Date(s).toLocaleString(undefined, { timeZoneName: "short" });
@@ -255,6 +259,32 @@ $("toggle-parties").onclick = $("collapse-parties").onclick = () => {
   $("toggle-parties").setAttribute("aria-expanded", String(!closed));
   if (!closed && partiesDrawer()) detailsOpen(false);
 };
+// #87: what Command knows about telling the originating phone. Derived from the
+// sos_acknowledged control instruction; never claims that a person read it.
+function sosPhoneNotice(a) {
+  if (!a.operator_acknowledged_at) return "";
+  const n = (state.sos_phone_notices || {})[a.device_id + ":" + a.event_id];
+  if (!n) {
+    if (a.operator_ack_phone_notice === "phone_control_storage_full")
+      return "Phone not notified — phone instruction storage full";
+    if (a.operator_ack_phone_notice === "phone_not_enrolled")
+      return "Phone not enrolled — cannot be notified";
+    return "Phone notice unavailable — acknowledged by an older Command version";
+  }
+  if (n.state === "applied" || n.phone_state === "applied") {
+    const at = n.phone_received_ms
+      ? new Date(n.phone_received_ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+      : "unknown time";
+    return `Phone confirmed at ${at}`;
+  }
+  if (n.state === "unsupported" || n.phone_state === "unsupported")
+    return "Phone app too old (unsupported)";
+  if (n.state === "queued" || n.state === "sent_unknown" || n.state === "received")
+    return "Phone notice waiting for phone";
+  if (n.state === "expired") return "Phone notice expired before the phone connected";
+  if (n.state === "revoked_unknown") return "Phone access revoked before the phone confirmed";
+  return `Phone did not confirm (${n.state.replaceAll("_", " ")})`;
+}
 function renderSOS() {
   const alerts = [...(state.sos_alerts || [])].sort(
     (a, b) =>
@@ -344,13 +374,15 @@ function renderSOS() {
     card.classList.toggle("acknowledged", !!a.operator_acknowledged_at);
     const f = a.fix;
     const details = card.querySelector(".sos-details");
-    if (card.dataset.snapshot !== JSON.stringify(a)) {
-      card.dataset.snapshot = JSON.stringify(a);
+    const phoneNotice = sosPhoneNotice(a);
+    if (card.dataset.snapshot !== JSON.stringify([a, phoneNotice])) {
+      card.dataset.snapshot = JSON.stringify([a, phoneNotice]);
       details.replaceChildren(
         el("h2", `${a.party.id} · ${a.party.name}`),
         el("strong", a.operator_acknowledged_at ? "Acknowledged" : "Unacknowledged — action required"),
+        ...(phoneNotice ? [el("p", phoneNotice, "sos-phone-notice")] : []),
         el("p", `Activated ${time(a.triggered_at)}`),
-        el("p", f ? `Event location: ${f.latitude}, ${f.longitude} · accuracy ${f.horizontal_accuracy_m == null ? "unknown" : "±" + f.horizontal_accuracy_m + " m"}` : "Location unavailable at activation"),
+        el("p", f ? `Event location: ${f.latitude}, ${f.longitude} · accuracy ${accuracy(f.horizontal_accuracy_m) ?? "unknown"}` : "Location unavailable at activation"),
         el("p", `${a.location_freshness.replaceAll("_", " ")} · event observation, not current position`),
       );
       const evidence = card.querySelector(".sos-evidence");
@@ -361,8 +393,8 @@ function renderSOS() {
         section.append(list); return section;
       };
       evidence.replaceChildren(
-        group("Event timeline", [["Activation", time(a.triggered_at)], ["Capture", time(a.captured_at)], ["Command receipt", time(a.received_at)], ["Operator acknowledgement", a.operator_acknowledged_at ? time(a.operator_acknowledged_at) : "Pending"]]),
-        group("GNSS evidence", [["Original observation", f ? time(f.observed_at) : "Unavailable"], ["GNSS state", a.gnss_status.replaceAll("_", " ")], ["Freshness", a.location_freshness.replaceAll("_", " ")], ["Fix age at capture", f ? (f.fix_age_ms / 1000).toFixed(1) + " s" : "Unavailable"], ["Accuracy", f?.horizontal_accuracy_m == null ? "Unknown" : "±" + f.horizontal_accuracy_m + " m"]]),
+        group("Event timeline", [["Activation", time(a.triggered_at)], ["Capture", time(a.captured_at)], ["Command receipt", time(a.received_at)], ["Operator acknowledgement", a.operator_acknowledged_at ? time(a.operator_acknowledged_at) : "Pending"], ["Phone notice", phoneNotice || "Sent after acknowledgement"]]),
+        group("GNSS evidence", [["Original observation", f ? time(f.observed_at) : "Unavailable"], ["GNSS state", a.gnss_status.replaceAll("_", " ")], ["Freshness", a.location_freshness.replaceAll("_", " ")], ["Fix age at capture", f ? (f.fix_age_ms / 1000).toFixed(1) + " s" : "Unavailable"], ["Accuracy", accuracy(f?.horizontal_accuracy_m) ?? "Unknown"]]),
         group("Technical identification", [["Device ID", a.device_id], ["Event ID", a.event_id]]),
       );
     }
@@ -404,11 +436,12 @@ function renderDashboard() {
   window.OperationalModes?.update?.();
   if (window.HistoricalPlayback?.active) return;
   if ($("event-history").open) renderEvents();
-  $("projection-status").textContent = state.projection_error
-    ? "Projection failed: " + state.projection_error
-    : state.projection_pending
-      ? "Catching up history…"
-      : "";
+  $("projection-status").textContent =
+    (state.projection_error
+      ? "Projection failed: " + state.projection_error
+      : state.projection_pending
+        ? "Catching up history…"
+        : "") || enhancedStatusText();
   updateConnectionLabel();
   $("connection").classList.toggle(
     "unavailable",
@@ -493,9 +526,7 @@ function renderDashboard() {
           "GNSS " +
             d.gnss_condition.replaceAll("_", " ") +
             " · " +
-            (d.location?.fix.horizontal_accuracy_m == null
-              ? "accuracy unknown"
-              : d.location.fix.horizontal_accuracy_m + " m"),
+            (accuracy(d.location?.fix.horizontal_accuracy_m) ?? "accuracy unknown"),
         ),
       );
       status.append(
@@ -761,7 +792,7 @@ function renderDashboard() {
           root.append(row);
         };
         const facts = el("div", undefined, "inspector-facts");
-        fact(facts, "Accuracy", f?.horizontal_accuracy_m == null ? "Unknown" : "±" + f.horizontal_accuracy_m + " m");
+        fact(facts, "Accuracy", accuracy(f?.horizontal_accuracy_m) ?? "Unknown");
         fact(facts, "Last fix", f ? shortTime(f.observed_at) : "No fix received", f && time(f.observed_at));
         fact(facts, "Qualified distance", distance(d.total_m));
         // Observation sync: Command-durable receipts against the phone's last queue report.
@@ -1000,7 +1031,7 @@ function renderEvents() {
         el(
           "p",
           a.fix
-            ? `Event coordinates ${a.fix.latitude}, ${a.fix.longitude} · accuracy ±${a.fix.horizontal_accuracy_m ?? "unknown"} m · measured ${time(a.fix.observed_at)}`
+            ? `Event coordinates ${a.fix.latitude}, ${a.fix.longitude} · accuracy ${accuracy(a.fix.horizontal_accuracy_m) ?? "unknown"} · measured ${time(a.fix.observed_at)}`
             : "No GNSS observation at activation",
         ),
       );
@@ -1132,9 +1163,9 @@ async function refreshMaps(selected) {
       loadSavedMap(m.id).catch(showError);
     };
     row.dataset.mapId = m.id;
-    row.classList.toggle("selected", m.id === (selected || activeMapID));
+    row.classList.toggle("selected", m.id === activeMapID);
     const rowActions = el("div", undefined, "map-row-actions");
-    const active = m.id === (selected || activeMapID);
+    const active = m.id === activeMapID;
     const tag = el("span", active ? "Active" : "Stored", "soft-tag map-row-tag" + (active ? "" : " warn"));
     const more = el("button", "Details");
     more.type = "button";
@@ -1149,10 +1180,7 @@ async function refreshMaps(selected) {
     };
     const remove = el("button", "Delete", "danger");
     remove.type = "button";
-    remove.onclick = async () => {
-      if (activeMapID !== m.id) await loadSavedMap(m.id).catch(showError);
-      if (activeMapID === m.id) $("delete-map").click();
-    };
+    remove.onclick = () => deleteSavedMap(m.id);
     rowActions.append(tag, more, remove);
     row.append(main, rowActions);
     main.append(
@@ -1178,7 +1206,74 @@ async function refreshMaps(selected) {
   $("saved-map-count").textContent = `${maps.length} saved map${maps.length === 1 ? "" : "s"} · click a map to use it`;
   if (selected) $("saved-maps").value = selected;
 }
+// useEnhancedMap activates an immutable Format 2 enhanced map for LIVE
+// rendering. Without the operator's launch-time opt-in the activation safeguard
+// remains: the map is importable, exportable, servable and deletable but never
+// falsely reported active, and the current operational map is left unchanged.
+function useEnhancedMap(doc, source, id) {
+  if (!globalThis.EnhancedMap?.capabilityEnabled)
+    throw Error(
+      "Enhanced offline map requires the controlled-review -enhanced-map launch option. The map is stored; export and deletion remain available. Your current map is unchanged.",
+    );
+  const products = Object.values(doc.products || {});
+  if (!products.length || !products.some((p) => p.bounds))
+    throw Error("Enhanced map descriptor incomplete; your current map is unchanged.");
+  if (!doc.products.vector && !doc.products.dem && !doc.products.landcover)
+    throw Error(
+      "Enhanced map carries no renderable cartography (numeric terrain grid only). The package remains stored and exportable; your current map is unchanged.",
+    );
+  let coverage = null;
+  for (const p of products) {
+    if (!p.bounds) continue;
+    coverage = coverage
+      ? [Math.min(coverage[0], p.bounds[0]), Math.min(coverage[1], p.bounds[1]), Math.max(coverage[2], p.bounds[2]), Math.max(coverage[3], p.bounds[3])]
+      : [...p.bounds];
+  }
+  // The projection wrap centre belongs to the active map: inheriting a radius
+  // map's seam origin would put enhanced overlays in the wrong world copy while
+  // the background stays clamped to the world edge.
+  GeoMap.setWrap((coverage[0] + coverage[2]) / 2);
+  radiusManifest = undefined;
+  radiusViewKey = undefined;
+  radiusViewVersion++;
+  globalThis.radiusGrids = undefined;
+  $("resume-map").hidden = true;
+  $("export-manifest").hidden = true;
+  $("map-coverage-status").textContent = "";
+  $("map-detail-status").textContent = "";
+  offlineMap = undefined;
+  enhancedMap = { id, doc, source, bounds: coverage };
+  activeMapID = id;
+  $("current-map-name").textContent = source;
+  for (const row of $("saved-map-list").children) {
+    const active = row.dataset.mapId === id;
+    row.classList.toggle("selected", active);
+    const tag = row.querySelector(".map-row-tag");
+    if (tag) {
+      tag.textContent = active ? "Active" : "Stored";
+      tag.classList.toggle("warn", !active);
+    }
+  }
+  terrain = undefined;
+  updateLayers();
+  $("map-mode").value = "offline";
+  $("map-warning").textContent = "";
+  const productList = Object.keys(doc.products).join(", ");
+  $("map-metadata").textContent =
+    `Source: ${source} · Enhanced offline map revision ${doc.revision} · WGS84 tile products: ${productList} · Coverage ${coverage.map((n) => n.toFixed(5)).join(", ")} · saved locally` +
+    (doc.missing?.length ? ` · package honestly lacks: ${doc.missing.join(", ")}` : "");
+  $("map-attribution").textContent = doc.attribution || "";
+  $("export-map").href = "/local/maps/" + encodeURIComponent(id) + "/export";
+  $("export-map").setAttribute("download", "offline-map.gmap.zip");
+  localStorage.setItem("gnss-map-id", id);
+  viewport = undefined;
+  draw();
+  localStorage.setItem("gnss-map-mode", "offline");
+}
 function useMap(text, source, id, recordingAsset = "") {
+  if (JSON.parse(text).type === "GNSS-enhanced-map")
+    return useEnhancedMap(JSON.parse(text), source, id);
+  enhancedMap = undefined;
   const job = JSON.parse(text).plan;
   const previousWrap = GeoMap.setWrap(job?.request.lon || 0);
   let parsed;
@@ -1224,6 +1319,7 @@ function useMap(text, source, id, recordingAsset = "") {
   localStorage.setItem("gnss-map-mode", "offline");
 }
 async function loadSavedMap(id) {
+  if (globalThis.EnhancedMapReady) await globalThis.EnhancedMapReady;
   const response = await mapAssetFetch("/local/maps/" + encodeURIComponent(id));
   if (!response.ok)
     throw Error("Saved map unavailable; blank canvas remains available");
@@ -1240,30 +1336,48 @@ async function loadSavedMap(id) {
     await loadRadiusManifest(id);
     return;
   }
+  // Enhanced packages carry GTERR001 as their own product; load it for numeric
+  // elevation inspection while rendering remains owned by the enhanced style.
   await loadTerrain(id);
   await readDownloadReport(id);
 }
 const terrainLayers = ["hillshade", "contours", "elevation"];
 function updateLayers() {
+  const enhancedControls = $("enhanced-layer-controls");
+  if (enhancedControls) enhancedControls.hidden = !enhancedMap;
   for (const kind of terrainLayers) {
     const control = $("layer-" + kind),
-      available =
+      legacyAvailable =
         !!terrain?.components[kind] &&
         !(kind === "contours" && terrain.contour_error) &&
-        !(kind === "hillshade" && terrain.hillshade_error);
+        !(kind === "hillshade" && terrain.hillshade_error),
+      // Enhanced rendering owns hillshade visually. Its GTERR001 product still
+      // supports numeric elevation inspection; legacy hillshade/contours must
+      // not present as effective independent render layers.
+      available = enhancedMap ? kind === "elevation" && legacyAvailable : legacyAvailable;
     control.disabled = !available;
     control.checked =
       available &&
       localStorage.getItem(`gnss-layer-${activeMapID}-${kind}`) === "true";
-    $("availability-" + kind).textContent = available
-      ? control.checked
-        ? "Downloaded · visible"
-        : "Downloaded · hidden"
-      : kind === "hillshade" && terrain?.hillshade_error
-        ? terrain.hillshade_error
-        : kind === "contours" && terrain?.contour_error
-          ? terrain.contour_error
-          : "Not downloaded / prepared";
+    $("availability-" + kind).textContent = enhancedMap
+      ? kind === "elevation"
+        ? available
+          ? control.checked
+            ? "Saved numeric elevation · hover inspection visible"
+            : "Saved numeric elevation · hover inspection hidden"
+          : "Numeric elevation not included in this package"
+        : kind === "hillshade"
+          ? "Rendered by the enhanced map · use Enhanced hillshade below"
+          : "Advanced contours outside the enhanced map scope"
+      : available
+        ? control.checked
+          ? "Downloaded · visible"
+          : "Downloaded · hidden"
+        : kind === "hillshade" && terrain?.hillshade_error
+          ? terrain.hillshade_error
+          : kind === "contours" && terrain?.contour_error
+            ? terrain.contour_error
+            : "Not downloaded / prepared";
     if (offlineMap?.plan)
       $("availability-" + kind).textContent = available
         ? `Available in visible DEM chunks · ${control.checked ? "visible" : "hidden"}; inspect coverage gaps`
@@ -1299,7 +1413,7 @@ function updateLayers() {
 }
 async function loadTerrain(id) {
   const r = await mapAssetFetch(
-    `/local/maps/${encodeURIComponent(id)}/terrain`,
+    `/local/maps/${encodeURIComponent(id)}/terrain${enhancedMap ? "?format=gterrain" : ""}`,
   );
   if (activeMapID !== id) return;
   if (r.status === 404) {
@@ -1309,12 +1423,21 @@ async function loadTerrain(id) {
     return;
   }
   if (!r.ok) throw Error("Saved terrain unavailable; vector map retained.");
-  const grid = await r.json();
+  const grid = enhancedMap ? Terrain.decodeGTerr(await r.arrayBuffer()) : await r.json();
   if (activeMapID !== id) return;
   const generationStart = performance.now();
   try {
+    // Enhanced rendering consumes the package DEM raster itself. Preparing the
+    // legacy visual hillshade here would cost a full-grid UI-thread pass without
+    // ever being drawn; retain only the numeric elevation product.
+    const inspectionGrid = enhancedMap
+      ? {
+          ...grid,
+          components: { ...grid.components, hillshade: false, contours: false },
+        }
+      : grid;
     terrain = {
-      ...Terrain.prepare(grid),
+      ...Terrain.prepare(inspectionGrid),
       _recordingAsset: r.headers.get("X-Presentation-Asset") || "",
     };
   } catch (e) {
@@ -1607,71 +1730,141 @@ $("download-terrain").onclick = async () => {
     $("download-terrain").disabled = false;
   }
 };
-$("delete-map").onclick = async () => {
+async function deleteSavedMap(id) {
   if (
-    !activeMapID ||
+    !id ||
     !confirm(
       "Delete this saved map and its associated terrain? GNSS, recordings and SOS are retained.",
     )
   )
     return;
   try {
-    await mapPost(`maps/${encodeURIComponent(activeMapID)}/delete`, {});
-    offlineMap = terrain = undefined;
-    activeMapID = undefined;
-    radiusManifest = undefined;
-    radiusViewKey = undefined;
-    radiusViewVersion++;
-    clearTimeout(radiusViewTimer);
-    globalThis.radiusGrids = [];
-    for (const id of [
-      "resume-map",
-      "save-use-map",
-      "approve-transfer",
-      "export-manifest",
-      "download-progress",
-    ])
-      $(id).hidden = true;
-    $("current-map-name").textContent = "Blank canvas · no saved map selected";
-    $("map-detail-status").textContent = "";
-    $("map-coverage-status").textContent = "";
-    localStorage.removeItem("gnss-map-id");
-    $("map-mode").value = "blank";
-    localStorage.setItem("gnss-map-mode", "blank");
-    $("map-metadata").textContent = "No offline map loaded.";
-    $("export-map").removeAttribute("href");
+    await mapPost(`maps/${encodeURIComponent(id)}/delete`, {});
+    if (activeMapID === id) {
+      offlineMap = enhancedMap = terrain = undefined;
+      activeMapID = undefined;
+      radiusManifest = undefined;
+      radiusViewKey = undefined;
+      radiusViewVersion++;
+      clearTimeout(radiusViewTimer);
+      globalThis.radiusGrids = [];
+      for (const hid of [
+        "resume-map",
+        "save-use-map",
+        "approve-transfer",
+        "export-manifest",
+        "download-progress",
+      ])
+        $(hid).hidden = true;
+      $("current-map-name").textContent = "Blank canvas · no saved map selected";
+      $("map-detail-status").textContent = "";
+      $("map-coverage-status").textContent = "";
+      localStorage.removeItem("gnss-map-id");
+      $("map-mode").value = "blank";
+      localStorage.setItem("gnss-map-mode", "blank");
+      $("map-metadata").textContent = "No offline map loaded.";
+      $("export-map").removeAttribute("href");
+    }
     await refreshMaps();
     updateLayers();
     draw();
   } catch (e) {
     showError(e);
   }
-};
+}
+$("delete-map").onclick = () => deleteSavedMap(activeMapID);
 $("saved-maps").onchange = () => {
   if ($("saved-maps").value)
     loadSavedMap($("saved-maps").value).catch(showError);
 };
+// parseCoordinates reads a typed centre: "28.61, 77.21", "28.61 77.21",
+// "28.61; 77.21", "28.61° N, 77.21° E", "N28.61 E77.21" or "77.21E 28.61N".
+// Hemisphere letters fix the axis and sign; without them the order is
+// latitude then longitude. Returns {lat, lon}, {error} or null (not coordinates).
+function parseCoordinates(text) {
+  const t = String(text || "").trim().toUpperCase().replace(/[º˚]/g, "°");
+  const part = "([NSEW])?\\s*([-+]?\\d+(?:\\.\\d+)?)\\s*°?\\s*([NSEW])?";
+  const m = new RegExp("^" + part + "\\s*(?:[,;]\\s*|\\s+)" + part + "$").exec(t);
+  if (!m) return null;
+  const read = (pre, num, post) => {
+    if (pre && post) return undefined;
+    const h = pre || post || "";
+    let v = Number(num);
+    if (h && /^[-+]/.test(num)) return undefined;
+    if (h === "S" || h === "W") v = -v;
+    return { v, axis: h === "N" || h === "S" ? "lat" : h === "E" || h === "W" ? "lon" : "" };
+  };
+  // "N 28.6 E 77.2": the regex may attach E to the first number; a letter
+  // cannot both follow one number and precede the next, so move it across.
+  if (m[1] && m[3] && !m[4] && !m[6]) [m[3], m[4]] = [undefined, m[3]];
+  const a = read(m[1], m[2], m[3]),
+    b = read(m[4], m[5], m[6]);
+  if (!a || !b || (a.axis && a.axis === b.axis) || (!a.axis) !== (!b.axis))
+    return { error: "Coordinates need one latitude (N/S) and one longitude (E/W), for example 28.6139, 77.2090 or 28.6139° N, 77.2090° E." };
+  const [lat, lon] = a.axis === "lon" ? [b.v, a.v] : [a.v, b.v];
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180)
+    return { error: "Latitude must be between −90 and 90; longitude between −180 and 180." };
+  return { lat, lon };
+}
+globalThis.parseCoordinates = parseCoordinates;
+const SEARCH_SPACING_MS = 1100; // the provider allows one place search per second
+let lastSearchAt = 0;
+const searchPause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function placeSearch(text) {
+  for (let attempt = 0; ; attempt++) {
+    const wait = lastSearchAt + SEARCH_SPACING_MS - Date.now();
+    if (wait > 0) await searchPause(wait);
+    lastSearchAt = Date.now();
+    try {
+      return await mapPost("map-search", { text });
+    } catch (e) {
+      // one automatic retry when only the local one-per-second spacing refused it
+      if (attempt === 0 && /cooldown active/i.test(e.message)) continue;
+      throw e;
+    }
+  }
+}
+const COORDINATE_HINT = "You can enter coordinates instead, for example 28.6139, 77.2090.";
 $("search-map").onclick = async () => {
+  const text = $("map-search").value.trim();
+  if (text.length < 2) {
+    $("map-preparation-status").textContent = "Type a place name (at least 2 characters) or coordinates. " + COORDINATE_HINT;
+    return;
+  }
   $("search-map").disabled = true;
   $("map-preparation-status").textContent = "Searching OpenStreetMap…";
   try {
-    const results = await mapPost("map-search", {
-      text: $("map-search").value,
-    });
+    const results = await placeSearch(text);
     $("map-search-results").replaceChildren(new Option("Choose a place", ""));
     $("map-search-results").hidden = results.length === 0;
     for (const place of results)
       $("map-search-results").add(
         new Option(place.display_name, JSON.stringify([place.lat, place.lon])),
       );
-    $("map-preparation-status").textContent =
-      `${results.length} places · choose a center, then Preview.`;
+    if (results.length === 1) {
+      $("map-search-results").selectedIndex = 1;
+      $("map-search-results").onchange();
+    }
+    $("map-preparation-status").textContent = !results.length
+      ? `No places found for "${text}". Check the spelling or try a nearby town. ` + COORDINATE_HINT
+      : results.length === 1
+        ? `Found ${results[0].display_name} · centre set, then Preview.`
+        : `${results.length} places · choose a center, then Preview.`;
   } catch (e) {
-    $("map-preparation-status").textContent = e.message;
+    $("map-preparation-status").textContent =
+      (/cooldown active/i.test(e.message)
+        ? "Place search is busy; wait a moment and search again. "
+        : "Place search is unavailable: the OpenStreetMap search service could not be reached from this Command (search needs internet). ") +
+      COORDINATE_HINT;
   } finally {
     $("search-map").disabled = false;
   }
 };
+$("map-search").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault();
+  if (!$("search-map").disabled) $("search-map").click();
+});
 $("map-search-results").onchange = () => {
   if ($("map-search-results").value) {
     const [lat, lon] = JSON.parse($("map-search-results").value);
@@ -1684,6 +1877,13 @@ function invalidatePreparation(resetConsent = true) {
   if (resetConsent !== false) $("confirm-map-cost").checked = false;
   preparationRevision++;
   preparedMap = undefined;
+  // a stale enhanced estimate must not survive an area change: consent is
+  // per-area, so the next download re-estimates the new selection first
+  if (typeof enhancedPrep === "object" && enhancedPrep) enhancedPrep.estimate = null;
+  if (globalThis.GetMap) {
+    GetMap.reset(resetConsent !== false);
+    if (resetConsent !== false) GetMap.schedulePreview();
+  }
   $("map-preview").replaceChildren();
   $("map-plan-details").textContent = "";
   $("map-preparation-status").textContent =
@@ -1786,6 +1986,10 @@ $("preview-map").onclick = async () => {
   }
 };
 $("download-map").onclick = async () => {
+  if (enhancedMode() && enhancedPrep.estimate) {
+    await startRadiusDownload();
+    return;
+  }
   if (!preparedMap) return;
   if (preparedMap.plan) {
     await startRadiusDownload();
@@ -1845,9 +2049,9 @@ $("map-mode").onchange = () => {
   $("current-map-name").textContent =
     $("map-mode").value === "blank"
       ? "Blank canvas"
-      : offlineMap?.source || "No offline map selected";
+      : offlineMap?.source || enhancedMap?.source || "No offline map selected";
   localStorage.setItem("gnss-map-mode", $("map-mode").value);
-  if ($("map-mode").value === "offline" && !offlineMap) {
+  if ($("map-mode").value === "offline" && !offlineMap && !enhancedMap) {
     $("map-warning").textContent =
       "No offline map loaded. Blank canvas remains available.";
   }
@@ -1869,7 +2073,7 @@ $("map-file").onchange = async () => {
     await refreshMaps(saved.id);
     await loadSavedMap(saved.id);
   } catch (e) {
-    offlineMap = undefined;
+    offlineMap = enhancedMap = undefined;
     $("map-mode").value = "blank";
     localStorage.setItem("gnss-map-mode", "blank");
     $("map-metadata").textContent = "No valid offline map loaded.";
@@ -1909,7 +2113,7 @@ $("tracks").onpointerdown = (e) => {
   }
   if (e.target.closest?.('[role="button"]') || e.button !== 0 || !viewport)
     return;
-  drag = { x: e.clientX, y: e.clientY, cx: viewport.cx, cy: viewport.cy };
+  drag = { x: e.clientX, y: e.clientY };
   $("tracks").setPointerCapture(e.pointerId);
 };
 $("tracks").onpointermove = (e) => {
@@ -1934,8 +2138,11 @@ $("tracks").onpointermove = (e) => {
     }
     return;
   }
-  viewport.cx = drag.cx - (e.clientX - drag.x) / viewport.scale;
-  viewport.cy = drag.cy + (e.clientY - drag.y) / viewport.scale;
+  // A wheel gesture during a drag changes the scale for the next movement.
+  viewport.cx -= (e.clientX - drag.x) / viewport.scale;
+  viewport.cy += (e.clientY - drag.y) / viewport.scale;
+  drag.x = e.clientX;
+  drag.y = e.clientY;
   draw();
 };
 $("tracks").onpointerup = $("tracks").onpointercancel = () =>
@@ -2002,6 +2209,14 @@ function draw() {
     globalThis.RecordingCapture?.changed();
   }
 }
+// Enhanced honesty states (coverage, tile loading, WebGL failure) merge into
+// the existing projection status surface; production projection truth always
+// wins when both have something to say. Shared by drawMap and renderDashboard
+// because both write projection-status.
+function enhancedStatusText() {
+  const enhancedMode = enhancedMap && $("map-mode").value === "offline";
+  return enhancedMode ? globalThis.EnhancedMap?.statusText() || "" : "";
+}
 function drawMap() {
   const root = $("tracks"),
     raw = $("all-observations").checked;
@@ -2029,10 +2244,11 @@ function drawMap() {
   const geo = (p) => GeoMap.project(p.fix.longitude, p.fix.latitude);
   if (!viewport) {
     let coords = all.map(geo);
-    if (!coords.length && offlineMap && $("map-mode").value === "offline")
+    const fitBounds = offlineMap?.bounds || enhancedMap?.bounds;
+    if (!coords.length && fitBounds && $("map-mode").value === "offline")
       coords = [
-        GeoMap.project(offlineMap.bounds[0], offlineMap.bounds[1]),
-        GeoMap.project(offlineMap.bounds[2], offlineMap.bounds[3]),
+        GeoMap.project(fitBounds[0], fitBounds[1]),
+        GeoMap.project(fitBounds[2], fitBounds[3]),
       ];
     if (!coords.length) coords = [[0, 0]];
     let minX = Infinity,
@@ -2056,12 +2272,14 @@ function drawMap() {
         ),
       ),
     };
-    viewport.empty = !all.length && !offlineMap;
+    viewport.empty = !all.length && !offlineMap && !enhancedMap;
   } else if (viewport.empty && all.length) {
     viewport = undefined;
     draw();
     return;
   }
+  if (enhancedMap && $("map-mode").value === "offline")
+    globalThis.EnhancedMap?.syncCamera(enhancedMap.id, viewport, w, h);
   const xyCoord = (p) => [
     (p[0] - viewport.cx) * viewport.scale + w / 2,
     h / 2 - (p[1] - viewport.cy) * viewport.scale,
@@ -2073,6 +2291,8 @@ function drawMap() {
   if (offlineMap?.plan) scheduleRadiusView(w, h);
   const terrainVisible = mapVisible && terrain;
   const layerOn = (kind) => terrainVisible && $("layer-" + kind).checked;
+  const elevationInspectionOn =
+    terrain && $("map-mode").value === "offline" && $("layer-elevation").checked;
   const night = document.documentElement.dataset.appearance === "night";
   const mapColors = night
     ? {
@@ -2105,6 +2325,8 @@ function drawMap() {
     night,
     $("map-mode").value,
     $("map-opacity").value,
+    enhancedMap?.id,
+    !!globalThis.EnhancedMap?.active,
     ["hillshade", "contours", "elevation"].map((k) => $("layer-" + k).checked),
     Object.values(state.devices).map((d) => [
       d.device_id,
@@ -2125,8 +2347,8 @@ function drawMap() {
   function inspect(p) {
     inspectedPoint = p;
     $("hover").textContent =
-      `${state.devices[p.device_id].snapshot.party.id} · ${p.fix.latitude.toFixed(6)}, ${p.fix.longitude.toFixed(6)} · ${time(p.fix.observed_at)} · accuracy ±${p.fix.horizontal_accuracy_m ?? "unknown"} m · ${raw ? "Unfiltered diagnostic; distance remains qualified" : p.segment_reason === "provisional" ? "Provisional movement" : "Qualified distance " + distance(p.cumulative_m ?? state.devices[p.device_id].total_m)}`;
-    if (layerOn("elevation"))
+      `${state.devices[p.device_id].snapshot.party.id} · ${p.fix.latitude.toFixed(6)}, ${p.fix.longitude.toFixed(6)} · ${time(p.fix.observed_at)} · accuracy ${accuracy(p.fix.horizontal_accuracy_m) ?? "unknown"} · ${raw ? "Unfiltered diagnostic; distance remains qualified" : p.segment_reason === "provisional" ? "Provisional movement" : "Qualified distance " + distance(p.cumulative_m ?? state.devices[p.device_id].total_m)}`;
+    if (elevationInspectionOn)
       $("hover").textContent += terrainReadout(p.fix.longitude, p.fix.latitude);
   }
   if (!reuseHistory) {
@@ -2135,9 +2357,13 @@ function drawMap() {
     ).filter(Boolean)) {
       if (layerOn("hillshade") && terrain.shades) appendPinnedHillshade(root, terrain, xyCoord, night);
     }
-    $("map-mode-label").textContent = mapVisible
-      ? "Offline geographic map"
-      : "Blank canvas";
+    const enhancedMode = enhancedMap && $("map-mode").value === "offline";
+    const enhancedVisible = enhancedMode && globalThis.EnhancedMap?.active;
+    $("map-mode-label").textContent = enhancedVisible
+      ? "Enhanced offline map"
+      : mapVisible
+        ? "Offline geographic map"
+        : "Blank canvas";
     const outsideView = points.some((p) => {
       const [x, y] = xy(p);
       return x < 0 || x > w || y < 0 || y > h;
@@ -2149,7 +2375,7 @@ function drawMap() {
         : outsideView
           ? "Historical geometry extends beyond this view — use Fit parties."
           : "";
-    $("projection-status").textContent = projectionStatus;
+    $("projection-status").textContent = projectionStatus || enhancedStatusText();
     if (mapVisible) {
       const layer = svg("g", {
         "data-layer": "offline-map",
@@ -2493,7 +2719,7 @@ function renderHistory(page, layer, snapshot) {
               type = m.type || "message";
             const detail = [
               `#${m.sequence ?? "—"}`,
-              fix?.horizontal_accuracy_m != null ? `±${fix.horizontal_accuracy_m} m` : "",
+              accuracy(fix?.horizontal_accuracy_m) ?? "",
               m.health?.gnss_status ? `GNSS ${m.health.gnss_status}` : "",
               `Received ${historyClock(o.received_at)}`,
             ].filter(Boolean).join(" · ");
@@ -2517,7 +2743,7 @@ function renderHistory(page, layer, snapshot) {
             segment = p.segment_id;
             const detail = [
               `#${p.sequence}`,
-              p.fix?.horizontal_accuracy_m != null ? `±${p.fix.horizontal_accuracy_m} m` : "",
+              accuracy(p.fix?.horizontal_accuracy_m) ?? "",
               historyDay(p.fix?.observed_at),
             ].filter(Boolean).join(" · ");
             return historyRow(historyClock(p.fix?.observed_at), historyCoordinate(p.fix), detail, historyDistance(p.cumulative_m), tags);
@@ -2911,79 +3137,41 @@ async function previewRadius() {
     radius_m: Number($("map-radius").value) * Number($("radius-unit").value),
   };
   const revision = preparationRevision;
+  const enhanced = enhancedMode();
   try {
+    // Both modes draw the planned geodesic boundary on the geographic preview;
+    // the plan itself is the legacy engine's, so its limits apply to both.
     const plan = await mapPost("map-plan", request);
     if (revision !== preparationRevision) return;
-    preparedMap = {
-      plan,
-      components: Object.fromEntries(
-        terrainLayers.map((k) => [k, $("download-" + k).checked]),
-      ),
-    };
+    const components = Object.fromEntries(
+      terrainLayers.map((k) => [k, !enhanced && $("download-" + k).checked]),
+    );
+    if (!enhanced) preparedMap = { plan, components };
     $("map-plan-details").textContent =
-      `Additional network transfer: unknown. Initial cumulative allowance: 5 MB, shared by vectors, DEM, source discovery and retries. Large fallback requires additional approval before transfer. Disk: ≤256 MiB saved chunks, ≤1 GB source cache plus bounded on-disk index and 3 GB free-space admission for regional processing. WGS84 centre ${request.lat}, ${request.lon}; radius ${request.radius_m} m; approximate ellipsoidal area ${(plan.approximate_ellipsoidal_area_m2 / 1000000).toFixed(6)} km² (sampled boundary). Ellipsoidal geodesic circle. Envelope W/S/E/N ${plan.bounds.map((v) => v.toFixed(7)).join(", ")}. ${plan.chunks.length} chunks; ${plan.source_tiles.length} possible native source tiles including sampling halo; ${plan.maximum_source_requests_before_retries} maximum source requests before cache/retries. DEM transfer ≤ ${(plan.maximum_compressed_dem_bytes / 1048576).toFixed(1)} MiB before bounded retries (compressed sizes unknown). Vector sizes unknown, ≤20 MiB/chunk. DEM ≤${(plan.maximum_terrain_bytes / 1048576).toFixed(1)} MiB; chunk library budget 256 MiB; source cache 99 MiB; disk reserve 128 MiB; one network/decode at a time. Provider cooldown 10 s/vector request. ${plan.dem_unsupported || "DEM adapter: 56°S–60°N, WGS84/EGM96, native 1 arc sec; source accuracy varies."} ${plan.unsupported || "Confirm estimate, then acquire available layers. Coverage gaps remain explicit."}`;
+      `One approval covers this map up to the 1 GB per-map transfer limit; Command never asks again for the same map. Disk: ≤256 MiB saved chunks, ≤1 GB source cache plus bounded on-disk index and 3 GB free-space admission for regional processing. WGS84 centre ${request.lat}, ${request.lon}; radius ${request.radius_m} m; approximate ellipsoidal area ${(plan.approximate_ellipsoidal_area_m2 / 1000000).toFixed(6)} km² (sampled boundary). Ellipsoidal geodesic circle. Envelope W/S/E/N ${plan.bounds.map((v) => v.toFixed(7)).join(", ")}. ${plan.chunks.length} chunks; ${plan.source_tiles.length} possible native source tiles including sampling halo; ${plan.maximum_source_requests_before_retries} maximum source requests before cache/retries. Vector sizes ≤20 MiB/chunk via Overpass; regional extract only when Overpass is unavailable. Provider cooldown 10 s/vector request. ${plan.dem_unsupported || "DEM adapter: 56°S–60°N, WGS84/EGM96, native 1 arc sec; source accuracy varies."} ${plan.unsupported || "Coverage gaps remain explicit."}`;
     $("map-preparation-status").textContent =
       plan.unsupported ||
-      `${request.radius_m} m radius · ${plan.chunks.length} ${plan.chunks.length === 1 ? "area" : "areas"} · starts within 5 MB · regional sources need up to 3 GB free disk`;
-    $("map-preview").replaceChildren();
-    if (plan.circle?.length) {
-      const pts = plan.circle.map((p) => {
-        const x = ((p[0] * Math.PI) / 180) * 6378137,
-          y = GeoMap.project(0, p[1])[1];
-        return [x, y];
-      });
-      const xs = pts.map((p) => p[0]),
-        ys = pts.map((p) => p[1]),
-        cx = (Math.min(...xs) + Math.max(...xs)) / 2,
-        cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-      const scale = Math.min(
-        380 / Math.max(1, Math.max(...xs) - Math.min(...xs)),
-        160 / Math.max(1, Math.max(...ys) - Math.min(...ys)),
-      );
-      $("map-preview").append(
-        svg("polygon", {
-          points: pts
-            .map(
-              (p) => `${200 + (p[0] - cx) * scale},${90 - (p[1] - cy) * scale}`,
-            )
-            .join(" "),
-          fill: "#4084aa22",
-          stroke: "#2677a8",
-          "stroke-width": 2,
-          "data-requested-circle": "true",
-        }),
-        svg("circle", { cx: 200, cy: 90, r: 3.5, class: "map-preview-centre" }),
-      );
+      `${request.radius_m} m radius · ${plan.chunks.length} ${plan.chunks.length === 1 ? "area" : "areas"}`;
+    if (plan.unsupported) {
+      $("map-preview").replaceChildren();
+      GetMap.clearPreview();
+      $("download-map").disabled = true;
+      $("download-map").textContent = "Download map";
+      return;
     }
-    $("download-map").disabled = !!plan.unsupported;
+    // online tiles and the size estimate are fetched only while the operator
+    // is looking at Get a Map; opening the dialog requests them (getmap.js)
+    if (!$("map-settings").open) return;
+    await GetMap.drawPreview(plan, request);
+    if (revision !== preparationRevision) return;
+    await GetMap.estimate(enhanced ? "enhanced" : "legacy", request, components);
   } catch (e) {
     $("map-preparation-status").textContent = e.message;
   }
 }
 async function startRadiusDownload() {
-  const candidate = preparedMap;
-  if (!$("confirm-map-cost").checked) {
-    $("map-preparation-status").textContent +=
-      " Review and acknowledge the initial transfer allowance.";
-    $("confirm-map-cost").scrollIntoView({ block: "nearest" });
-    $("confirm-map-cost").focus();
-    return;
-  }
-  $("download-map").disabled = true;
-  try {
-    const saved = await mapPost("map-jobs", {
-      ...candidate.plan.request,
-      components: candidate.components,
-      confirmed: $("confirm-map-cost").checked,
-    });
-    preparedMap = undefined;
-    await refreshMaps(saved.id);
-    await loadSavedMap(saved.id);
-    await resumeRadius();
-  } catch (e) {
-    $("map-preparation-status").textContent = e.message;
-    $("download-map").disabled = false;
-  }
+  // The single approval: Download map for the displayed estimate (#111).
+  await GetMap.start();
 }
 $("resume-map").onclick = () => resumeRadius().catch(showError);
 async function resumeRadius() {
@@ -3218,6 +3406,7 @@ function scheduleRadiusView(w, h) {
     const vectorChunks = chunks.filter(
       (c) => c.vector.status === "complete",
     ).length;
+    const hasDisplayedVectors = offlineMap.shapes.length > 0;
     const chunkBudget = Math.floor(100000 / Math.max(1, vectorChunks));
     const detailScale = viewport.scale;
     const generationStarted = performance.now();
@@ -3250,14 +3439,17 @@ function scheduleRadiusView(w, h) {
               r.headers.get("X-Presentation-Asset") || "",
             );
             loadedVectors++;
-            offlineMap = {
-              ...offlineMap,
-              shapes: shapes.slice(),
-              _recordingVectors: appliedVectorAssets.slice(),
-            };
             $("map-detail-status").textContent =
               `Loading local overview: ${loadedVectors}/${vectorChunks} saved vector chunks; ${omittedFeatures} features deferred by the display budget. Zoom in for more detail.`;
-            draw();
+            // On first load, show validated local vectors as they arrive.
+            if (!hasDisplayedVectors) {
+              offlineMap = {
+                ...offlineMap,
+                shapes: shapes.slice(),
+                _recordingVectors: appliedVectorAssets.slice(),
+              };
+              draw();
+            }
             await new Promise(requestAnimationFrame);
           } catch (error) {
             detailWarnings.push(
@@ -3352,6 +3544,9 @@ function scheduleRadiusView(w, h) {
       visible_chunks: chunks.length,
       coordinates: count,
     };
+    // Keep the displayed vectors, DEM and recording references together until
+    // this generation is ready. Publishing the accumulating vectors would
+    // temporarily remove already-visible chunks every time the view changed.
     offlineMap = {
       ...offlineMap,
       shapes,
@@ -3516,6 +3711,65 @@ $("source-map-file").onchange = () => {
 
 // V3 adapts the existing popup and controls in place. No duplicate action/state
 // owners: moved nodes retain their original backend handlers and identifiers.
+
+// ---- enhanced offline map preparation (issue #98) ----
+// When a validated preparation pack is active, Get a Map prepares a complete
+// enhanced offline map automatically: one consent-carrying action, staged
+// plain-language progress, honest interruption and coverage disclosure. The
+// legacy chunked downloader remains available behind the Advanced fold.
+const enhancedPrep = {
+  capable: undefined,   // launch-time -enhanced-map capability; only true enables
+  pack: undefined,      // undefined = unknown, null = absent, object = active
+  estimate: null,
+  job: null,            // active/completed job state
+  poller: 0,
+  busy: false,
+};
+function fmtMB(n) {
+  return n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.ceil(n / 1e6) + " MB";
+}
+async function enhancedPackStatus() {
+  // Launch capability decides the workflow. Installed tools alone never switch
+  // a default launch into enhanced preparation.
+  try {
+    const c = await fetch("/local/enhanced-map-capability");
+    enhancedPrep.capable = c.ok && !!(await c.json()).enabled;
+  } catch {
+    enhancedPrep.capable = false;
+  }
+  if (!enhancedPrep.capable) {
+    enhancedPrep.pack = null;
+    return null;
+  }
+  try {
+    const r = await fetch("/local/preparation-pack");
+    const d = await r.json();
+    enhancedPrep.pack = d.active && d.active.valid ? d.active : null;
+  } catch {
+    enhancedPrep.pack = null;
+  }
+  return enhancedPrep.pack;
+}
+function enhancedMode() {
+  // the launch option alone selects the enhanced workflow; missing preparation
+  // tools are part of its single approval (#111), never a separate mode
+  return enhancedPrep.capable === true && !$("prep-use-legacy")?.checked;
+}
+function updatePrepMode() {
+  // The shared Get a Map (getmap.js) owns tools, approval, progress and
+  // completion in both modes; the former enhanced-only blocks stay hidden.
+  for (const id of ["prep-pack-setup", "prep-enhanced-progress", "prep-enhanced-done"])
+    $(id).hidden = true;
+  const capable = enhancedPrep.capable === true;
+  $("prep-legacy-fold").hidden = !capable;
+  const legacy = !capable || $("prep-use-legacy")?.checked;
+  const fs = $("legacy-terrain-fieldset");
+  if (fs) fs.hidden = !legacy;
+  // Enhanced maps always include terrain and land cover: the legacy terrain
+  // toggle would have no effect there, so it is shown for legacy only.
+  const optional = document.querySelector("#map-settings .map-optional-terrain");
+  if (optional) optional.hidden = !legacy;
+}
 function initializeMapModal() {
   const dialog = $("map-settings"),
     get = $("map-preparation"),
@@ -3603,6 +3857,8 @@ function initializeMapModal() {
   });
   current.after(tabs);
   current.hidden = true;
+  if ($("prep-use-legacy")) $("prep-use-legacy").onchange = () => { updatePrepMode(); previewRadius().catch(showError); };
+  enhancedPackStatus().then(() => { updatePrepMode(); }).catch(() => {});
   const body = el("div");
   body.className = "map-modal-body";
   const feedback = dialog.querySelector(".map-download-feedback");
@@ -3678,17 +3934,17 @@ function initializeMapModal() {
   search.before(locationTitle);
   // "latitude, longitude" in the search box sets the centre directly.
   $("search-map").addEventListener("click", (event) => {
-    const m = $("map-search").value.trim().match(/^([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)$/);
-    if (!m) return;
+    const c = parseCoordinates($("map-search").value);
+    if (!c) return;
     event.stopImmediatePropagation();
-    const lat = Number(m[1]), lon = Number(m[2]);
-    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
-      $("map-preparation-status").textContent = "Latitude must be between −90 and 90; longitude between −180 and 180.";
+    if (c.error) {
+      $("map-preparation-status").textContent = c.error;
       return;
     }
-    $("map-lat").value = lat;
-    $("map-lon").value = lon;
+    $("map-lat").value = c.lat;
+    $("map-lon").value = c.lon;
     $("map-search-results").hidden = true;
+    $("map-preparation-status").textContent = `Centre set to ${c.lat}, ${c.lon} · Preview to check coverage.`;
     invalidatePreparation();
   }, true);
   const precise = el("details");
@@ -3755,7 +4011,7 @@ function initializeMapModal() {
       radius = Number($("map-radius").value) * Number($("radius-unit").value);
     const place = $("map-search").value.trim();
     previewLabel.replaceChildren(
-      el("strong", place && !/^[-+\d.,\s]+$/.test(place) ? place : `${lat.toFixed(4)}, ${lon.toFixed(4)}`),
+      el("strong", place && !parseCoordinates(place) ? place : `${lat.toFixed(4)}, ${lon.toFixed(4)}`),
       el("small", $("map-shape").value === "circle" ? `${radius >= 1000 ? +(radius / 1000).toFixed(1) + " km" : radius + " m"} radius` : "Rectangle"),
     );
   };
@@ -3803,13 +4059,17 @@ function initializeMapModal() {
     $("confirm-map-cost").checked = true;
     $("confirm-map-cost").dispatchEvent(new Event("change"));
   }, true);
+  // capture the original plan-actions row before moving its children out:
+  // the enhanced preparation blocks added ahead of it carry their own
+  // .map-actions rows, which must survive this redesign
+  const planActionsRow = $("preview-map").closest(".map-actions");
   const technical = el("details");
   technical.append(
     el("summary", "Coverage, sources & resource limits"),
     $("map-plan-details"),
     $("preview-map"),
   );
-  form.querySelector(".map-actions").remove();
+  if (planActionsRow) planActionsRow.remove();
   get.append(technical);
   technical.hidden = true;
   // The old details container now has no plan content; remove that empty wrapper.
@@ -3834,29 +4094,26 @@ function initializeMapModal() {
   $("download-map").disabled = false;
   let primaryPending = false;
   $("download-map").onclick = async () => {
-    if (
-      primaryPending ||
-      mapImportPending ||
-      transferApprovalPending ||
-      downloadAbort
-    )
-      return;
+    if (primaryPending || mapImportPending || transferApprovalPending || downloadAbort) return;
+    // One primary action for the whole Get a Map flow (#111): Download map
+    // approves the displayed estimate once, Stop download stops it and Retry
+    // continues the unchanged acquisition without another approval.
+    if (GetMap.busy) return GetMap.stop();
+    if (GetMap.failed) return GetMap.start();
     primaryPending = true;
-    $("download-map").disabled = true;
     $("download-map").setAttribute("aria-busy", "true");
     try {
-      if (!preparedMap) {
+      if (!GetMap.armed && !(preparedMap && !preparedMap.plan)) {
         const expected = preparationRevision + 1;
         await $("preview-map").onclick();
         if (preparationRevision !== expected) return;
       }
-      if (preparedMap && !preparedMap.plan?.unsupported)
-        await originalDownload();
     } finally {
       primaryPending = false;
       $("download-map").removeAttribute("aria-busy");
-      $("download-map").disabled = !!preparedMap?.plan?.unsupported;
     }
+    if (GetMap.armed) GetMap.start();
+    else if (preparedMap && !preparedMap.plan) await originalDownload();
   };
   imports.insertBefore(el("p", "Existing map file", "map-field-caption"), imports.children[1]);
   {
@@ -3939,7 +4196,8 @@ function initializeMapModal() {
     )
       body.scrollTop = 0;
     form.hidden = acquiring || approval;
-    optional.hidden = acquiring || approval;
+    // enhanced maps always include terrain; the toggle is legacy-only (#111)
+    optional.hidden = acquiring || approval || enhancedMode();
     precise.hidden = true;
     consent.hidden = true;
     $("map-preparation-status").hidden = acquiring || approval;
@@ -4190,9 +4448,18 @@ function recordingAppliedAssets() {
 window.recordingAppliedState = () => {
   const applied = window.recordingRenderedModel || {};
   const assetEvidence = recordingAppliedAssets();
+  // Frame schema v2 (#96): adds the optional enhanced capture object. The
+  // enhanced object is the truthful enhanced-map claim — revision, renderer,
+  // style, layers and actual availability; map_id stays blank for enhanced
+  // because legacy asset pins do not apply to immutable tile revisions.
+  const enhancedCapture =
+    typeof globalThis.EnhancedMap?.captureState === "function"
+      ? globalThis.EnhancedMap.captureState()
+      : null;
   return {
-    version: 1,
-    map_id: $("map-mode").value === "offline" ? activeMapID || "" : "",
+    version: 2,
+    map_id: $("map-mode").value === "offline" && !enhancedMap ? activeMapID || "" : "",
+    ...(enhancedCapture ? { enhanced: enhancedCapture } : {}),
     assets: assetEvidence.assets,
     asset_warnings: assetEvidence.warnings,
     common: {
