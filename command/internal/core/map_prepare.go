@@ -1559,7 +1559,7 @@ func (s *Store) recordBasicVector(job *prepJob, res basicVectorResult) {
 // planning/extraction fails. Existing valid basic geography is reused first
 // without overwriting saved maps. Partial chunk completion is reported
 // truthfully and never mistaken for full requested coverage.
-func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, jobID string, plan mapPlan, reserveForEnhanced bool) (basicVectorResult, bool) {
+func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, plan mapPlan, reserveForEnhancedPreview bool) (basicVectorResult, bool) {
 	if len(plan.Chunks) == 0 {
 		return basicVectorResult{}, false
 	}
@@ -1572,7 +1572,7 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, jobID st
 	}
 	existingID := canonicalLegacyMapID(plan.Request)
 	maxExisting := 63
-	if reserveForEnhanced {
+	if reserveForEnhancedPreview {
 		maxExisting = 62
 	}
 	s.mu.Lock()
@@ -1645,10 +1645,6 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, jobID st
 	if len(fetched) == 0 {
 		return basicVectorResult{}, false
 	}
-	basicMap, err := s.createMapJob(plan.Request, map[string]bool{}, true)
-	if err != nil {
-		return basicVectorResult{}, false
-	}
 	written := 0
 	for _, ch := range chunks {
 		b, ok := fetched[ch.Key]
@@ -1663,7 +1659,13 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, jobID st
 			SourceURL:   p.overpass,
 			SourceBytes: int64(len(b)),
 		}
-		if err := s.writeChunk(ctx, basicMap.ID, ch.Key, "vector", b, ev); err != nil {
+		var err error
+		if written == 0 {
+			err = s.publishFirstBasicChunk(ctx, plan, existingID, maxExisting, ch.Key, b, ev)
+		} else {
+			err = s.writeChunk(ctx, existingID, ch.Key, "vector", b, ev)
+		}
+		if err != nil {
 			break
 		}
 		written++
@@ -1672,12 +1674,43 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, jobID st
 		return basicVectorResult{}, false
 	}
 	return basicVectorResult{
-		MapID:       basicMap.ID,
+		MapID:       existingID,
 		Reused:      false,
 		ReadyChunks: written,
 		TotalChunks: len(plan.Chunks),
 		Complete:    written >= len(plan.Chunks),
 	}, true
+}
+
+// Publish the map and its first verified chunk together. A cancellation or
+// storage error before the first chunk commits leaves no empty map to block Retry.
+func (s *Store) publishFirstBasicChunk(ctx context.Context, plan mapPlan, id string, maxExisting int, key string, data []byte, evidence chunkEvidence) error {
+	doc, err := radiusMapDocument(plan, map[string]bool{})
+	if err != nil {
+		return err
+	}
+	m := s.radiusMapRecord(plan, id, len(doc))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&count); err != nil {
+		return err
+	}
+	if count >= maxExisting {
+		return errors.New("map library capacity reserved for Enhanced publication")
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, m.ID, m.Source, doc, m.Created); err != nil {
+		return err
+	}
+	if err := writeMapChunk(ctx, tx, m.ID, key, "vector", data, evidence); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SweepPrepJobRows drops old staging markers without a ledger. An interrupted
@@ -1816,7 +1849,7 @@ func (s *Store) runPrepJob(ctx context.Context, p *mapProvider, job *prepJob, c 
 		}}
 		fallbackCtx := context.WithValue(ctx, mapBudgetKey{}, budget)
 		job.set(prepStageDownload, "Enhanced preparation failed — acquiring independent basic vector map")
-		if res, ok := s.tryFastBasicVector(fallbackCtx, p, snap.ID, plan, false); ok {
+		if res, ok := s.tryFastBasicVector(fallbackCtx, p, plan, false); ok {
 			s.recordBasicVector(job, res)
 		}
 	}
@@ -1962,7 +1995,7 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		}
 		if needsRegionalDownload && job.snapshot().UsableMapID == "" {
 			job.set(prepStageDownload, "acquiring fast basic vector map while regional data prepares")
-			if res, ok := s.tryFastBasicVector(ctx, p, id, plan, true); ok {
+			if res, ok := s.tryFastBasicVector(ctx, p, plan, true); ok {
 				s.recordBasicVector(job, res)
 			}
 		}

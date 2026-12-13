@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -555,6 +556,51 @@ func installFakeActivePrepPack(t *testing.T, s *Store, osmiumScript string) stri
 		t.Fatal(err)
 	}
 	return packDir
+}
+
+func TestBasicFallbackFirstChunkPublicationIsAtomic(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "cmd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	plan, err := planCircle(mapCircle{Lat: 27.3830, Lon: 88.8170, Radius: 1000})
+	if err != nil || len(plan.Chunks) != 1 {
+		t.Fatalf("invalid test plan: %v (%d chunks)", err, len(plan.Chunks))
+	}
+	id := canonicalLegacyMapID(plan.Request)
+	publish := func() error {
+		return s.publishFirstBasicChunk(context.Background(), plan, id, 63, plan.Chunks[0].Key,
+			[]byte(`{"type":"FeatureCollection","features":[]}`), chunkEvidence{Status: "complete"})
+	}
+	if _, err := s.db.Exec(`CREATE TRIGGER fail_vector_write BEFORE UPDATE OF vector ON offline_map_chunks BEGIN SELECT RAISE(ABORT, 'fixture write error'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(); err == nil || !strings.Contains(err.Error(), "fixture write error") {
+		t.Fatalf("expected first chunk write to fail, got %v", err)
+	}
+	if _, err := s.readMapJob(id); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("first chunk failure left a map row: %v", err)
+	}
+	if _, err := s.db.Exec(`DROP TRIGGER fail_vector_write`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<63)
+		INSERT INTO offline_maps(id,source,data,created) SELECT 'fixture-'||i,'fixture','{}','' FROM n`); err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(); err == nil || !strings.Contains(err.Error(), "reserved for Enhanced") {
+		t.Fatalf("publication used the last library slot: %v", err)
+	}
+	if _, err := s.db.Exec(`DELETE FROM offline_maps WHERE id='fixture-63'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(); err != nil {
+		t.Fatalf("first chunk could not publish on retry: %v", err)
+	}
+	if got, ok := s.findReusableBasicVector(plan); !ok || !got.Complete {
+		t.Fatalf("expected a reusable complete map after retry, got %+v", got)
+	}
 }
 
 // TestEnhancedCachedSourceExtractionFailureIndependentBasicFallback_1km exercises
