@@ -565,7 +565,7 @@ jobs:
       revision: ${{ github.sha }}
 
   native-release:
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.qualification_only && !inputs.terrain_source_only }}
+    if: ${{ !cancelled() && needs.integrated.result == 'success' && github.event_name == 'workflow_dispatch' && !inputs.qualification_only && !inputs.terrain_source_only }}
     needs: integrated
     uses: ./.github/workflows/native-command-acceptance.yml
     with:
