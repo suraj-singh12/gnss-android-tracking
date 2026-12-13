@@ -48,6 +48,7 @@ type mapProvider struct {
 	demTestStallTimeout  time.Duration
 	demTestHeaderTimeout time.Duration
 	demTestBackoff       time.Duration
+	areaTestInterval     time.Duration
 	prepared             *terrainGrid
 	preparedKey          string
 	preparedAt           time.Time
@@ -69,6 +70,9 @@ func (p *mapProvider) reserve(search bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	next, interval := &p.nextArea, 10*time.Second
+	if p.areaTestInterval > 0 {
+		interval = p.areaTestInterval
+	}
 	if search {
 		next, interval = &p.nextSearch, time.Second
 	}

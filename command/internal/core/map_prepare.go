@@ -60,6 +60,9 @@ type prepJobState struct {
 	MapID                string            `json:"map_id,omitempty"`
 	UsableMapID          string            `json:"usable_map_id,omitempty"`
 	BasicMapID           string            `json:"basic_map_id,omitempty"`
+	BasicCoverage        string            `json:"basic_coverage,omitempty"`
+	BasicChunksReady     int               `json:"basic_chunks_ready,omitempty"`
+	BasicChunksTotal     int               `json:"basic_chunks_total,omitempty"`
 	VectorReady          bool              `json:"vector_ready,omitempty"`
 	EnhancedReady        bool              `json:"enhanced_ready,omitempty"`
 	Missing              []string          `json:"missing,omitempty"`
@@ -1472,18 +1475,24 @@ func (s *Store) loadPublishedProducts(ctx context.Context, mapID string) (map[st
 	return products, gterr, prov, doc.Attribution, nil
 }
 
-// tryFastBasicVector attempts a bounded, fast Overpass basic vector acquisition
-// so the operator gets an immediately usable offline basic vector map while a
-// large regional PBF downloads and Enhanced cartography prepares. Bytes count
-// against the same job transfer ledger. Failures never block Enhanced mode.
-func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, jobID string, plan mapPlan) (string, bool) {
-	if p == nil || p.overpass == "" || len(plan.Chunks) == 0 || len(plan.Chunks) > 4 {
-		return "", false
-	}
-	// Compute the canonical Legacy map ID used by createMapJob so we never
-	// overwrite an already-saved Legacy map for this circle.
-	canonical := plan.Request
-	canonical.Lon = wrapLongitude(canonical.Lon)
+const (
+	basicVectorMaxChunks       = 25 // covers representative 1, 5 and 10 km circles
+	basicVectorPerChunkTimeout = 25 * time.Second
+	basicVectorMaxTotalBudget  = 6 * time.Minute
+	basicVectorSpacing         = 10050 * time.Millisecond // respects Overpass's mandatory 10-second request interval
+)
+
+type basicVectorResult struct {
+	MapID       string
+	Reused      bool
+	ReadyChunks int
+	TotalChunks int
+	Complete    bool
+}
+
+func canonicalLegacyMapID(c mapCircle) string {
+	canonical := c
+	canonical.Lon = wrapLongitude(c.Lon)
 	if canonical.Lon == 0 {
 		canonical.Lon = 0
 	}
@@ -1492,61 +1501,160 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, jobID st
 	}
 	identity, _ := json.Marshal(canonical)
 	h := sha256.Sum256(identity)
-	existingID := "radius-" + hex.EncodeToString(h[:16])
+	return "radius-" + hex.EncodeToString(h[:16])
+}
 
-	// Reserve library headroom for the upcoming Enhanced map revisions so a
-	// fast basic preview can never starve Enhanced publication of slots.
+// findReusableBasicVector checks whether an already-saved Legacy map for this
+// exact circle already holds verified vector chunks, and reports its truthful
+// complete vs partial coverage without mutating the saved map.
+func (s *Store) findReusableBasicVector(plan mapPlan) (basicVectorResult, bool) {
+	if len(plan.Chunks) == 0 {
+		return basicVectorResult{}, false
+	}
+	existingID := canonicalLegacyMapID(plan.Request)
 	s.mu.Lock()
-	var existingCount, existingVecChunks, count int
+	var existingCount, existingVecChunks int
 	err := s.db.QueryRow(`SELECT count(*) FROM offline_maps WHERE id = ?`, existingID).Scan(&existingCount)
 	if err == nil && existingCount > 0 {
 		_ = s.db.QueryRow(`SELECT count(*) FROM offline_map_chunks WHERE map_id = ? AND vector IS NOT NULL AND length(vector) > 0`, existingID).Scan(&existingVecChunks)
 	}
+	s.mu.Unlock()
+	if err != nil || existingCount == 0 || existingVecChunks == 0 {
+		return basicVectorResult{}, false
+	}
+	return basicVectorResult{
+		MapID:       existingID,
+		Reused:      true,
+		ReadyChunks: existingVecChunks,
+		TotalChunks: len(plan.Chunks),
+		Complete:    existingVecChunks >= len(plan.Chunks),
+	}, true
+}
+
+func (s *Store) recordBasicVector(job *prepJob, res basicVectorResult) {
+	if job == nil || res.MapID == "" || res.ReadyChunks == 0 {
+		return
+	}
+	coverage := "partial"
+	if res.Complete {
+		coverage = "complete"
+	}
+	job.mu.Lock()
+	job.state.BasicMapID = res.MapID
+	job.state.BasicCoverage = coverage
+	job.state.BasicChunksReady = res.ReadyChunks
+	job.state.BasicChunksTotal = res.TotalChunks
+	if job.state.UsableMapID == "" {
+		job.state.UsableMapID = res.MapID
+	}
+	job.state.VectorReady = true
+	job.state.Updated = time.Now().UTC().Format(wireTime)
+	job.mu.Unlock()
+	job.persist()
+}
+
+// tryFastBasicVector attempts a bounded, spacing-compliant Overpass basic
+// vector acquisition so the operator gets verified offline basic geography
+// either while a regional PBF downloads or independently when Enhanced
+// planning/extraction fails. Existing valid basic geography is reused first
+// without overwriting saved maps. Partial chunk completion is reported
+// truthfully and never mistaken for full requested coverage.
+func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, jobID string, plan mapPlan, reserveForEnhanced bool) (basicVectorResult, bool) {
+	if len(plan.Chunks) == 0 {
+		return basicVectorResult{}, false
+	}
+	// Prioritize reuse of existing valid basic geography without overwriting.
+	if reused, ok := s.findReusableBasicVector(plan); ok {
+		return reused, true
+	}
+	if p == nil || p.overpass == "" || len(plan.Chunks) > basicVectorMaxChunks {
+		return basicVectorResult{}, false
+	}
+	existingID := canonicalLegacyMapID(plan.Request)
+	maxExisting := 63
+	if reserveForEnhanced {
+		maxExisting = 62
+	}
+	s.mu.Lock()
+	var existingCount, count int
+	err := s.db.QueryRow(`SELECT count(*) FROM offline_maps WHERE id = ?`, existingID).Scan(&existingCount)
 	if err == nil && existingCount == 0 {
 		err = s.db.QueryRow(`SELECT count(*) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&count)
 	}
 	s.mu.Unlock()
-	if err != nil {
-		return "", false
+	if err != nil || existingCount > 0 || count >= maxExisting {
+		return basicVectorResult{}, false
 	}
-	if existingCount > 0 {
-		// Reuse existing saved Legacy map if it already has verified vectors;
-		// never overwrite or mutate an existing saved Legacy map.
-		if existingVecChunks > 0 {
-			return existingID, true
-		}
-		return "", false
+
+	// Order chunks from centre outward so any partial result covers the
+	// operator's requested centre first.
+	chunks := append([]mapChunk(nil), plan.Chunks...)
+	sort.Slice(chunks, func(i, j int) bool {
+		ciLat := (chunks[i].Bounds[1] + chunks[i].Bounds[3]) / 2
+		ciLon := (chunks[i].Bounds[0] + chunks[i].Bounds[2]) / 2
+		cjLat := (chunks[j].Bounds[1] + chunks[j].Bounds[3]) / 2
+		cjLon := (chunks[j].Bounds[0] + chunks[j].Bounds[2]) / 2
+		di := (ciLat-plan.Request.Lat)*(ciLat-plan.Request.Lat) + (ciLon-plan.Request.Lon)*(ciLon-plan.Request.Lon)
+		dj := (cjLat-plan.Request.Lat)*(cjLat-plan.Request.Lat) + (cjLon-plan.Request.Lon)*(cjLon-plan.Request.Lon)
+		return di < dj
+	})
+
+	spacing := basicVectorSpacing
+	if p.areaTestInterval > 0 {
+		spacing = p.areaTestInterval + 5*time.Millisecond
 	}
-	if count >= 62 {
-		return "", false
+	// Realistic bounded budget: per-chunk timeout + mandatory spacing between
+	// sequential Overpass requests, capped at basicVectorMaxTotalBudget.
+	overallBudget := time.Duration(len(chunks))*basicVectorPerChunkTimeout + time.Duration(max(len(chunks)-1, 0))*spacing
+	if overallBudget > basicVectorMaxTotalBudget {
+		overallBudget = basicVectorMaxTotalBudget
 	}
-	// Quick bounded timeout: never delay the Enhanced pipeline if Overpass is slow.
-	fastCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
+	fastCtx, cancel := context.WithTimeout(ctx, overallBudget)
 	defer cancel()
-	// Fetch all chunks from Overpass BEFORE creating any offline_maps row so
-	// a failed/timed-out Overpass request never consumes a library slot.
-	fetched := make(map[string][]byte, len(plan.Chunks))
-	for i, ch := range plan.Chunks {
+
+	// Fetch sequentially (concurrency = 1) before creating an offline_maps row
+	// so a complete failure never consumes a library slot. If some chunks
+	// succeed before a timeout or provider error, preserve those verified chunks
+	// and label coverage truthfully as partial.
+	fetched := make(map[string][]byte, len(chunks))
+	for i, ch := range chunks {
 		if fastCtx.Err() != nil {
-			return "", false
+			break
 		}
-		b, err := p.areaBounds(fastCtx, ch.Bounds)
-		if err != nil {
-			return "", false
-		}
-		fetched[ch.Key] = b
-		if i < len(plan.Chunks)-1 {
-			if err := sleepWithContext(fastCtx, 10050*time.Millisecond); err != nil {
-				return "", false
+		if i > 0 {
+			if err := sleepWithContext(fastCtx, spacing); err != nil {
+				break
 			}
 		}
+		chunkCtx, chunkCancel := context.WithTimeout(fastCtx, basicVectorPerChunkTimeout)
+		b, err := p.areaBounds(chunkCtx, ch.Bounds)
+		chunkCancel()
+		if errors.Is(err, errMapCooldown) {
+			if serr := sleepWithContext(fastCtx, spacing); serr != nil {
+				break
+			}
+			chunkCtx, chunkCancel = context.WithTimeout(fastCtx, basicVectorPerChunkTimeout)
+			b, err = p.areaBounds(chunkCtx, ch.Bounds)
+			chunkCancel()
+		}
+		if err != nil {
+			break
+		}
+		fetched[ch.Key] = b
+	}
+	if len(fetched) == 0 {
+		return basicVectorResult{}, false
 	}
 	basicMap, err := s.createMapJob(plan.Request, map[string]bool{}, true)
 	if err != nil {
-		return "", false
+		return basicVectorResult{}, false
 	}
-	for _, ch := range plan.Chunks {
-		b := fetched[ch.Key]
+	written := 0
+	for _, ch := range chunks {
+		b, ok := fetched[ch.Key]
+		if !ok {
+			continue
+		}
 		ev := chunkEvidence{
 			Status:      "complete",
 			Attempts:    1,
@@ -1555,11 +1663,21 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, jobID st
 			SourceURL:   p.overpass,
 			SourceBytes: int64(len(b)),
 		}
-		if err := s.writeChunk(fastCtx, basicMap.ID, ch.Key, "vector", b, ev); err != nil {
-			return "", false
+		if err := s.writeChunk(ctx, basicMap.ID, ch.Key, "vector", b, ev); err != nil {
+			break
 		}
+		written++
 	}
-	return basicMap.ID, true
+	if written == 0 {
+		return basicVectorResult{}, false
+	}
+	return basicVectorResult{
+		MapID:       basicMap.ID,
+		Reused:      false,
+		ReadyChunks: written,
+		TotalChunks: len(plan.Chunks),
+		Complete:    written >= len(plan.Chunks),
+	}, true
 }
 
 // SweepPrepJobRows drops old staging markers without a ledger. An interrupted
@@ -1683,6 +1801,25 @@ func (s *Store) runPrepJob(ctx context.Context, p *mapProvider, job *prepJob, c 
 		job.persist()
 		return
 	}
+	// Independent basic-vector recovery: if Enhanced planning, cached-source
+	// extraction, or preparation failed before a usable verified vector map was
+	// available, acquire or reuse bounded basic vector geography under the same
+	// cumulative transfer ledger while preserving the Enhanced failure diagnostic.
+	snap := job.snapshot()
+	if ctx.Err() == nil && !snap.EnhancedReady && snap.UsableMapID == "" {
+		budget := &mapBudget{s: s, id: snap.ID, fixed: true, emit: func(ev DEMProgress) {
+			if ev.Bytes > 0 {
+				job.mu.Lock()
+				job.state.Received = max(job.state.Received, ev.Bytes)
+				job.mu.Unlock()
+			}
+		}}
+		fallbackCtx := context.WithValue(ctx, mapBudgetKey{}, budget)
+		job.set(prepStageDownload, "Enhanced preparation failed — acquiring independent basic vector map")
+		if res, ok := s.tryFastBasicVector(fallbackCtx, p, snap.ID, plan, false); ok {
+			s.recordBasicVector(job, res)
+		}
+	}
 	job.fail(err)
 }
 
@@ -1796,6 +1933,11 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	var entries []pbfCacheEntry
 	var err error
 	if !havePublishedVector {
+		// Prioritize immediate reuse of existing valid basic geography for this
+		// area before regional catalog/planning, download, or extraction.
+		if reused, ok := s.findReusableBasicVector(plan); ok {
+			s.recordBasicVector(job, reused)
+		}
 		job.set(prepStageDownload, "locating geographical data for your area")
 		job.part("map_data")
 		regions = p.rememberedPreparationRegions(plan.Bounds)
@@ -1807,10 +1949,10 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 			p.rememberPreparationRegions(plan.Bounds, regions)
 		}
 
-		// If a regional PBF still needs to be downloaded and we don't yet have a
-		// usable basic vector map, try the fast bounded Overpass vector route
-		// first so the operator gets a verified offline map quickly while the
-		// larger regional extract downloads in the background.
+		// If a regional PBF still needs to be downloaded and we don't yet have
+		// usable basic geography, acquire bounded basic vector geography first
+		// so the operator gets a verified offline map quickly while the larger
+		// regional extract downloads.
 		needsRegionalDownload := false
 		for _, r := range regions {
 			if r.cached == nil || r.refresh {
@@ -1818,18 +1960,10 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 				break
 			}
 		}
-		if needsRegionalDownload && prevSnap.BasicMapID == "" && prevSnap.UsableMapID == "" {
+		if needsRegionalDownload && job.snapshot().UsableMapID == "" {
 			job.set(prepStageDownload, "acquiring fast basic vector map while regional data prepares")
-			if basicID, ok := s.tryFastBasicVector(ctx, p, id, plan); ok {
-				job.mu.Lock()
-				job.state.BasicMapID = basicID
-				if job.state.UsableMapID == "" {
-					job.state.UsableMapID = basicID
-				}
-				job.state.VectorReady = true
-				job.state.Updated = time.Now().UTC().Format(wireTime)
-				job.mu.Unlock()
-				job.persist()
+			if res, ok := s.tryFastBasicVector(ctx, p, id, plan, true); ok {
+				s.recordBasicVector(job, res)
 			}
 		}
 
@@ -2404,6 +2538,9 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 		if prev, err := s.loadPrepJobRecord(jobID); err == nil && prev != nil && prev.Stage != prepStageComplete {
 			initState.UsableMapID = prev.UsableMapID
 			initState.BasicMapID = prev.BasicMapID
+			initState.BasicCoverage = prev.BasicCoverage
+			initState.BasicChunksReady = prev.BasicChunksReady
+			initState.BasicChunksTotal = prev.BasicChunksTotal
 			initState.VectorReady = prev.VectorReady
 			initState.EnhancedReady = prev.EnhancedReady
 			initState.FailedParts = append([]string(nil), prev.FailedParts...)

@@ -86,14 +86,20 @@ vector map before optional elevation, land cover or richer enrichment gates avai
   marked `paused` (`paused_on_restart: true`) with all verified outputs preserved; the
   dashboard reattaches and offers **Resume** / **Retry** under the same 1 GB cumulative
   transfer ledger.
-- **Vector-first readiness:** In Legacy mode, vector chunks complete and become usable
-  before terrain downloads; terrain failures keep the verified vector map usable and
-  retry only terrain. In Enhanced mode, when a regional PBF is not cached locally,
-  Command attempts a bounded Overpass basic vector map first while the regional extract
-  downloads, then publishes verified Enhanced MVT vectors atomically before terrain and
-  land cover. Optional terrain/land-cover failures preserve the published vector revision
-  and allow stage-aware Retry without re-running vector extraction. Unpinned intermediate
-  revisions are reclaimed atomically upon enrichment; pinned revisions remain immutable.
+- **Vector-first readiness & independent basic fallback:** In Legacy mode, vector chunks
+  complete and become usable before terrain downloads; terrain failures keep the verified
+  vector map usable and retry only terrain. In Enhanced mode, Command prioritizes reusing
+  any existing verified basic vector geography for the requested circle without overwriting
+  saved maps; when regional data must download, or when regional catalog/planning, cached-source
+  extraction or Enhanced preparation fails, Command runs a bounded, sequential (concurrency 1),
+  spacing-compliant (10 s) Overpass basic-vector route (up to 25 chunks covering representative
+  1, 5 and 10 km circles, 25 s per-chunk timeout, 6 min total cap) under the same cumulative
+  1 GB transfer ledger. Partial chunk completion is labelled truthfully as partial basic
+  coverage (`basic_coverage: "partial"` with ready/total counts) and kept distinct from
+  Enhanced readiness (`enhanced_ready`). Verified Enhanced MVT vectors publish atomically
+  before terrain and land cover; optional terrain/land-cover failures preserve the published
+  vector revision and allow stage-aware Retry without re-running vector extraction. Published
+  revisions remain immutable so active operator views and historical pins are never broken.
 - **Truthful extraction diagnostics:** Native tool failures preserve exit status,
   termination reason, elapsed time, pack version, source SHA-256 and bounded stderr tail
   in expandable **Technical details**. `osmium extract` falls back from `smart` to

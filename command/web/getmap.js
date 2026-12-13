@@ -390,9 +390,18 @@ const GetMap = (() => {
     if (opts.detail) c.append(node("p", "getmap-note", opts.detail));
     if (opts.usableMapId) {
       const ready = node("div", "getmap-note getmap-strong");
+      const isEnhanced = parts.some((p) => p.id === "process" || p.id === "landcover");
+      const unfinishedWhat = isEnhanced ? "Enhanced preparation did not finish" : "remaining layers did not finish";
+      const partialBasic = !opts.enhancedReady && opts.basicCoverage === "partial" && opts.basicChunksReady && opts.basicChunksTotal;
       const label = opts.enhancedReady
-        ? "Map ready — verified vector map is saved in My Maps."
-        : "Basic vector map ready — saved in My Maps while remaining layers prepare.";
+        ? "Enhanced vector map ready — verified map is saved in My Maps."
+        : partialBasic
+          ? opts.failed
+            ? `Partial basic vector map ready (${opts.basicChunksReady} of ${opts.basicChunksTotal} areas verified) — ${unfinishedWhat}; open this partial basic map or inspect details.`
+            : `Partial basic vector map ready (${opts.basicChunksReady} of ${opts.basicChunksTotal} areas verified) — saved in My Maps while remaining layers prepare.`
+          : opts.failed
+            ? `Basic vector map ready — ${unfinishedWhat}; open the verified basic map now or inspect details.`
+            : "Basic vector map ready — saved in My Maps while remaining layers prepare.";
       ready.append(document.createTextNode(label + " "));
       const btn = node("button", "ghost-btn", "Open map");
       btn.type = "button";
@@ -475,6 +484,9 @@ const GetMap = (() => {
         diagnostic: e.diagnostic || run.diagnostic || null,
         usableMapId: e.usableMapId || run.usableMapId || null,
         enhancedReady: !!(e.enhancedReady || run.enhancedReady),
+        basicCoverage: e.basicCoverage || run.basicCoverage || null,
+        basicChunksReady: e.basicChunksReady || run.basicChunksReady || 0,
+        basicChunksTotal: e.basicChunksTotal || run.basicChunksTotal || 0,
         deterministic: !!(e.deterministic || run.deterministic),
         pausedOnRestart: !!(e.pausedOnRestart || run.pausedOnRestart),
         parts: run.parts,
@@ -525,6 +537,9 @@ const GetMap = (() => {
       total: f.total,
       usableMapId: f.usableMapId,
       enhancedReady: f.enhancedReady,
+      basicCoverage: f.basicCoverage,
+      basicChunksReady: f.basicChunksReady,
+      basicChunksTotal: f.basicChunksTotal,
       title: f.stopped ? "Map download stopped" : f.pausedOnRestart ? "Map download paused on restart" : "Map download did not finish",
     });
     c.append(node("p", "getmap-note getmap-strong", f.stopped ? "You stopped the download." : `${plainCause(f.message)}`));
@@ -797,6 +812,9 @@ const GetMap = (() => {
         total: run.total,
         usableMapId: run.usableMapId,
         enhancedReady: run.enhancedReady,
+        basicCoverage: run.basicCoverage,
+        basicChunksReady: run.basicChunksReady,
+        basicChunksTotal: run.basicChunksTotal,
       });
     if (toolsNeeded) {
       run.stage = "tools";
@@ -846,6 +864,9 @@ const GetMap = (() => {
       if (st.usable_map_id) {
         run.usableMapId = st.usable_map_id;
         run.enhancedReady = !!st.enhanced_ready;
+        run.basicCoverage = st.basic_coverage || run.basicCoverage || null;
+        run.basicChunksReady = st.basic_chunks_ready || run.basicChunksReady || 0;
+        run.basicChunksTotal = st.basic_chunks_total || run.basicChunksTotal || 0;
         if (st.usable_map_id !== lastUsable) {
           lastUsable = st.usable_map_id;
           refreshMaps(activeMapID).catch(() => {});
@@ -872,6 +893,9 @@ const GetMap = (() => {
         err.diagnostic = st.diagnostic || null;
         err.usableMapId = st.usable_map_id || null;
         err.enhancedReady = !!st.enhanced_ready;
+        err.basicCoverage = st.basic_coverage || null;
+        err.basicChunksReady = st.basic_chunks_ready || 0;
+        err.basicChunksTotal = st.basic_chunks_total || 0;
         err.deterministic = !!st.deterministic_failure;
         err.pausedOnRestart = !!st.paused_on_restart || st.stage === "paused";
         throw err;
@@ -963,11 +987,11 @@ const GetMap = (() => {
           { key: "quality", label: "Checking map quality", state: st.products?.quality?.state || "waiting" },
         ];
         if (!["complete", "failed", "cancelled", "paused"].includes(st.stage)) {
-          const run = { mode: "enhanced", key: job?.key || keyOf("enhanced", req, {}), request: req, components: {}, id: st.id, abort: new AbortController(), estimate: {}, usableMapId: st.usable_map_id || null, enhancedReady: !!st.enhanced_ready, parts, steps, total: st.received_bytes || 0 };
+          const run = { mode: "enhanced", key: job?.key || keyOf("enhanced", req, {}), request: req, components: {}, id: st.id, abort: new AbortController(), estimate: {}, usableMapId: st.usable_map_id || null, enhancedReady: !!st.enhanced_ready, basicCoverage: st.basic_coverage || null, basicChunksReady: st.basic_chunks_ready || 0, basicChunksTotal: st.basic_chunks_total || 0, parts, steps, total: st.received_bytes || 0 };
           state.run = run;
           lock(true);
           primary("Stop download", { primary: false });
-          followEnhanced(run, parts, steps, () => renderProgress(parts, steps, { total: run.total, usableMapId: run.usableMapId, enhancedReady: run.enhancedReady }))
+          followEnhanced(run, parts, steps, () => renderProgress(parts, steps, { total: run.total, usableMapId: run.usableMapId, enhancedReady: run.enhancedReady, basicCoverage: run.basicCoverage, basicChunksReady: run.basicChunksReady, basicChunksTotal: run.basicChunksTotal }))
             .then(async (r) => {
               state.run = null;
               persist();
@@ -977,7 +1001,7 @@ const GetMap = (() => {
             .catch((e) => {
               state.run = null;
               lock(false);
-              state.failed = { mode: "enhanced", key: run.key, request: req, components: {}, id: st.id, message: e.message, diagnostic: e.diagnostic || null, usableMapId: e.usableMapId || run.usableMapId || null, enhancedReady: !!(e.enhancedReady || run.enhancedReady), pausedOnRestart: !!e.pausedOnRestart, parts, steps, total: run.total, stopped: run.abort.signal.aborted };
+              state.failed = { mode: "enhanced", key: run.key, request: req, components: {}, id: st.id, message: e.message, diagnostic: e.diagnostic || null, usableMapId: e.usableMapId || run.usableMapId || null, enhancedReady: !!(e.enhancedReady || run.enhancedReady), basicCoverage: e.basicCoverage || run.basicCoverage || null, basicChunksReady: e.basicChunksReady || run.basicChunksReady || 0, basicChunksTotal: e.basicChunksTotal || run.basicChunksTotal || 0, pausedOnRestart: !!e.pausedOnRestart, parts, steps, total: run.total, stopped: run.abort.signal.aborted };
               persist();
               showFailure();
             });
@@ -993,7 +1017,7 @@ const GetMap = (() => {
           return;
         }
         if (st.paused_on_restart || st.stage === "paused" || (st.stage === "failed" && st.recoverable)) {
-          state.failed = { mode: "enhanced", key: job?.key || keyOf("enhanced", req, {}), request: req, components: {}, id: st.id, message: st.error || "Command restarted while this map was in progress.", diagnostic: st.diagnostic || null, usableMapId: st.usable_map_id || null, enhancedReady: !!st.enhanced_ready, pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps, total: st.received_bytes || 0 };
+          state.failed = { mode: "enhanced", key: job?.key || keyOf("enhanced", req, {}), request: req, components: {}, id: st.id, message: st.error || "Command restarted while this map was in progress.", diagnostic: st.diagnostic || null, usableMapId: st.usable_map_id || null, enhancedReady: !!st.enhanced_ready, basicCoverage: st.basic_coverage || null, basicChunksReady: st.basic_chunks_ready || 0, basicChunksTotal: st.basic_chunks_total || 0, pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps, total: st.received_bytes || 0 };
           persist();
           showFailure();
           return;

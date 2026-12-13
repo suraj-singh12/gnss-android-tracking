@@ -482,13 +482,17 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 				}
 				if err == nil {
 					if layer == "vector" && usedOverpass && i < len(todo)-1 {
-						until := time.Now().UTC().Add(10050 * time.Millisecond)
+						spacing := 10050 * time.Millisecond
+						if p.areaTestInterval > 0 {
+							spacing = p.areaTestInterval + 5*time.Millisecond
+						}
+						until := time.Now().UTC().Add(spacing)
 						job.mu.Lock()
 						job.state.Detail = fmt.Sprintf("waiting for provider request spacing before area %d of %d", i+2, len(todo))
 						job.state.WaitingUntil = until.Format(wireTime)
 						job.state.Updated = time.Now().UTC().Format(wireTime)
 						job.mu.Unlock()
-						if serr := sleepWithContext(ctx, 10050*time.Millisecond); serr != nil {
+						if serr := sleepWithContext(ctx, spacing); serr != nil {
 							layerErr = serr
 						}
 						job.mu.Lock()

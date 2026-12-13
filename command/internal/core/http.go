@@ -93,7 +93,10 @@ func (s *Store) IngestHandler() http.Handler {
 // Only the separately bound local listener serves controls. Browser mutations must
 // be JSON and same-origin; no CORS is granted to a remote webpage.
 func (s *Store) LocalHandler(assets http.Handler) http.Handler {
-	maps := newMapProvider()
+	return s.localHandlerWithProvider(assets, newMapProvider())
+}
+
+func (s *Store) localHandlerWithProvider(assets http.Handler, maps *mapProvider) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", s.dashboardCSP())

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -510,4 +511,524 @@ func TestLegacyAcquireCancelAndLiveConcurrency(t *testing.T) {
 	if st.Stage != acquireStageCancel || !st.Cancelled || !st.VectorReady || st.UsableMapID != saved.ID {
 		t.Fatalf("expected cancelled state preserving usable vector map, got %+v", st)
 	}
+}
+
+// installFakeActivePrepPack installs a minimal manifest-verified preparation pack
+// under s.prepPackRoot() with a caller-supplied osmium script so full
+// /local/map-prepare HTTP orchestration tests can exercise real pack validation
+// and controlled native extraction failures.
+func installFakeActivePrepPack(t *testing.T, s *Store, osmiumScript string) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fake pack test")
+	}
+	packDir := filepath.Join(s.prepPackRoot(), "gnss-prep-pack-test-v1")
+	binDir := filepath.Join(packDir, "bin")
+	if err := os.MkdirAll(binDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	tools := []string{"osmium", "ogr2ogr", "gdalwarp", "gdal_translate", "gdalinfo", "gdaladdo", "gdaldem", "gnss-mvt-repair"}
+	files := map[string]string{}
+	for _, tool := range tools {
+		body := "#!/bin/sh\nexit 0\n"
+		if tool == "osmium" {
+			body = "#!/bin/sh\n" + osmiumScript + "\n"
+		}
+		p := filepath.Join(binDir, tool)
+		if err := os.WriteFile(p, []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+		sum, err := hashFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files["bin/"+tool] = sum
+	}
+	manifest := prepPackManifest{
+		Pack:    "gnss-preparation-pack",
+		Format:  prepPackFormat,
+		Version: "test-v1",
+		Target:  prepPackTarget(),
+		Files:   files,
+	}
+	if err := os.WriteFile(filepath.Join(packDir, "manifest.json"), mustJSON(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return packDir
+}
+
+// TestEnhancedCachedSourceExtractionFailureIndependentBasicFallback_1km exercises
+// the exact operator-reported 27.3830, 88.8170 (1 km) request through the actual
+// /local/map-prepare -> /local/map-prepare-status -> /local/maps/{id} HTTP
+// orchestration:
+//   - regional PBF is already verified in local cache (needsRegionalDownload == false),
+//   - native osmium extraction deliberately fails on the cached source,
+//   - independent bounded basic vector acquisition succeeds,
+//   - Open map usable_map_id is published while preserving Enhanced failure diagnostics,
+//   - warm retry reuses the existing saved basic geography with zero Overpass hits.
+func TestEnhancedCachedSourceExtractionFailureIndependentBasicFallback_1km(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "cmd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.SetEnhancedMapEnabled(true)
+
+	// Install verified fake pack whose osmium deliberately fails both strategies.
+	installFakeActivePrepPack(t, s, `
+echo "osmium error: controlled cached-source extraction failure" >&2
+exit 1
+`)
+
+	var pbfHTTPDownloads, overpassHits atomic.Int32
+	var overpassFail atomic.Bool
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/catalog.json":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"features": []any{
+					map[string]any{
+						"properties": map[string]any{
+							"id":   "sikkim-fixture",
+							"name": "Sikkim Regional Fixture",
+							"urls": map[string]string{"pbf": srv.URL + "/sikkim-latest.osm.pbf"},
+						},
+						"geometry": json.RawMessage(`{"type":"Polygon","coordinates":[[[88.0,27.0],[89.5,27.0],[89.5,28.0],[88.0,28.0],[88.0,27.0]]]}`),
+					},
+				},
+			})
+		case "/sikkim-latest.osm.pbf":
+			if r.Method == "HEAD" {
+				w.Header().Set("Content-Length", "2048")
+				w.Header().Set("ETag", `"sikkim-cached-v1"`)
+				w.WriteHeader(200)
+				return
+			}
+			pbfHTTPDownloads.Add(1)
+			http.Error(w, "cached fixture should not be redownloaded", 500)
+		case "/overpass":
+			if overpassFail.Load() {
+				http.Error(w, "overpass disabled for warm reuse test", 503)
+				return
+			}
+			overpassHits.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"elements":[{"type":"way","id":12401,"tags":{"highway":"primary","name":"Nathula Rd"},"geometry":[{"lat":27.382,"lon":88.816},{"lat":27.384,"lon":88.818}]}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	// Pre-populate verified cached regional PBF so needsRegionalDownload == false.
+	cacheDir := filepath.Join(s.path+".map-cache", "pbf")
+	if err := os.MkdirAll(cacheDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	pbfFile := filepath.Join(cacheDir, "sikkim-latest.osm.pbf")
+	pbfBytes := bytes.Repeat([]byte("OSMHeader-fixture-bytes-"), 85)
+	if err := os.WriteFile(pbfFile, pbfBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	pbfSum, err := hashFile(pbfFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := pbfCacheEntry{
+		URL:      srv.URL + "/sikkim-latest.osm.pbf",
+		ETag:     `"sikkim-cached-v1"`,
+		SHA256:   pbfSum,
+		Bytes:    int64(len(pbfBytes)),
+		Acquired: time.Now().UTC().Format(wireTime),
+	}
+	if err := os.WriteFile(pbfFile+".json", mustJSON(entry), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	p := newMapProvider()
+	p.catalog = srv.URL + "/catalog.json"
+	p.overpass = srv.URL + "/overpass"
+	p.dem = srv.URL + "/dem"
+	p.areaTestInterval = 10 * time.Millisecond
+
+	// Start actual Enhanced orchestration via POST /local/map-prepare.
+	startTime := time.Now()
+	reqBody := `{"lat":27.3830,"lon":88.8170,"radius_m":1000,"approved_bytes":1000000000}`
+	req := httptest.NewRequest("POST", "/local/map-prepare", strings.NewReader(reqBody))
+	w := httptest.NewRecorder()
+	if !s.mapPrepareHTTP(w, req, p) || w.Code != 200 {
+		t.Fatalf("POST /local/map-prepare failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Poll GET /local/map-prepare-status until terminal state.
+	var firstUsableAt time.Duration
+	var finalState prepJobState
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		sr := httptest.NewRequest("GET", "/local/map-prepare-status", nil)
+		sw := httptest.NewRecorder()
+		s.mapPrepareHTTP(sw, sr, p)
+		var resp struct {
+			State prepJobState `json:"state"`
+		}
+		if err := json.Unmarshal(sw.Body.Bytes(), &resp); err == nil {
+			if resp.State.UsableMapID != "" && firstUsableAt == 0 {
+				firstUsableAt = time.Since(startTime)
+			}
+			if resp.State.Stage == prepStageFailed || resp.State.Stage == prepStageComplete {
+				finalState = resp.State
+				break
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	if pbfHTTPDownloads.Load() != 0 {
+		t.Fatalf("expected cached regional PBF to be reused without HTTP download, got %d downloads", pbfHTTPDownloads.Load())
+	}
+	if finalState.Stage != prepStageFailed {
+		t.Fatalf("expected Enhanced stage=failed (not hidden), got %+v", finalState)
+	}
+	if finalState.Diagnostic == nil || !strings.Contains(finalState.Diagnostic.Stderr, "controlled cached-source extraction failure") {
+		t.Fatalf("expected preserved native stderr diagnostic, got %+v", finalState.Diagnostic)
+	}
+	if finalState.UsableMapID == "" || finalState.BasicMapID != finalState.UsableMapID {
+		t.Fatalf("expected usable basic vector map on cached-source extraction failure, got %+v", finalState)
+	}
+	if !finalState.VectorReady || finalState.EnhancedReady {
+		t.Fatalf("expected vector_ready=true and enhanced_ready=false (basic != enhanced), got %+v", finalState)
+	}
+	if finalState.BasicCoverage != "complete" || finalState.BasicChunksReady == 0 || finalState.BasicChunksReady != finalState.BasicChunksTotal {
+		t.Fatalf("expected complete basic coverage for 1 km fallback, got %+v", finalState)
+	}
+	t.Logf("MEASURED 1km cached-source extraction-failure fallback: time_to_first_usable_map=%v chunks=%d/%d overpass_hits=%d",
+		firstUsableAt, finalState.BasicChunksReady, finalState.BasicChunksTotal, overpassHits.Load())
+
+	// Verify offline read of usable basic map + vector chunk succeeds with zero network requests.
+	overpassFail.Store(true)
+	readReq := httptest.NewRequest("GET", "/local/maps/"+finalState.UsableMapID, nil)
+	readW := httptest.NewRecorder()
+	if !s.mapRequest(readW, readReq, p) || readW.Code != 200 {
+		t.Fatalf("offline read of fallback basic map failed: %d %s", readW.Code, readW.Body.String())
+	}
+	var mapDoc struct {
+		Plan mapPlan `json:"plan"`
+	}
+	if err := json.Unmarshal(readW.Body.Bytes(), &mapDoc); err != nil || len(mapDoc.Plan.Chunks) == 0 {
+		t.Fatalf("expected valid offline map plan, err=%v chunks=%d", err, len(mapDoc.Plan.Chunks))
+	}
+	chunkReq := httptest.NewRequest("GET", "/local/maps/"+finalState.UsableMapID+"/chunks/"+mapDoc.Plan.Chunks[0].Key+"?layer=vector", nil)
+	chunkW := httptest.NewRecorder()
+	if !s.mapRequest(chunkW, chunkReq, p) || chunkW.Code != 200 || !strings.Contains(chunkW.Body.String(), "Nathula Rd") {
+		t.Fatalf("expected verified offline vector chunk in fallback map, code=%d body=%s", chunkW.Code, chunkW.Body.String())
+	}
+
+	// Warm second run: Overpass is disabled, existing valid basic geography must be reused immediately.
+	hitsBeforeWarm := overpassHits.Load()
+	warmStart := time.Now()
+	req2 := httptest.NewRequest("POST", "/local/map-prepare", strings.NewReader(reqBody))
+	w2 := httptest.NewRecorder()
+	if !s.mapPrepareHTTP(w2, req2, p) || w2.Code != 200 {
+		t.Fatalf("warm POST /local/map-prepare failed: %d %s", w2.Code, w2.Body.String())
+	}
+	var warmState prepJobState
+	deadline = time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		sr := httptest.NewRequest("GET", "/local/map-prepare-status", nil)
+		sw := httptest.NewRecorder()
+		s.mapPrepareHTTP(sw, sr, p)
+		var resp struct {
+			State prepJobState `json:"state"`
+		}
+		if err := json.Unmarshal(sw.Body.Bytes(), &resp); err == nil && resp.State.Stage == prepStageFailed {
+			warmState = resp.State
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if overpassHits.Load() != hitsBeforeWarm {
+		t.Fatalf("expected warm reuse with 0 additional Overpass hits, got %d -> %d", hitsBeforeWarm, overpassHits.Load())
+	}
+	if warmState.UsableMapID != finalState.UsableMapID || warmState.BasicCoverage != "complete" {
+		t.Fatalf("expected warm run to reuse existing basic map %s, got %+v", finalState.UsableMapID, warmState)
+	}
+	t.Logf("MEASURED 1km warm reuse: elapsed=%v overpass_hits_delta=0 usable_map_id=%s", time.Since(warmStart), warmState.UsableMapID)
+}
+
+// TestEnhancedCatalogFailureAndPartialBasicCoverage_5km_10km verifies:
+//   - historical 5 km (27.37681, 88.77247) succeeds via independent sequential
+//     basic-vector fallback when regional catalog fails (HTTP 500),
+//   - 10 km partial completion (2 chunks succeed, chunk 3 fails) saves verified
+//     chunks and reports basic_coverage="partial" with exact chunk counts, never
+//     mistaking partial chunks for full coverage.
+func TestEnhancedCatalogFailureAndPartialBasicCoverage_5km_10km(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "cmd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.SetEnhancedMapEnabled(true)
+	installFakeActivePrepPack(t, s, "exit 0")
+
+	var inFlight, maxInFlight, reqCount atomic.Int32
+	var failAfter atomic.Int32 // 0 = never fail
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/catalog.json":
+			http.Error(w, "regional catalog unavailable", 500)
+		case "/overpass":
+			cur := inFlight.Add(1)
+			defer inFlight.Add(-1)
+			for {
+				prev := maxInFlight.Load()
+				if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			n := reqCount.Add(1)
+			if limit := failAfter.Load(); limit > 0 && n > limit {
+				http.Error(w, "overpass temporarily busy", 503)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(fmt.Sprintf(`{"elements":[{"type":"way","id":%d,"tags":{"highway":"track"},"geometry":[{"lat":27.376,"lon":88.772},{"lat":27.377,"lon":88.773}]}]}`, 20000+n)))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	p := newMapProvider()
+	p.catalog = srv.URL + "/catalog.json"
+	p.overpass = srv.URL + "/overpass"
+	p.areaTestInterval = 10 * time.Millisecond
+
+	// 1) Historical 5 km request with catalog failure -> complete sequential basic fallback.
+	start5 := time.Now()
+	req5 := httptest.NewRequest("POST", "/local/map-prepare", strings.NewReader(`{"lat":27.37681,"lon":88.77247,"radius_m":5000,"approved_bytes":1000000000}`))
+	w5 := httptest.NewRecorder()
+	if !s.mapPrepareHTTP(w5, req5, p) || w5.Code != 200 {
+		t.Fatalf("5km POST /local/map-prepare failed: %d %s", w5.Code, w5.Body.String())
+	}
+	var st5 prepJobState
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		sr := httptest.NewRequest("GET", "/local/map-prepare-status", nil)
+		sw := httptest.NewRecorder()
+		s.mapPrepareHTTP(sw, sr, p)
+		var resp struct {
+			State prepJobState `json:"state"`
+		}
+		if err := json.Unmarshal(sw.Body.Bytes(), &resp); err == nil && resp.State.Stage == prepStageFailed {
+			st5 = resp.State
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if st5.UsableMapID == "" || st5.EnhancedReady || st5.BasicCoverage != "complete" || st5.BasicChunksTotal < 2 || st5.BasicChunksReady != st5.BasicChunksTotal {
+		t.Fatalf("expected complete multi-chunk 5km basic fallback, got %+v", st5)
+	}
+	if maxInFlight.Load() != 1 {
+		t.Fatalf("expected strict sequential Overpass concurrency=1, got maxInFlight=%d", maxInFlight.Load())
+	}
+	t.Logf("MEASURED 5km catalog-failure fallback: elapsed=%v chunks=%d/%d maxInFlight=%d",
+		time.Since(start5), st5.BasicChunksReady, st5.BasicChunksTotal, maxInFlight.Load())
+
+	// 2) 10 km request where only first 2 chunks succeed -> partial basic coverage labelled truthfully.
+	reqCount.Store(0)
+	failAfter.Store(2)
+	req10 := httptest.NewRequest("POST", "/local/map-prepare", strings.NewReader(`{"lat":27.37681,"lon":88.77247,"radius_m":10000,"approved_bytes":1000000000}`))
+	w10 := httptest.NewRecorder()
+	if !s.mapPrepareHTTP(w10, req10, p) || w10.Code != 200 {
+		t.Fatalf("10km POST /local/map-prepare failed: %d %s", w10.Code, w10.Body.String())
+	}
+	var st10 prepJobState
+	deadline = time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		sr := httptest.NewRequest("GET", "/local/map-prepare-status", nil)
+		sw := httptest.NewRecorder()
+		s.mapPrepareHTTP(sw, sr, p)
+		var resp struct {
+			State prepJobState `json:"state"`
+		}
+		if err := json.Unmarshal(sw.Body.Bytes(), &resp); err == nil && resp.State.Stage == prepStageFailed {
+			st10 = resp.State
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if st10.UsableMapID == "" || st10.EnhancedReady {
+		t.Fatalf("expected partial basic map (not enhanced) for 10km, got %+v", st10)
+	}
+	if st10.BasicCoverage != "partial" || st10.BasicChunksReady != 2 || st10.BasicChunksTotal <= 2 {
+		t.Fatalf("expected truthful partial coverage (2 of >2 chunks), got %+v", st10)
+	}
+	// Verify manifest also reports exact 2 complete and remaining not acquired.
+	mreq := httptest.NewRequest("GET", "/local/maps/"+st10.UsableMapID+"/manifest", nil)
+	mw := httptest.NewRecorder()
+	if !s.mapJobRequest(mw, mreq, p) || mw.Code != 200 {
+		t.Fatalf("manifest read failed: %d %s", mw.Code, mw.Body.String())
+	}
+	var manifest struct {
+		Chunks []chunkStatus `json:"chunks"`
+	}
+	if err := json.Unmarshal(mw.Body.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	completeChunks := 0
+	for _, ch := range manifest.Chunks {
+		if ch.Vector.Status == "complete" {
+			completeChunks++
+		}
+	}
+	if completeChunks != 2 || len(manifest.Chunks) != st10.BasicChunksTotal {
+		t.Fatalf("manifest mismatch: complete=%d total=%d state=%+v", completeChunks, len(manifest.Chunks), st10)
+	}
+	t.Logf("MEASURED 10km partial fallback: coverage=%s chunks=%d/%d", st10.BasicCoverage, st10.BasicChunksReady, st10.BasicChunksTotal)
+}
+
+// TestLegacyHistorical5kmColdWarmRemainingLayerAndRecovery verifies the historical
+// 27.37681, 88.77247 (5 km) request through actual Legacy HTTP orchestration:
+// cold vector-first readiness -> remaining-layer terrain failure -> targeted
+// terrain-only retry with 0 Overpass re-requests -> warm offline read.
+func TestLegacyHistorical5kmColdWarmRemainingLayerAndRecovery(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "cmd.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	var overpassHits, demHits atomic.Int32
+	var failDEM atomic.Bool
+	failDEM.Store(true)
+
+	// Build minimal valid SRTM1 (3601x3601) HGT gzip tile for recovery phase.
+	var hgtGz bytes.Buffer
+	gzw := gzip.NewWriter(&hgtGz)
+	hgtRow := make([]byte, 3601*2)
+	for i := 0; i < 3601; i++ {
+		hgtRow[i*2] = 0x05
+		hgtRow[i*2+1] = 0xdc // 1500 m
+	}
+	for r := 0; r < 3601; r++ {
+		_, _ = gzw.Write(hgtRow)
+	}
+	_ = gzw.Close()
+	hgtBytes := hgtGz.Bytes()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/overpass":
+			overpassHits.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"elements":[{"type":"way","id":30124,"tags":{"highway":"secondary","name":"Historical 5km Rd"},"geometry":[{"lat":27.37681,"lon":88.77247},{"lat":27.378,"lon":88.774}]}]}`))
+		case strings.HasPrefix(r.URL.Path, "/dem/"):
+			demHits.Add(1)
+			if failDEM.Load() {
+				http.Error(w, "simulated DEM outage", 503)
+				return
+			}
+			w.Header().Set("Content-Type", "application/gzip")
+			_, _ = w.Write(hgtBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	p := newMapProvider()
+	p.overpass = srv.URL + "/overpass"
+	p.dem = srv.URL + "/dem"
+	p.areaTestInterval = 10 * time.Millisecond
+	p.demTestBackoff = 10 * time.Millisecond
+
+	saved, err := s.createMapJob(mapCircle{Lat: 27.37681, Lon: 88.77247, Radius: 5000}, map[string]bool{"contours": true}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1) Cold acquisition: vectors become usable before terrain fails.
+	coldStart := time.Now()
+	req := httptest.NewRequest("POST", "/local/maps/"+saved.ID+"/acquire", strings.NewReader(`{"approved_bytes":1000000000}`))
+	w := httptest.NewRecorder()
+	if !s.legacyAcquireHTTP(w, req, p) || w.Code != 200 {
+		t.Fatalf("cold 5km acquire start failed: %d %s", w.Code, w.Body.String())
+	}
+	var firstUsableAt time.Duration
+	var st legacyJobState
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		sr := httptest.NewRequest("GET", "/local/maps/"+saved.ID+"/acquire-status", nil)
+		sw := httptest.NewRecorder()
+		s.legacyAcquireHTTP(sw, sr, p)
+		var body struct {
+			State legacyJobState `json:"state"`
+		}
+		if err := json.Unmarshal(sw.Body.Bytes(), &body); err == nil {
+			if body.State.VectorReady && firstUsableAt == 0 {
+				firstUsableAt = time.Since(coldStart)
+			}
+			if body.State.Stage == acquireStageFailed {
+				st = body.State
+				break
+			}
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if st.Stage != acquireStageFailed || !st.VectorReady || st.UsableMapID != saved.ID {
+		t.Fatalf("expected vector-ready state despite terrain failure, got %+v", st)
+	}
+	coldOverpass := overpassHits.Load()
+	if coldOverpass == 0 {
+		t.Fatal("expected cold Overpass acquisition hits > 0")
+	}
+
+	// 2) Targeted recovery: terrain recovers with 0 additional Overpass requests.
+	failDEM.Store(false)
+	req2 := httptest.NewRequest("POST", "/local/maps/"+saved.ID+"/acquire", strings.NewReader(`{"approved_bytes":1000000000}`))
+	w2 := httptest.NewRecorder()
+	if !s.legacyAcquireHTTP(w2, req2, p) || w2.Code != 200 {
+		t.Fatalf("recovery 5km acquire start failed: %d %s", w2.Code, w2.Body.String())
+	}
+	deadline = time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		sr := httptest.NewRequest("GET", "/local/maps/"+saved.ID+"/acquire-status", nil)
+		sw := httptest.NewRecorder()
+		s.legacyAcquireHTTP(sw, sr, p)
+		var body struct {
+			State legacyJobState `json:"state"`
+		}
+		if err := json.Unmarshal(sw.Body.Bytes(), &body); err == nil && body.State.Stage == acquireStageComplete {
+			st = body.State
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if st.Stage != acquireStageComplete || overpassHits.Load() != coldOverpass {
+		t.Fatalf("expected targeted terrain-only recovery with 0 extra Overpass hits (had %d, now %d), state=%+v",
+			coldOverpass, overpassHits.Load(), st)
+	}
+
+	// 3) Warm offline read: 0 provider requests.
+	demBeforeRead := demHits.Load()
+	rreq := httptest.NewRequest("GET", "/local/maps/"+saved.ID, nil)
+	rw := httptest.NewRecorder()
+	if !s.mapRequest(rw, rreq, p) || rw.Code != 200 {
+		t.Fatalf("warm offline read failed: %d %s", rw.Code, rw.Body.String())
+	}
+	var legacyDoc struct {
+		Plan mapPlan `json:"plan"`
+	}
+	if err := json.Unmarshal(rw.Body.Bytes(), &legacyDoc); err != nil || len(legacyDoc.Plan.Chunks) == 0 {
+		t.Fatalf("expected valid legacy offline map plan, err=%v", err)
+	}
+	creq := httptest.NewRequest("GET", "/local/maps/"+saved.ID+"/chunks/"+legacyDoc.Plan.Chunks[0].Key+"?layer=vector", nil)
+	cw := httptest.NewRecorder()
+	if !s.mapRequest(cw, creq, p) || cw.Code != 200 || !strings.Contains(cw.Body.String(), "Historical 5km Rd") || overpassHits.Load() != coldOverpass || demHits.Load() != demBeforeRead {
+		t.Fatalf("warm offline read failed or made unexpected provider requests: code=%d", cw.Code)
+	}
+	t.Logf("MEASURED Legacy 5km: cold_time_to_first_usable_map=%v cold_overpass=%d recovery_overpass_delta=0",
+		firstUsableAt, coldOverpass)
 }
