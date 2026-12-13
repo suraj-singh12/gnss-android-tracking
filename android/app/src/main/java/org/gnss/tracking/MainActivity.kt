@@ -3729,7 +3729,11 @@ class MainActivity : Activity() {
         })
         deliveryCount(deliveredMetric, "Delivered")
         deliveryCard.addView(flow, LinearLayout.LayoutParams(-1, -2))
-        val lastAckValue = ui.label("", TextRole.Caption).apply { gravity = android.view.Gravity.CENTER }
+        val lastAckValue = ui.label("", TextRole.Caption).apply {
+            gravity = android.view.Gravity.CENTER
+            // Reserve the second line used by the offline hint at large text.
+            if (resources.configuration.fontScale > 1.5f) minLines = 2
+        }
         add(deliveryCard, lastAckValue, 8)
         detach(syncNowButton)
         ui.style(syncNowButton)
@@ -5433,7 +5437,7 @@ class MainActivity : Activity() {
             sosStatus.minHeight = 0
             sosStatus.minLines = 1
             // Safety caption wraps at large text instead of truncating ("Release to can…").
-            sosStatus.maxLines = 2
+            sosStatus.maxLines = Int.MAX_VALUE
             ui.text(sosStatus, TextRole.Micro, R.color.danger)
             sosStatus.setPadding(0, 0, 0, 0)
             sosStatus.ellipsize = null
@@ -5496,6 +5500,14 @@ class MainActivity : Activity() {
         tabs.forEach { (name, tab) ->
             tab.text = name
             tab.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_micro))
+            if (resources.configuration.fontScale > 1.5f) {
+                // Fit the bottom labels to their segments like the interval selector.
+                tab.maxLines = 1
+                tab.setAutoSizeTextTypeUniformWithConfiguration(
+                    ui.px(R.dimen.segment_text_min), tab.textSize.toInt(), 1,
+                    android.util.TypedValue.COMPLEX_UNIT_PX,
+                )
+            }
             tab.minHeight = ui.px(R.dimen.nav_height)
             tab.setPadding(dp(4), dp(5), dp(4), dp(5))
             tab.stateListAnimator = null

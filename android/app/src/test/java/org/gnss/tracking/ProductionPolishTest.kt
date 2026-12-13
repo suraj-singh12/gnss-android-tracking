@@ -240,7 +240,9 @@ class ProductionPolishTest {
         }
 
     @Test
-    fun syncNowStaysMountedWithStableGeometryAcrossStates() = open { a ->
+    fun syncNowStaysMountedWithStableGeometryAcrossStates() = open { verifySyncGeometry(it) }
+
+    private suspend fun verifySyncGeometry(a: MainActivity) {
         fun sync() = shown(a).filterIsInstance<Button>().single {
             it.text.toString() in listOf("Sync now", "Syncing…", "Waiting for Command")
         }
@@ -313,6 +315,33 @@ class ProductionPolishTest {
         until { !sync().isEnabled && sync().text.toString() == "Sync now" }
         assertSame(button, sync())
         assertEquals(idle, bounds(a, button))
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xhdpi")
+    @Suppress("DEPRECATION")
+    fun largeTextKeepsDeliveryAndSafetyActionsLegible() {
+        val resources = app.resources
+        val original = android.content.res.Configuration(resources.configuration)
+        val large = android.content.res.Configuration(original).apply { fontScale = 2f }
+        resources.updateConfiguration(large, resources.displayMetrics)
+        try {
+            open { a ->
+                verifySyncGeometry(a)
+                enroll()
+                val event = saveSos(delivered = true)
+                applyNotice(event.messageId)
+                val status = "SOS acknowledged by an operator"
+                until { texts(a).contains(status) }
+                settle()
+                val labels = shown(a).filterIsInstance<TextView>()
+                val dock = labels.single { it.text == status }
+                assertEquals(status.length, dock.layout.getLineEnd(dock.lineCount - 1))
+                assertEquals(1, labels.single { it.text == "Diagnostics" }.lineCount)
+            }
+        } finally {
+            resources.updateConfiguration(original, resources.displayMetrics)
+        }
     }
 
     // ---- A3: Command alerts -----------------------------------------------------------
