@@ -458,19 +458,33 @@ func osmiumToGeoJSONSeq(ctx context.Context, packDir, pbfPath string, bounds [4]
 			Stderr:        lastAttempt.Stderr,
 			Attempts:      attempts,
 		}
+		lowerStderr := strings.ToLower(lastAttempt.Stderr)
+		isOOM := diag.Reason == "memory_budget" ||
+			diag.ExitCode == 137 || diag.ExitCode < 0 ||
+			strings.Contains(lowerStderr, "bad_alloc") ||
+			strings.Contains(lowerStderr, "out of memory") ||
+			strings.Contains(lowerStderr, "cannot allocate") ||
+			strings.Contains(lowerStderr, "killed")
+		isDisk := diag.Reason == "disk_space" ||
+			strings.Contains(lowerStderr, "no space left") ||
+			strings.Contains(lowerStderr, "disk full")
 		var msg string
 		switch {
 		case sourceCorrupt:
 			diag.Reason = "source_corrupt"
 			msg = fmt.Sprintf("cached regional extract failed integrity validation during extraction (%s)", lastErr.Error())
-		case diag.Reason == "memory_budget":
-			msg = fmt.Sprintf("geographical extraction exceeded the 1.5 GB native memory budget (%s)", lastErr.Error())
+		case isOOM:
+			diag.Reason = "memory_budget"
+			msg = fmt.Sprintf("geographical extraction exceeded the available memory budget (%s)", lastErr.Error())
 		case diag.Reason == "timeout":
 			msg = fmt.Sprintf("geographical extraction timed out after %s (%s)", prepToolTimeout, lastErr.Error())
-		case diag.Reason == "disk_space":
+		case isDisk:
+			diag.Reason = "disk_space"
 			msg = fmt.Sprintf("geographical extraction stopped due to disk space limits (%s)", lastErr.Error())
 		default:
-			diag.Deterministic = true
+			if diag.ExitCode > 0 && diag.ExitCode < 128 && diag.Reason == "exit_error" {
+				diag.Deterministic = true
+			}
 			msg = fmt.Sprintf("geographical extraction failed on verified regional source (%s)", lastErr.Error())
 		}
 		return &prepExtractionError{Message: msg, Diagnostic: diag, Err: lastErr}
