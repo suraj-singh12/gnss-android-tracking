@@ -39,6 +39,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Require owner dispatch from main
+        env:
+          OWNER: \${{ github.repository_owner }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_ACTOR" = "$OWNER"
+          test "$GITHUB_TRIGGERING_ACTOR" = "$OWNER"
       - name: Validate canonical candidate and find reusable evidence
         id: evidence
         env:
@@ -164,4 +171,5 @@ jobs:
           EVIDENCE_RUN: ${{ needs.plan.outputs.run_id || github.run_id }}
           EVIDENCE_ATTEMPT: ${{ needs.plan.outputs.attempt || needs.qualify.outputs.asset_attempt || github.run_attempt }}
         run: |
+          set -o pipefail
           python3 .github/release/publish.py "$VERSION" "$REVISION" "$RUNNER_TEMP/verified"             "$EVIDENCE_RUN" "$EVIDENCE_ATTEMPT" | tee -a "$GITHUB_STEP_SUMMARY"

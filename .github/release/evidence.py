@@ -106,7 +106,7 @@ def matching_attempt(run_id, attempt, revision):
 def reusable_publication(revision):
     # A prior publication may have qualified successfully before a network or
     # permission failure. Match the current protected workflow revision.
-    path = ("actions/workflows/release.yml/runs?event=workflow_dispatch&status=completed"
+    path = ("actions/runs?event=workflow_dispatch&status=completed"
             f"&head_sha={os.environ['GITHUB_SHA']}&branch=main&per_page=30")
     required = ("qualify / GNSS qualification", *(f"qualify / {name}" for name in SOFTWARE_JOBS),
                 *(f"qualify / native-release / {name}" for name in NATIVE_JOBS))
