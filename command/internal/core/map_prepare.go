@@ -2569,20 +2569,29 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 			Circle: [2]float64{c.Lon, c.Lat}, RadiusM: c.Radius, Recoverable: true, Received: transfer.Received,
 		}
 		if prev, err := s.loadPrepJobRecord(jobID); err == nil && prev != nil && prev.Stage != prepStageComplete {
-			initState.UsableMapID = prev.UsableMapID
-			initState.BasicMapID = prev.BasicMapID
-			initState.BasicCoverage = prev.BasicCoverage
-			initState.BasicChunksReady = prev.BasicChunksReady
-			initState.BasicChunksTotal = prev.BasicChunksTotal
-			initState.VectorReady = prev.VectorReady
-			initState.EnhancedReady = prev.EnhancedReady
+			// An operator can delete a map between a failed attempt and Retry.
+			// Restore readiness only for a saved map that can still be opened.
+			var usableExists, basicExists bool
+			s.mu.Lock()
+			_ = s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM offline_maps WHERE id=?),
+				EXISTS(SELECT 1 FROM offline_maps WHERE id=?)`, prev.UsableMapID, prev.BasicMapID).Scan(&usableExists, &basicExists)
+			s.mu.Unlock()
+			if usableExists {
+				initState.UsableMapID = prev.UsableMapID
+				initState.MapID = prev.UsableMapID
+				initState.VectorReady = prev.VectorReady
+				initState.EnhancedReady = prev.EnhancedReady
+			}
+			if basicExists {
+				initState.BasicMapID = prev.BasicMapID
+				initState.BasicCoverage = prev.BasicCoverage
+				initState.BasicChunksReady = prev.BasicChunksReady
+				initState.BasicChunksTotal = prev.BasicChunksTotal
+			}
 			initState.FailedParts = append([]string(nil), prev.FailedParts...)
 			initState.DeterministicFailure = prev.DeterministicFailure
 			initState.FailedSourceSHA = prev.FailedSourceSHA
 			initState.Diagnostic = prev.Diagnostic
-			if prev.UsableMapID != "" && initState.MapID == "" {
-				initState.MapID = prev.UsableMapID
-			}
 		}
 		job := &prepJob{owner: s, done: make(chan struct{}), state: initState}
 		job.persist()

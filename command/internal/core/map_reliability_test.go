@@ -771,29 +771,32 @@ exit 1
 		t.Fatalf("expected verified offline vector chunk in fallback map, code=%d body=%s", chunkW.Code, chunkW.Body.String())
 	}
 
-	// Warm second run: Overpass is disabled, existing valid basic geography must be reused immediately.
+	retry := func() prepJobState {
+		req := httptest.NewRequest("POST", "/local/map-prepare", strings.NewReader(reqBody))
+		w := httptest.NewRecorder()
+		if !s.mapPrepareHTTP(w, req, p) || w.Code != 200 {
+			t.Fatalf("retry POST /local/map-prepare failed: %d %s", w.Code, w.Body.String())
+		}
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			sr := httptest.NewRequest("GET", "/local/map-prepare-status", nil)
+			sw := httptest.NewRecorder()
+			s.mapPrepareHTTP(sw, sr, p)
+			var resp struct {
+				State prepJobState `json:"state"`
+			}
+			if err := json.Unmarshal(sw.Body.Bytes(), &resp); err == nil && resp.State.Stage == prepStageFailed {
+				return resp.State
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		t.Fatal("retry did not reach a terminal state")
+		return prepJobState{}
+	}
+	// With Overpass disabled, reuse the existing verified basic geography.
 	hitsBeforeWarm := overpassHits.Load()
 	warmStart := time.Now()
-	req2 := httptest.NewRequest("POST", "/local/map-prepare", strings.NewReader(reqBody))
-	w2 := httptest.NewRecorder()
-	if !s.mapPrepareHTTP(w2, req2, p) || w2.Code != 200 {
-		t.Fatalf("warm POST /local/map-prepare failed: %d %s", w2.Code, w2.Body.String())
-	}
-	var warmState prepJobState
-	deadline = time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		sr := httptest.NewRequest("GET", "/local/map-prepare-status", nil)
-		sw := httptest.NewRecorder()
-		s.mapPrepareHTTP(sw, sr, p)
-		var resp struct {
-			State prepJobState `json:"state"`
-		}
-		if err := json.Unmarshal(sw.Body.Bytes(), &resp); err == nil && resp.State.Stage == prepStageFailed {
-			warmState = resp.State
-			break
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
+	warmState := retry()
 	if overpassHits.Load() != hitsBeforeWarm {
 		t.Fatalf("expected warm reuse with 0 additional Overpass hits, got %d -> %d", hitsBeforeWarm, overpassHits.Load())
 	}
@@ -801,6 +804,18 @@ exit 1
 		t.Fatalf("expected warm run to reuse existing basic map %s, got %+v", finalState.UsableMapID, warmState)
 	}
 	t.Logf("MEASURED 1km warm reuse: elapsed=%v overpass_hits_delta=0 usable_map_id=%s", time.Since(warmStart), warmState.UsableMapID)
+
+	deleteMap := httptest.NewRequest("POST", "/local/maps/"+warmState.UsableMapID+"/delete", strings.NewReader(`{}`))
+	deleteMap.Header.Set("Content-Type", "application/json")
+	deleted := httptest.NewRecorder()
+	if !s.terrainRequest(deleted, deleteMap, p) || deleted.Code != 200 {
+		t.Fatalf("deleting the basic map failed: %d %s", deleted.Code, deleted.Body.String())
+	}
+	overpassFail.Store(false)
+	recovered := retry()
+	if recovered.UsableMapID != warmState.UsableMapID || recovered.BasicCoverage != "complete" || overpassHits.Load() != hitsBeforeWarm+1 {
+		t.Fatalf("retry must reacquire the deleted basic map: hits=%d state=%+v", overpassHits.Load(), recovered)
+	}
 }
 
 // TestEnhancedCatalogFailureAndPartialBasicCoverage_5km_10km verifies:
