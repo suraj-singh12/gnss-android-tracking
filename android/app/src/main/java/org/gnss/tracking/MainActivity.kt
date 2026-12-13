@@ -19,8 +19,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 
-private const val SOS_TRACKING_CARD_MILLIS = 30 * 60_000L
-
 class MainActivity : Activity() {
     private val app
         get() = application as TrackingApp
@@ -156,8 +154,6 @@ class MainActivity : Activity() {
     private var instructionPage = 0
     private var refreshConsole: (() -> Unit)? = null
     private var renderSaveBarsHook: (() -> Unit)? = null
-    private var sosCardExpiry = Runnable {}
-    private val sosCardTimer = Handler(Looper.getMainLooper())
     private var refreshTrust: (() -> Unit)? = null
     private val consoleFilters = linkedMapOf<String, Spinner>()
     private var consumedNotificationAction = false
@@ -667,12 +663,13 @@ class MainActivity : Activity() {
                 ) { rows, notices, notice, op, installation ->
                     val pending = rows.count { it.deliveredAt == null }
                     val acknowledgements = SosAcknowledgement.byEvent(notices)
+                    val incidentChanged = rows != sosAll || acknowledgements != sosAcknowledgements
                     sosAcknowledgements = acknowledgements
                     val enrolled = SosAcknowledgement.enrolled(installation)
                     // An acknowledgement of one SOS never speaks for another unresolved one.
                     val relevant =
                         rows.firstOrNull { it.deliveredAt == null }
-                            ?: rows.firstOrNull { enrolled && it.messageId !in acknowledgements }
+                            ?: SosAcknowledgement.unresolved(rows, acknowledgements)
                             ?: rows.firstOrNull()
                     // Received by Command (transport ACK) is never shown as a human
                     // acknowledgement; only an applied Command notice proves one (#87).
@@ -724,6 +721,7 @@ class MainActivity : Activity() {
                             )
                             .joinToString(". ")
                     renderSosHistory(rows)
+                    if (incidentChanged) v46Refresh?.invoke()
                     sosDetails.text = buildString {
                         notice?.let { appendLine(it) }
                         if (rows.isEmpty()) appendLine("SOS: no saved event")
@@ -3819,25 +3817,14 @@ class MainActivity : Activity() {
             ui.text(banner, TextRole.Value, if (banner === trackingError) R.color.danger else R.color.ink)
             banner.setPadding(ui.px(R.dimen.space_md), dp(10), ui.px(R.dimen.space_md), dp(10))
         }
-        var latestSos: List<Outbound> = emptyList()
         var shownSos: Outbound? = null
         fun renderSosCard() {
-            val now = System.currentTimeMillis()
             val installation = savedInstallation
-            val canLearnAck = SosAcknowledgement.enrolled(installation)
-            val latest =
-                SosAcknowledgement.unresolved(
-                    latestSos, sosAcknowledgements, canLearnAck, now, SOS_TRACKING_CARD_MILLIS,
-                )
+            val latest = SosAcknowledgement.unresolved(sosAll, sosAcknowledgements)
             shownSos = latest
             sosCard.visibility = if (latest != null) View.VISIBLE else View.GONE
             hero.visibility = View.VISIBLE
-            sosCardTimer.removeCallbacks(sosCardExpiry)
             if (latest == null) return
-            // Room only emits on outbox writes; a phone that cannot learn the operator
-            // acknowledgement re-evaluates when its delivered card's window ends.
-            if (latest.deliveredAt != null && !canLearnAck)
-                sosCardTimer.postDelayed(sosCardExpiry, latest.capturedMillis + SOS_TRACKING_CARD_MILLIS - now + 1_000L)
             val raised = shortCommandTime(latest.capturedMillis)
             sosRaised.updateText("Raised $raised on this phone")
             markStep(sosSaved, true, raised)
@@ -3863,20 +3850,6 @@ class MainActivity : Activity() {
                 operatorStep == SosAcknowledgement.Step.ACKNOWLEDGED,
                 SosAcknowledgement.stepDetail(operatorStep, acknowledgedAt),
             )
-        }
-        sosCardExpiry = Runnable { renderSosCard(); v46Refresh?.invoke() }
-        scope.launch {
-            app.repository.dao.observeSos().collect { rows ->
-                latestSos = rows
-                renderSosCard()
-                v46Refresh?.invoke()
-            }
-        }
-        scope.launch {
-            app.repository.dao.observeSosAcknowledgements().collect { rows ->
-                sosAcknowledgements = SosAcknowledgement.byEvent(rows)
-                renderSosCard()
-            }
         }
         val settings = routes.getValue("Settings")
         rootTitle(settings, "Settings")
@@ -6391,7 +6364,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         resumed = false
         if (::sosHold.isInitialized) sosHold.dispose()
-        sosCardTimer.removeCallbacksAndMessages(null)
         recordSheet?.dismiss()
         if (pendingStart && (!isChangingConfigurations || savingStart))
             app.operational.update { it.copy(starting = false) }

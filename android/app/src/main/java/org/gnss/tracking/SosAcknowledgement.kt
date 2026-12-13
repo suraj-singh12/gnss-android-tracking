@@ -42,27 +42,11 @@ object SosAcknowledgement {
             .groupBy { it.eventId }
             .mapValues { (_, notices) -> notices.minOf { it.acknowledgedAt } }
 
-    /**
-     * The incident the Tracking banner keeps showing: the newest SOS without a durably
-     * applied operator acknowledgement for that exact event. Send, sync and Command
-     * receipt never resolve it. A phone that cannot learn the acknowledgement (not
-     * enrolled) keeps a received SOS only for [unlearnableWindowMillis].
-     */
+    /** Room supplies newest sequence first, even across phone clock corrections. */
     fun unresolved(
         rows: List<Outbound>,
         acknowledgements: Map<String, String>,
-        canLearnAck: Boolean,
-        nowMillis: Long,
-        unlearnableWindowMillis: Long,
-    ): Outbound? =
-        rows
-            .filter {
-                it.messageId !in acknowledgements &&
-                    (it.deliveredAt == null ||
-                        canLearnAck ||
-                        nowMillis - it.capturedMillis < unlearnableWindowMillis)
-            }
-            .maxByOrNull { it.capturedMillis }
+    ): Outbound? = rows.firstOrNull { it.messageId !in acknowledgements }
 
     enum class Step {
         ACKNOWLEDGED,

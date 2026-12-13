@@ -210,21 +210,26 @@ class ProductionPolishTest {
     fun unresolvedSelectionIsExactPerEvent() {
         fun row(n: Long, delivered: Boolean, at: Long) =
             Outbound(n, "event-$n", "sos", at, "{}", if (delivered) "2026-10-06T12:00:00.000Z" else null)
-        val rows = listOf(row(1, true, 1000), row(2, true, 2000), row(3, false, 3000))
-        val window = 500L
-        fun pick(acks: Set<String>, enrolled: Boolean, now: Long = 10_000) =
-            SosAcknowledgement.unresolved(rows, acks.associateWith { "t" }, enrolled, now, window)?.messageId
-        assertEquals("event-3", pick(emptySet(), true))
-        assertEquals("event-2", pick(setOf("event-3"), true))
-        assertEquals("event-2", pick(setOf("event-3", "event-1"), true))
-        assertEquals("event-1", pick(setOf("event-3", "event-2"), true))
-        assertNull(pick(setOf("event-1", "event-2", "event-3"), true))
-        assertEquals("Unrelated ids are ignored", "event-3", pick(setOf("other"), true))
-        // A phone that cannot learn the acknowledgement keeps unreceived SOS, and a
-        // received one only inside the window.
-        assertEquals("event-3", pick(emptySet(), false))
-        assertNull(pick(setOf("event-3"), false))
-        assertEquals("event-2", pick(setOf("event-3"), false, now = 2400))
+        // The phone clock moved backwards before event 3. Room orders by sequence.
+        val rows = listOf(row(3, false, 500), row(2, true, 2000), row(1, true, 1000))
+        fun pick(vararg ids: String) =
+            SosAcknowledgement.unresolved(rows, ids.associateWith { "t" })?.messageId
+        assertEquals("event-3", pick())
+        assertEquals("event-2", pick("event-3"))
+        assertEquals("event-2", pick("event-3", "event-1"))
+        assertEquals("event-1", pick("event-3", "event-2"))
+        assertNull(pick("event-1", "event-2", "event-3"))
+        assertEquals("Unrelated ids are ignored", "event-3", pick("other"))
+    }
+
+    @Test
+    fun unenrolledPhoneKeepsReceivedSosUntilItCanLearnTheAcknowledgement() = open { a ->
+        val sos = saveSos(delivered = true, ageMillis = hour)
+        until { banner(a) && texts(a).contains("SOS received · ACK not shown on phone") }
+        enroll()
+        until { banner(a) && texts(a).contains("SOS received · awaiting operator ACK") }
+        applyNotice(sos.messageId)
+        until { !banner(a) && texts(a).contains("SOS acknowledged by an operator") }
     }
 
     // ---- A2: Sync now -----------------------------------------------------------------

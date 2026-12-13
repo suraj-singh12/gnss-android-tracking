@@ -2120,9 +2120,9 @@ native macOS/Windows Command run. Acquisition (Get a Map) corrections belong to 
 - **A1 · SOS card.** The Tracking card was hidden 30 minutes after an SOS was received by
   Command, acknowledged or not, and showed only the newest SOS. It now shows the newest SOS
   without an applied `sos_acknowledged` notice for that exact event
-  (`SosAcknowledgement.unresolved`); receipt, sync and time never clear it on an enrolled
-  phone. An unenrolled phone cannot learn the acknowledgement and keeps the previous
-  30-minute window after receipt. Protocol, outbox, notice journal and SOS history are unchanged.
+  (`SosAcknowledgement.unresolved`). The dock, history and card use the same Room observations.
+  An unenrolled phone retains the card with enrollment guidance. The newest sequence wins
+  even after a wall-clock correction.
 - **A2 · Sync now.** The button was removed from Delivery when nothing waited, moving the
   content below it. It is now always mounted at the same size: disabled at zero, enabled
   with waiting data, "Syncing…" / "Waiting for Command" (disabled) while the Sender's manual
@@ -2142,4 +2142,3 @@ native macOS/Windows Command run. Acquisition (Get a Map) corrections belong to 
 - **Rendered self-review.** Day 360×800 and night 800×360 alert cue with SOS card, Sync now
   idle/pending/working, SOS pending/received/acknowledged, and Command 1440×900 inspector
   before/after. In landscape with an SOS card the cue is reached by scrolling.
-

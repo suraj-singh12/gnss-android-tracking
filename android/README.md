@@ -314,9 +314,9 @@ evidence only and never changes SOS delivery. A received emergency remains on Co
 until the operator acknowledges it, and acknowledgement retains the event.
 The Tracking SOS card stays until the applied notice for that exact event arrives
 (Issue #125): Command receipt, sync and elapsed time never clear it, an older
-event's notice never clears a newer SOS, and duplicates are harmless. A phone that
-is not enrolled cannot learn the acknowledgement, so its card for a received SOS
-still closes after 30 minutes; the event stays in SOS history either way.
+event's notice never clears a newer SOS, and duplicates are harmless. An unenrolled
+phone keeps the card and explains how to receive acknowledgements. The event stays
+in SOS history after acknowledgement.
 Activate again after three seconds for a distinct deliberate event; rapid duplicate
 activations coalesce, even across engine/database recreation. Do not use repeated
 triggers as a delivery test: the saved event already retries unchanged.
