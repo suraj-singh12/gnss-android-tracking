@@ -42,6 +42,12 @@ object SosAcknowledgement {
             .groupBy { it.eventId }
             .mapValues { (_, notices) -> notices.minOf { it.acknowledgedAt } }
 
+    /** Room supplies newest sequence first, even across phone clock corrections. */
+    fun unresolved(
+        rows: List<Outbound>,
+        acknowledgements: Map<String, String>,
+    ): Outbound? = rows.firstOrNull { it.messageId !in acknowledgements }
+
     enum class Step {
         ACKNOWLEDGED,
         AWAITING_RECEIPT,

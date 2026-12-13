@@ -76,6 +76,10 @@ class SosActivityTest {
             }
         sos.performClick()
         assertNull(app.repository.dao.latestSos())
+        // performLongClick does not focus the action. Without a focused target,
+        // the first Room emission can give Start Tracking focus during the hold,
+        // correctly cancelling the gesture before this test reaches destruction.
+        assertTrue(sos.requestFocusFromTouch())
         assertTrue(sos.performLongClick())
         assertNull(app.repository.dao.latestSos())
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SosHoldGesture.HOLD_MS))
@@ -179,12 +183,14 @@ class SosActivityTest {
                     it.text == "Hold to activate SOS"
                 }
             try {
+                assertTrue(button.requestFocusFromTouch())
                 assertTrue(button.performLongClick())
                 shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
                 activity.pause().stop()
                 shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(1400))
                 assertTrue(app.repository.dao.sosHistory().isEmpty())
                 activity.start().resume()
+                assertTrue(button.requestFocusFromTouch())
                 assertTrue(button.performLongClick())
                 shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SosHoldGesture.HOLD_MS))
                 // Advance the scheduled tick until the engine owns the save.

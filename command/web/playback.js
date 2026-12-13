@@ -322,9 +322,7 @@
       ],
       [
         "Accuracy at time",
-        fix.horizontal_accuracy_m == null
-          ? "Unavailable"
-          : `± ${fix.horizontal_accuracy_m} m`,
+        accuracy(fix.horizontal_accuracy_m) ?? "Unavailable",
       ],
       [
         "GNSS quality",
@@ -1146,7 +1144,7 @@
               {
                 title: "Last position",
                 rows: fix
-                  ? [{ title: `${fix.latitude.toFixed(5)}, ${fix.longitude.toFixed(5)}`, detail: [fix.horizontal_accuracy_m != null ? `±${fix.horizontal_accuracy_m} m` : "", factTime(fix.observed_at)].filter(Boolean).join(" · ") }]
+                  ? [{ title: `${fix.latitude.toFixed(5)}, ${fix.longitude.toFixed(5)}`, detail: [accuracy(fix.horizontal_accuracy_m) ?? "", factTime(fix.observed_at)].filter(Boolean).join(" · ") }]
                   : [],
                 empty: "No qualified position at this moment.",
               },

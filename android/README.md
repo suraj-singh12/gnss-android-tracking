@@ -312,6 +312,11 @@ shown on this phone — enroll this phone in Command access to receive it**; bef
 receipt it reads **Waiting until Command receives the SOS**. The notice is display
 evidence only and never changes SOS delivery. A received emergency remains on Command
 until the operator acknowledges it, and acknowledgement retains the event.
+The Tracking SOS card stays until the applied notice for that exact event arrives
+(Issue #125): Command receipt, sync and elapsed time never clear it, an older
+event's notice never clears a newer SOS, and duplicates are harmless. An unenrolled
+phone keeps the card and explains how to receive acknowledgements. The event stays
+in SOS history after acknowledgement.
 Activate again after three seconds for a distinct deliberate event; rapid duplicate
 activations coalesce, even across engine/database recreation. Do not use repeated
 triggers as a delivery test: the saved event already retries unchanged.
@@ -577,8 +582,14 @@ Separate normal/urgent Android 8+ channels preserve user settings; no volume/DND
 bypass, new service, full-screen launch or wake lock. Notifications are private on
 the lock screen; content may still be visible according to the user's OS settings.
 
-Use the notification **Acknowledge / Stop Alert**, or the in-app Tracking action and the same action on the received
-alert in **Diagnostics → Command Instructions**. The explicit local action is saved
+Use the notification **Acknowledge / Stop Alert**, the Tracking alert cue (one row
+above the status card that opens the alert; Issue #125) or the same action on the
+received alert in **Diagnostics → Activity → Alerts**. The cue is built from the
+retained journal, so it does not depend on notification permission, survives
+relaunch and stays until the alert is acknowledged. Opening the dialog or record marks
+that alert read locally. Unread urgent alerts appear first, followed by the other
+unread alerts. Once all are read, the cue shows **Read** for an alert still awaiting
+acknowledgement. Closing the dialog retains the message. The explicit local action is saved
 in the existing Room v6 journal before reporting; Command confirms exact result
 custody later. Notification shown/API success is never human acknowledgement.
 Permission denied/channel disabled is blocked; DND/mute/channel restrictions and
@@ -612,7 +623,7 @@ and verification. Command V5.14, protocol and approved artifacts are unchanged.
 
 - **Tracking:** Needs attention row, status card, Position tiles (Fix, Accuracy, Last fix,
   Battery) and one Delivery card (Command status, Room On phone → Delivered counts, last
-  durable Command ACK) with shared Sync now only while data waits, protected Start/Stop
+  durable Command ACK) with Sync now always present and enabled for eligible work, protected Start/Stop
   and the approved pale-red Stop in both themes. Sync while stopped uses the existing bounded dataSync service, never GNSS.
   Larger text and short windows scroll; urgent alerts and failures remain reachable.
 - **Global safety:** the same 1.2-second hold/Room SOS engine is available throughout

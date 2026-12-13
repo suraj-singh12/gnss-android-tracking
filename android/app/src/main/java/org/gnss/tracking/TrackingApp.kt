@@ -30,7 +30,8 @@ data class Operational(
 )
 
 class TrackingApp : Application() {
-    private var drainWork: Job? = null
+    internal var drainWork: Job? = null
+        private set
     private val drainGeneration = java.util.concurrent.atomic.AtomicLong()
     private val durableWork =
         kotlinx.coroutines.CoroutineScope(

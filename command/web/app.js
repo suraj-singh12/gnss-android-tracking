@@ -67,6 +67,10 @@ function el(tag, text, cls) {
 function distance(m) {
   return m >= 1000 ? (m / 1000).toFixed(2) + " km" : m.toFixed(1) + " m";
 }
+// Display precision only; stored measurements and quality thresholds are untouched.
+function accuracy(m) {
+  return Number.isFinite(m) ? "±" + Number(m.toFixed(1)) + " m" : null;
+}
 function time(s) {
   return new Date(s).toLocaleString(undefined, { timeZoneName: "short" });
 }
@@ -378,7 +382,7 @@ function renderSOS() {
         el("strong", a.operator_acknowledged_at ? "Acknowledged" : "Unacknowledged — action required"),
         ...(phoneNotice ? [el("p", phoneNotice, "sos-phone-notice")] : []),
         el("p", `Activated ${time(a.triggered_at)}`),
-        el("p", f ? `Event location: ${f.latitude}, ${f.longitude} · accuracy ${f.horizontal_accuracy_m == null ? "unknown" : "±" + f.horizontal_accuracy_m + " m"}` : "Location unavailable at activation"),
+        el("p", f ? `Event location: ${f.latitude}, ${f.longitude} · accuracy ${accuracy(f.horizontal_accuracy_m) ?? "unknown"}` : "Location unavailable at activation"),
         el("p", `${a.location_freshness.replaceAll("_", " ")} · event observation, not current position`),
       );
       const evidence = card.querySelector(".sos-evidence");
@@ -390,7 +394,7 @@ function renderSOS() {
       };
       evidence.replaceChildren(
         group("Event timeline", [["Activation", time(a.triggered_at)], ["Capture", time(a.captured_at)], ["Command receipt", time(a.received_at)], ["Operator acknowledgement", a.operator_acknowledged_at ? time(a.operator_acknowledged_at) : "Pending"], ["Phone notice", phoneNotice || "Sent after acknowledgement"]]),
-        group("GNSS evidence", [["Original observation", f ? time(f.observed_at) : "Unavailable"], ["GNSS state", a.gnss_status.replaceAll("_", " ")], ["Freshness", a.location_freshness.replaceAll("_", " ")], ["Fix age at capture", f ? (f.fix_age_ms / 1000).toFixed(1) + " s" : "Unavailable"], ["Accuracy", f?.horizontal_accuracy_m == null ? "Unknown" : "±" + f.horizontal_accuracy_m + " m"]]),
+        group("GNSS evidence", [["Original observation", f ? time(f.observed_at) : "Unavailable"], ["GNSS state", a.gnss_status.replaceAll("_", " ")], ["Freshness", a.location_freshness.replaceAll("_", " ")], ["Fix age at capture", f ? (f.fix_age_ms / 1000).toFixed(1) + " s" : "Unavailable"], ["Accuracy", accuracy(f?.horizontal_accuracy_m) ?? "Unknown"]]),
         group("Technical identification", [["Device ID", a.device_id], ["Event ID", a.event_id]]),
       );
     }
@@ -522,9 +526,7 @@ function renderDashboard() {
           "GNSS " +
             d.gnss_condition.replaceAll("_", " ") +
             " · " +
-            (d.location?.fix.horizontal_accuracy_m == null
-              ? "accuracy unknown"
-              : d.location.fix.horizontal_accuracy_m + " m"),
+            (accuracy(d.location?.fix.horizontal_accuracy_m) ?? "accuracy unknown"),
         ),
       );
       status.append(
@@ -790,7 +792,7 @@ function renderDashboard() {
           root.append(row);
         };
         const facts = el("div", undefined, "inspector-facts");
-        fact(facts, "Accuracy", f?.horizontal_accuracy_m == null ? "Unknown" : "±" + f.horizontal_accuracy_m + " m");
+        fact(facts, "Accuracy", accuracy(f?.horizontal_accuracy_m) ?? "Unknown");
         fact(facts, "Last fix", f ? shortTime(f.observed_at) : "No fix received", f && time(f.observed_at));
         fact(facts, "Qualified distance", distance(d.total_m));
         // Observation sync: Command-durable receipts against the phone's last queue report.
@@ -1029,7 +1031,7 @@ function renderEvents() {
         el(
           "p",
           a.fix
-            ? `Event coordinates ${a.fix.latitude}, ${a.fix.longitude} · accuracy ±${a.fix.horizontal_accuracy_m ?? "unknown"} m · measured ${time(a.fix.observed_at)}`
+            ? `Event coordinates ${a.fix.latitude}, ${a.fix.longitude} · accuracy ${accuracy(a.fix.horizontal_accuracy_m) ?? "unknown"} · measured ${time(a.fix.observed_at)}`
             : "No GNSS observation at activation",
         ),
       );
@@ -2345,7 +2347,7 @@ function drawMap() {
   function inspect(p) {
     inspectedPoint = p;
     $("hover").textContent =
-      `${state.devices[p.device_id].snapshot.party.id} · ${p.fix.latitude.toFixed(6)}, ${p.fix.longitude.toFixed(6)} · ${time(p.fix.observed_at)} · accuracy ±${p.fix.horizontal_accuracy_m ?? "unknown"} m · ${raw ? "Unfiltered diagnostic; distance remains qualified" : p.segment_reason === "provisional" ? "Provisional movement" : "Qualified distance " + distance(p.cumulative_m ?? state.devices[p.device_id].total_m)}`;
+      `${state.devices[p.device_id].snapshot.party.id} · ${p.fix.latitude.toFixed(6)}, ${p.fix.longitude.toFixed(6)} · ${time(p.fix.observed_at)} · accuracy ${accuracy(p.fix.horizontal_accuracy_m) ?? "unknown"} · ${raw ? "Unfiltered diagnostic; distance remains qualified" : p.segment_reason === "provisional" ? "Provisional movement" : "Qualified distance " + distance(p.cumulative_m ?? state.devices[p.device_id].total_m)}`;
     if (elevationInspectionOn)
       $("hover").textContent += terrainReadout(p.fix.longitude, p.fix.latitude);
   }
@@ -2717,7 +2719,7 @@ function renderHistory(page, layer, snapshot) {
               type = m.type || "message";
             const detail = [
               `#${m.sequence ?? "—"}`,
-              fix?.horizontal_accuracy_m != null ? `±${fix.horizontal_accuracy_m} m` : "",
+              accuracy(fix?.horizontal_accuracy_m) ?? "",
               m.health?.gnss_status ? `GNSS ${m.health.gnss_status}` : "",
               `Received ${historyClock(o.received_at)}`,
             ].filter(Boolean).join(" · ");
@@ -2741,7 +2743,7 @@ function renderHistory(page, layer, snapshot) {
             segment = p.segment_id;
             const detail = [
               `#${p.sequence}`,
-              p.fix?.horizontal_accuracy_m != null ? `±${p.fix.horizontal_accuracy_m} m` : "",
+              accuracy(p.fix?.horizontal_accuracy_m) ?? "",
               historyDay(p.fix?.observed_at),
             ].filter(Boolean).join(" · ");
             return historyRow(historyClock(p.fix?.observed_at), historyCoordinate(p.fix), detail, historyDistance(p.cumulative_m), tags);

@@ -151,7 +151,7 @@ class UiNavigationVisualTest {
                     }
                 }
                 // v3: the primary Start/Stop action is the one stable, always-visible core action;
-                // Sync now appears in Delivery only while data waits on the phone.
+                // Sync now stays mounted in Delivery, disabled while nothing waits (#125).
                 fun actionBounds(): android.graphics.Rect {
                     val action =
                         nativeViews(root).filterIsInstance<Button>().single {
@@ -258,11 +258,17 @@ class UiNavigationVisualTest {
                     )
                 withContext(Dispatchers.IO) { app.repository.dao.insertCommand(alert) }
                 // Room invalidation and the Activity collector are asynchronous. Wait for
-                // the real action instead of assuming the short visual settle is a barrier.
+                // the real cue instead of assuming the short visual settle is a barrier.
+                // #125: the alert arrives as one cue row above the status card; the
+                // inline block below Delivery is gone.
+                fun cue() =
+                    nativeViews(root).firstOrNull {
+                        it.isShown &&
+                            it.isClickable &&
+                            it.contentDescription?.startsWith("Urgent alert") == true
+                    }
                 withTimeout(15000) {
-                    while (nativeViews(root).filterIsInstance<Button>().none {
-                        it.isShown && it.text == "Acknowledge / Stop Alert"
-                    }) {
+                    while (cue() == null) {
                         shadowOf(Looper.getMainLooper()).idle()
                         delay(10)
                     }
@@ -270,43 +276,45 @@ class UiNavigationVisualTest {
                 settle()
                 capture("tracking-urgent-alert")
                 assertEquals("Urgent alert retains core actions", stableActions, actionBounds())
-                var urgentAck =
-                    nativeViews(root).filterIsInstance<Button>().first {
+                assertFalse(
+                    "No inline alert block on Tracking",
+                    nativeViews(root).filterIsInstance<Button>().any {
                         it.isShown && it.text == "Acknowledge / Stop Alert"
-                    }
+                    },
+                )
+                // Short landscape with an active SOS card: the cue may start below the
+                // fold, but it must be fully reachable in the scroll viewport.
                 val alertScroll =
-                    nativeViews(root).filterIsInstance<android.widget.ScrollView>().first()
-                alertScroll.fullScroll(View.FOCUS_DOWN)
+                    nativeViews(root).filterIsInstance<android.widget.ScrollView>().first {
+                        it.isShown
+                    }
+                val inScroll =
+                    android.graphics.Rect(0, 0, cue()!!.width, cue()!!.height).apply {
+                        alertScroll.offsetDescendantRectToMyCoords(cue()!!, this)
+                    }
+                alertScroll.scrollTo(0, maxOf(0, inScroll.bottom - alertScroll.height))
                 settle()
-                alertScroll.scrollTo(0, alertScroll.getChildAt(0).height)
-                urgentAck =
-                    nativeViews(root).filterIsInstance<Button>().first {
-                        it.isShown && it.text == "Acknowledge / Stop Alert"
+                val cueBounds =
+                    android.graphics.Rect(0, 0, cue()!!.width, cue()!!.height).apply {
+                        root.offsetDescendantRectToMyCoords(cue()!!, this)
                     }
-                val ackBounds =
-                    android.graphics.Rect(0, 0, urgentAck.width, urgentAck.height).apply {
-                        root.offsetDescendantRectToMyCoords(urgentAck, this)
-                    }
-                val scrollViewport =
-                    nativeViews(root).filterIsInstance<android.widget.ScrollView>().first()
                 val viewportBounds =
                     android.graphics
                         .Rect(
                             0,
-                            scrollViewport.scrollY,
-                            scrollViewport.width,
-                            scrollViewport.scrollY + scrollViewport.height,
+                            alertScroll.scrollY,
+                            alertScroll.width,
+                            alertScroll.scrollY + alertScroll.height,
                         )
-                        .apply { root.offsetDescendantRectToMyCoords(scrollViewport, this) }
-
+                        .apply { root.offsetDescendantRectToMyCoords(alertScroll, this) }
                 assertTrue(
-                    "Urgent acknowledgement is fully reachable at $width × $height / $font: $ackBounds within $viewportBounds",
-                    ackBounds.top >= 0 && ackBounds.bottom <= viewportBounds.bottom,
+                    "Urgent alert cue is fully reachable at $width × $height / $font: $cueBounds within $viewportBounds",
+                    viewportBounds.contains(cueBounds),
                 )
-
-                nativeViews(root)
-                    .filterIsInstance<Button>()
-                    .first { it.isShown && it.text == "Acknowledge / Stop Alert" }
+                cue()!!.performClick()
+                settle()
+                org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+                    .getButton(android.app.AlertDialog.BUTTON_POSITIVE)
                     .performClick()
                 withTimeout(10000) {
                     while (
