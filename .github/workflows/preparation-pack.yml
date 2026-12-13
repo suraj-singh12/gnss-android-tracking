@@ -6,6 +6,9 @@ on:
   push:
     branches: ['devX/issue-97-native-preparation-pack']
     paths: ['preparation/**', '.github/workflows/preparation-pack.yml']
+  pull_request:
+    branches: [dev]
+    paths: ['preparation/**']
   workflow_dispatch:
 
 permissions:

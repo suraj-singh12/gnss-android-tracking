@@ -3,7 +3,7 @@
 All notable changes to this project are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [2.0.0] — 2026-12-13 (pre-release candidate)
+## [2.0.0] — 2026-12-13 (pre-release)
 
 ### Android
 - Secure eight-character Command enrollment, explicit approval at both ends, and interrupted pairing recovery (#118).
@@ -19,11 +19,11 @@ All notable changes to this project are recorded here. Versions follow
 - Pan/zoom stability in both modes and readable GNSS measurement formatting (#121, #125).
 
 ### Qualification and limitations
-- Merged #126 and #127, then promoted `dev` through PR #128. Their separate software/native checks passed; #127's emulator retry passed. The combined release revision requires exact-source CI and matched artifacts.
+- Merged #126 and #127, then promoted `dev` through PR #128. Their separate software/native checks passed; #127's emulator retry passed. The release uses exact-source CI and matched artifacts. The GitHub release links to that qualification evidence.
 - Physical handset/LAN, native desktop field use, original native-pack extraction failure, live-provider acquisition and fleet/endurance acceptance remain open (#115, #124, #125, #7, #23). Fixture timings are not live download guarantees. Cached-source processing may delay fallback; partial Enhanced basic-map completion is not established. Alternative vector acquisition is not implemented.
 - Use the permanent field signer for eligible in-place Android upgrades; verify signer and back up/drain data before updating. Command binaries are unsigned, and no installer or field-stable claim is made.
 
-## [1.1.1] — 2026-11-24 (prepared pre-release)
+## [1.1.1] — 2026-11-24 (pre-release)
 
 ### Changed
 - Licence: the project is now open source under the GNU General Public License v3.0

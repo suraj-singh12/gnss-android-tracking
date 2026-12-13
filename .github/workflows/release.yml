@@ -1,0 +1,170 @@
+name: Publish GNSS pre-release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version without the v prefix
+        required: true
+        type: string
+      branch:
+        description: Canonical branch, e.g. release/v2.0.0
+        required: true
+        type: string
+      revision:
+        description: Full immutable commit SHA on the canonical branch
+        required: true
+        type: string
+
+concurrency:
+  group: gnss-pre-release-publication
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.evidence.outputs.code }}
+      previous_code: ${{ steps.evidence.outputs.previous_code }}
+      run_id: ${{ steps.evidence.outputs.run_id }}
+      attempt: ${{ steps.evidence.outputs.attempt }}
+      published: ${{ steps.evidence.outputs.published }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require owner dispatch from main
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_ACTOR" = "$OWNER"
+          test "$GITHUB_TRIGGERING_ACTOR" = "$OWNER"
+      - name: Validate canonical candidate and find reusable evidence
+        id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          BRANCH: ${{ inputs.branch }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          test "$BRANCH" = "release/v$VERSION"
+          python3 .github/release/evidence.py select "$VERSION" "$REVISION"
+
+  qualify:
+    if: ${{ needs.plan.result == 'success' && needs.plan.outputs.run_id == '' && needs.plan.outputs.published != 'true' }}
+    needs: plan
+    uses: ./.github/workflows/ci.yml
+    with:
+      release_revision: ${{ inputs.revision }}
+    secrets:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+  verify:
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.qualify.result == 'success' || (needs.qualify.result == 'skipped' && (needs.plan.outputs.run_id != '' || needs.plan.outputs.published == 'true'))) }}
+    needs: [plan, qualify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      artifact_name: ${{ steps.verified.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: command/go.mod
+          cache: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;35.0.0
+          log-accepted-android-sdk-licenses: false
+      - name: Download the existing published files
+        if: ${{ needs.plan.outputs.published == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release download "v$VERSION" --pattern '*' --dir "$RUNNER_TEMP/verified" --repo "$GITHUB_REPOSITORY"
+      - name: Recover archived v1.1.1 files without rebuilding
+        if: ${{ needs.plan.outputs.published != 'true' && inputs.version == '1.1.1' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/release/evidence.py recover-legacy "$RUNNER_TEMP/verified"
+      - name: Download exact, retained qualification assets
+        if: ${{ needs.plan.outputs.published != 'true' && inputs.version != '1.1.1' && needs.plan.outputs.run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: GNSS-release-${{ inputs.revision }}-${{ needs.plan.outputs.attempt }}
+          path: ${{ runner.temp }}/verified
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.plan.outputs.run_id }}
+      - name: Download the exact assets just qualified
+        if: ${{ needs.qualify.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: GNSS-release-${{ inputs.revision }}-${{ needs.qualify.outputs.asset_attempt }}
+          path: ${{ runner.temp }}/verified
+      - name: Verify source, APK metadata and every file
+        env:
+          REVISION: ${{ inputs.revision }}
+          VERSION: ${{ inputs.version }}
+          CODE: ${{ needs.plan.outputs.code }}
+          PREVIOUS_CODE: ${{ needs.plan.outputs.previous_code }}
+          EVIDENCE_RUN: ${{ needs.plan.outputs.run_id || github.run_id }}
+          EVIDENCE_ATTEMPT: ${{ needs.plan.outputs.attempt || needs.qualify.outputs.asset_attempt || github.run_attempt }}
+          PUBLISHED: ${{ needs.plan.outputs.published }}
+        run: |
+          legacy=()
+          if [[ "$VERSION" == 1.1.1 ]]; then legacy+=(--legacy); fi
+          python3 .github/release/verify.py verify "$RUNNER_TEMP/verified"             --revision "$REVISION" --version "$VERSION" --code "$CODE" --previous-code "$PREVIOUS_CODE"             --field "${legacy[@]}"
+          if [[ "$PUBLISHED" != true && "$VERSION" != 1.1.1 ]]; then
+            jq -e --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$EVIDENCE_RUN"               --argjson attempt "$EVIDENCE_ATTEMPT"               '.build.workflow_run == $url and .build.attempt == $attempt' "$RUNNER_TEMP/verified/manifest.json"
+          fi
+      - name: Record the verified bundle name
+        id: verified
+        run: echo "name=GNSS-publication-verified-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.verified.outputs.name }}
+          path: ${{ runner.temp }}/verified
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [plan, qualify, verify]
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.verify.outputs.artifact_name }}
+          path: ${{ runner.temp }}/verified
+      - name: Publish and verify download bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          REVISION: ${{ inputs.revision }}
+          EVIDENCE_RUN: ${{ needs.plan.outputs.run_id || github.run_id }}
+          EVIDENCE_ATTEMPT: ${{ needs.plan.outputs.attempt || needs.qualify.outputs.asset_attempt || github.run_attempt }}
+        run: |
+          set -o pipefail
+          python3 .github/release/publish.py "$VERSION" "$REVISION" "$RUNNER_TEMP/verified"             "$EVIDENCE_RUN" "$EVIDENCE_ATTEMPT" | tee -a "$GITHUB_STEP_SUMMARY"
