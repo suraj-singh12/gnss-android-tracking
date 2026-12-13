@@ -1329,8 +1329,6 @@ func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleI
 // ledger. Previously published revisions remain immutable so an active map
 // opened via Open map or pinned by a recording is never deleted out from under
 // the operator.
-var errLibrarySlotReserved = errors.New("final map library slot reserved for enriched revision")
-
 func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMapID, source, styleID string, products map[string]*admittedProduct, gterr []byte, missing []string, provenance map[string]string, attribution string, requested json.RawMessage, finalize bool) (savedMap, error) {
 	_ = prevMapID
 	d := enhancedMapDoc{
@@ -1402,11 +1400,6 @@ func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMa
 	}
 	if count >= 64 || int64(total)+incoming > mapAssetBudget {
 		return m, errors.New("map library capacity exceeded — delete unused maps and retry; existing maps are unchanged")
-	}
-	if !finalize && count == 63 {
-		// Reserve the final library slot for the enriched final revision so
-		// intermediate vector-only publication never blocks final completion.
-		return m, errLibrarySlotReserved
 	}
 	if _, e = tx.Exec(`INSERT INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, id, m.Source, doc, m.Created); e != nil {
 		return m, e
@@ -1949,15 +1942,20 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 
 		// Vector-first atomic publication: publish the verified Enhanced vector
 		// map immediately before optional terrain and land-cover enrichment so
-		// the operator can open and use it right away.
-		vecMissing := []string{productDEM, productGterr, productLandcover}
-		sort.Strings(vecMissing)
-		mVec, err := s.publishPreparedMapRevision(ctx, id, prevMapID, source, enhancedStyleV1, products, nil, vecMissing, provenance, attribution, requested, false)
-		if err != nil {
-			if !errors.Is(err, errLibrarySlotReserved) {
+		// the operator can open and use it right away. When only one library
+		// slot remains (63/64), reserve that final slot for the end-of-pipeline
+		// publication so enrichment or partial-failure publication still succeeds.
+		s.mu.Lock()
+		var libCount int
+		_ = s.db.QueryRow(`SELECT count(*) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&libCount)
+		s.mu.Unlock()
+		if libCount != 63 {
+			vecMissing := []string{productDEM, productGterr, productLandcover}
+			sort.Strings(vecMissing)
+			mVec, err := s.publishPreparedMapRevision(ctx, id, prevMapID, source, enhancedStyleV1, products, nil, vecMissing, provenance, attribution, requested, false)
+			if err != nil {
 				return err
 			}
-		} else {
 			prevMapID = mVec.ID
 			job.mu.Lock()
 			job.state.MapID = mVec.ID
