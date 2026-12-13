@@ -1466,59 +1466,52 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, jobID st
 	if p == nil || p.overpass == "" || len(plan.Chunks) == 0 || len(plan.Chunks) > 4 {
 		return "", false
 	}
+	// Reserve library headroom for the upcoming Enhanced map revisions so a
+	// fast basic preview can never starve Enhanced publication of slots.
+	s.mu.Lock()
+	var count int
+	err := s.db.QueryRow(`SELECT count(*) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&count)
+	s.mu.Unlock()
+	if err != nil || count >= 62 {
+		return "", false
+	}
 	// Quick bounded timeout: never delay the Enhanced pipeline if Overpass is slow.
 	fastCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
+	// Fetch all chunks from Overpass BEFORE creating any offline_maps row so
+	// a failed/timed-out Overpass request never consumes a library slot.
+	fetched := make(map[string][]byte, len(plan.Chunks))
+	for i, ch := range plan.Chunks {
+		if fastCtx.Err() != nil {
+			return "", false
+		}
+		b, err := p.areaBounds(fastCtx, ch.Bounds)
+		if err != nil {
+			return "", false
+		}
+		fetched[ch.Key] = b
+		if i < len(plan.Chunks)-1 {
+			if err := sleepWithContext(fastCtx, 10050*time.Millisecond); err != nil {
+				return "", false
+			}
+		}
+	}
 	basicMap, err := s.createMapJob(plan.Request, map[string]bool{}, true)
 	if err != nil {
 		return "", false
 	}
-	// Check if already complete in local library.
-	j, err := s.readMapJob(basicMap.ID)
-	if err != nil {
-		return "", false
-	}
-	statuses, err := s.mapChunkStatuses(basicMap.ID, j)
-	if err != nil {
-		return "", false
-	}
-	allDone := true
-	for _, st := range statuses {
-		if st.Vector.Status != "complete" {
-			allDone = false
-			break
-		}
-	}
-	if allDone {
-		return basicMap.ID, true
-	}
-	// Fetch only missing chunks via bounded Overpass (no regional PBF fallback).
-	for i, st := range statuses {
-		if st.Vector.Status == "complete" {
-			continue
-		}
-		if fastCtx.Err() != nil {
-			return "", false
-		}
-		b, err := p.areaBounds(fastCtx, st.Bounds)
-		if err != nil {
-			return "", false
-		}
+	for _, ch := range plan.Chunks {
+		b := fetched[ch.Key]
 		ev := chunkEvidence{
 			Status:      "complete",
-			Attempts:    st.Vector.Attempts + 1,
+			Attempts:    1,
 			Bytes:       len(b),
 			At:          s.Now().UTC().Format(wireTime),
 			SourceURL:   p.overpass,
 			SourceBytes: int64(len(b)),
 		}
-		if err := s.writeChunk(fastCtx, basicMap.ID, st.Key, "vector", b, ev); err != nil {
+		if err := s.writeChunk(fastCtx, basicMap.ID, ch.Key, "vector", b, ev); err != nil {
 			return "", false
-		}
-		if i < len(statuses)-1 {
-			if err := sleepWithContext(fastCtx, 10050*time.Millisecond); err != nil {
-				return "", false
-			}
 		}
 	}
 	return basicMap.ID, true
