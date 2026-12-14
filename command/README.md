@@ -86,9 +86,11 @@ vector map before optional elevation, land cover or richer enrichment gates avai
   marked `paused` (`paused_on_restart: true`) with all verified outputs preserved; the
   dashboard reattaches and offers **Resume** / **Retry** under the same 1 GB cumulative
   transfer ledger.
-- **Vector-first readiness & independent basic fallback:** In Legacy mode, vector chunks
-  complete and become usable before terrain downloads; terrain failures keep the verified
-  vector map usable and retry only terrain. In Enhanced mode, Command prioritizes reusing
+- **Vector-first readiness & independent basic fallback:** In both modes, the first
+  verified basic chunk makes **Open map** available. Partial readiness shows
+  verified and planned counts. Subsequent commits update the open radius map
+  without switching maps or moving the camera. In Legacy mode, terrain failures keep verified
+  vectors usable. Retry skips every valid chunk. In Enhanced mode, Command prioritizes reusing
   any existing verified basic vector geography for the requested circle without overwriting
   saved maps; when regional data must download, or when regional catalog/planning, cached-source
   extraction or Enhanced preparation fails, Command runs a bounded, sequential (concurrency 1),
@@ -96,7 +98,9 @@ vector map before optional elevation, land cover or richer enrichment gates avai
   1, 5 and 10 km circles, 25 s per-chunk timeout, 6 min total cap) under the same cumulative
   1 GB transfer ledger. Partial chunk completion is labelled truthfully as partial basic
   coverage (`basic_coverage: "partial"` with ready/total counts) and kept distinct from
-  Enhanced readiness (`enhanced_ready`). Verified Enhanced MVT vectors publish atomically
+  Enhanced readiness (`enhanced_ready`). A larger plan such as the 49-chunk
+  20 km Sikkim case remains outside the 25-chunk quick route. Legacy and the
+  regional path retain their own limits. Verified Enhanced MVT vectors publish atomically
   before terrain and land cover; optional terrain/land-cover failures preserve the published
   vector revision and allow stage-aware Retry without re-running vector extraction. Published
   revisions remain immutable so active operator views and historical pins are never broken.

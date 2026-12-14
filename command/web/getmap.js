@@ -609,6 +609,9 @@ const GetMap = (() => {
         detail,
         total: run.total,
         usableMapId: run.usableMapId,
+        basicCoverage: run.basicCoverage,
+        basicChunksReady: run.basicChunksReady,
+        basicChunksTotal: run.basicChunksTotal,
         enhancedReady: false,
       });
     let ledger = manifest.transfer?.received_bytes || 0;
@@ -737,6 +740,25 @@ const GetMap = (() => {
     return { id: run.id, notes, received: parts.reduce((n, p) => n + p.received, 0) };
   }
 
+  function basicCounts(st) {
+    return {
+      basicCoverage: st.basic_coverage,
+      basicChunksReady: st.basic_chunks_ready,
+      basicChunksTotal: st.basic_chunks_total,
+    };
+  }
+
+  async function followBasicCoverage(run, st) {
+    if (!st.basic_chunks_ready) return;
+    Object.assign(run, basicCounts(st));
+    const id = st.basic_map_id || st.usable_map_id;
+    // Refresh only the live radius manifest. Never activate a successor,
+    // reset the camera or replace recorded assets during background work.
+    if (id && activeMapID === id && offlineMap?.plan &&
+        radiusManifest?.chunks.filter((c) => c.vector.status === "complete").length < st.basic_chunks_ready)
+      await loadRadiusManifest(id).catch(() => {});
+  }
+
   async function followLegacy(run, parts, terrainWanted, draw) {
     const signal = run.abort.signal;
     let refreshedForVector = false;
@@ -748,6 +770,7 @@ const GetMap = (() => {
       run.total = st.received_bytes || d.transfer?.received_bytes || run.total || 0;
       if (st.vector_ready && (st.usable_map_id || st.map_id)) {
         run.usableMapId = st.usable_map_id || st.map_id;
+        await followBasicCoverage(run, st);
         if (!refreshedForVector) {
           refreshedForVector = true;
           refreshMaps(activeMapID).catch(() => {});
@@ -864,9 +887,7 @@ const GetMap = (() => {
       if (st.usable_map_id) {
         run.usableMapId = st.usable_map_id;
         run.enhancedReady = !!st.enhanced_ready;
-        run.basicCoverage = st.basic_coverage || run.basicCoverage || null;
-        run.basicChunksReady = st.basic_chunks_ready || run.basicChunksReady || 0;
-        run.basicChunksTotal = st.basic_chunks_total || run.basicChunksTotal || 0;
+        await followBasicCoverage(run, st);
         if (st.usable_map_id !== lastUsable) {
           lastUsable = st.usable_map_id;
           refreshMaps(activeMapID).catch(() => {});
@@ -1021,7 +1042,7 @@ const GetMap = (() => {
           }
           return;
         }
-        if (st.paused_on_restart || st.stage === "paused" || (st.stage === "failed" && st.recoverable)) {
+        if (st.paused_on_restart || st.stage === "paused" || st.stage === "cancelled" || (st.stage === "failed" && st.recoverable)) {
           state.failed = { mode: "enhanced", key: job?.key || keyOf("enhanced", req, {}), request: req, components: {}, id: st.id, message: st.error || "Command restarted while this map was in progress.", diagnostic: st.diagnostic || null, usableMapId: st.usable_map_id || null, enhancedReady: !!st.enhanced_ready, basicCoverage: st.basic_coverage || null, basicChunksReady: st.basic_chunks_ready || 0, basicChunksTotal: st.basic_chunks_total || 0, pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps, total: st.received_bytes || 0 };
           persist();
           showFailure();
@@ -1049,7 +1070,7 @@ const GetMap = (() => {
           state.run = run;
           lock(true);
           primary("Stop download", { primary: false });
-          followLegacy(run, parts, terrainWanted, (detail) => renderProgress(parts, [], { detail, total: run.total, usableMapId: run.usableMapId }))
+          followLegacy(run, parts, terrainWanted, (detail) => renderProgress(parts, [], { detail, total: run.total, usableMapId: run.usableMapId, basicCoverage: run.basicCoverage, basicChunksReady: run.basicChunksReady, basicChunksTotal: run.basicChunksTotal }))
             .then(async (r) => {
               state.run = null;
               persist();
@@ -1059,7 +1080,7 @@ const GetMap = (() => {
             .catch((e) => {
               state.run = null;
               lock(false);
-              state.failed = { mode: "legacy", key: run.key, request: req, components: run.components, id: st.id, message: e.message, usableMapId: e.usableMapId || run.usableMapId || null, pausedOnRestart: !!e.pausedOnRestart, parts, steps: [], total: run.total, stopped: run.abort.signal.aborted };
+              state.failed = { mode: "legacy", key: run.key, request: req, components: run.components, id: st.id, message: e.message, usableMapId: e.usableMapId || run.usableMapId || null, basicCoverage: run.basicCoverage, basicChunksReady: run.basicChunksReady, basicChunksTotal: run.basicChunksTotal, pausedOnRestart: !!e.pausedOnRestart, parts, steps: [], total: run.total, stopped: run.abort.signal.aborted };
               persist();
               showFailure();
             });
@@ -1073,8 +1094,8 @@ const GetMap = (() => {
           }
           return;
         }
-        if (st.paused_on_restart || st.stage === "paused" || (st.stage === "failed" && st.recoverable)) {
-          state.failed = { mode: "legacy", key: job?.key || keyOf("legacy", req, job?.components || {}), request: req, components: job?.components || {}, id: st.id, message: st.error || "Command restarted while this map was in progress.", usableMapId: st.usable_map_id || null, pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps: [], total: st.received_bytes || 0 };
+        if (st.paused_on_restart || st.stage === "paused" || st.stage === "cancelled" || (st.stage === "failed" && st.recoverable)) {
+          state.failed = { mode: "legacy", key: job?.key || keyOf("legacy", req, job?.components || {}), request: req, components: job?.components || {}, id: st.id, message: st.error || "Command restarted while this map was in progress.", usableMapId: st.usable_map_id || null, ...basicCounts(st), pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps: [], total: st.received_bytes || 0 };
           persist();
           showFailure();
           return;

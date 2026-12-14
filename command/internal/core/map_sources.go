@@ -208,20 +208,19 @@ func (s *Store) reuseVector(ctx context.Context, id string, c mapChunk) ([]byte,
 	if db == nil {
 		db = s.db
 	}
-	rows, e := db.QueryContext(ctx, `SELECT vector FROM offline_map_chunks WHERE map_id<>? AND vector IS NOT NULL AND json_extract(vector_evidence,'$.status')='complete' LIMIT 2048`, id)
+	rows, e := db.QueryContext(ctx, `SELECT vector,vector_evidence FROM offline_map_chunks WHERE map_id<>? AND vector IS NOT NULL AND json_valid(vector_evidence) AND json_extract(vector_evidence,'$.status')='complete' LIMIT 2048`, id)
 	if e != nil {
 		return nil, e
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var b []byte
-		if e = rows.Scan(&b); e != nil {
+		var raw string
+		if e = rows.Scan(&b, &raw); e != nil {
 			return nil, e
 		}
-		var v struct {
-			Bounds [4]float64 `json:"requested_bounds"`
-		}
-		if json.Unmarshal(b, &v) == nil && v.Bounds == c.Bounds && validateMap(b) == nil {
+		var ev chunkEvidence
+		if json.Unmarshal([]byte(raw), &ev) == nil && ev.validVector(b, c.Bounds) {
 			return b, nil
 		}
 	}

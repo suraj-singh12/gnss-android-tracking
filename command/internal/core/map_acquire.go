@@ -56,7 +56,23 @@ type prepDiagnostic struct {
 	Attempts      []prepDiagnosticAttempt `json:"attempts,omitempty"`
 }
 
+// Embedded in both status documents with the existing Enhanced JSON keys.
+type basicProgress struct {
+	BasicCoverage    string `json:"basic_coverage,omitempty"`
+	BasicChunksReady int    `json:"basic_chunks_ready,omitempty"`
+	BasicChunksTotal int    `json:"basic_chunks_total,omitempty"`
+}
+
+func coverage(ready, total int) basicProgress {
+	status := "partial"
+	if ready == total && total > 0 {
+		status = "complete"
+	}
+	return basicProgress{status, ready, total}
+}
+
 type legacyJobState struct {
+	basicProgress
 	ID              string                 `json:"id"`
 	Mode            string                 `json:"mode"`
 	Stage           string                 `json:"stage"`
@@ -155,18 +171,21 @@ func (s *Store) stopLegacyAcquisition() {
 
 // ---- durable offline_map_jobs persistence ----
 
-func (s *Store) saveMapJobRecord(id, mode string, payload any) {
+const saveMapJobSQL = `INSERT INTO offline_map_jobs(id,mode,state,updated) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode,state=excluded.state,updated=excluded.updated`
+
+func (s *Store) saveMapJobRecord(id, mode string, payload any) error {
 	if s == nil || s.db == nil || id == "" {
-		return
+		return errors.New("missing map job")
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return
+		return err
 	}
 	now := s.Now().UTC().Format(wireTime)
 	s.mu.Lock()
-	_, _ = s.db.Exec(`INSERT INTO offline_map_jobs(id,mode,state,updated) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode,state=excluded.state,updated=excluded.updated`, id, mode, string(raw), now)
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	_, err = s.db.Exec(saveMapJobSQL, id, mode, string(raw), now)
+	return err
 }
 
 func (s *Store) loadPrepJobRecord(id string) (*prepJobState, error) {
@@ -260,7 +279,7 @@ func (s *Store) markInterruptedMapJobsOnRestart() {
 				st.PausedOnRestart = true
 				st.Recoverable = true
 				if st.UsableMapID != "" {
-					st.Detail = "Command restarted — your verified vector map is ready to open; resume to finish terrain"
+					st.Detail = "Command restarted — your verified vector map is ready to open; resume to finish remaining areas and layers"
 				} else {
 					st.Detail = "Command restarted — verified areas kept; resume to continue"
 				}
@@ -346,7 +365,7 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 		job.mu.Unlock()
 		return
 	}
-	chunks, err := s.mapChunkStatuses(id, j)
+	chunks, err := s.acquisitionChunks(ctx, id, j)
 	if err != nil {
 		job.mu.Lock()
 		job.state.Stage = acquireStageFailed
@@ -362,8 +381,19 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 			break
 		}
 	}
+	ready := 0
+	for _, c := range chunks {
+		if c.Vector.Status == "complete" {
+			ready++
+		}
+	}
 	ledger := j.Transfer.Received
 	job.mu.Lock()
+	job.state.basicProgress = coverage(ready, len(chunks))
+	if ready > 0 {
+		job.state.UsableMapID = id
+		job.state.VectorReady = true
+	}
 	job.state.TerrainWanted = terrainWanted
 	job.state.Received = ledger
 	job.state.Products = map[string]prepProduct{
@@ -481,6 +511,19 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 					job.mu.Unlock()
 				}
 				if err == nil {
+					if layer == "vector" {
+						ready++
+						job.mu.Lock()
+						job.state.UsableMapID = id
+						job.state.VectorReady = true
+						job.state.basicProgress = coverage(ready, len(chunks))
+						job.state.Updated = time.Now().UTC().Format(wireTime)
+						job.mu.Unlock()
+						if err := s.saveMapJobRecord(id, "legacy", job.snapshot()); err != nil {
+							layerErr = err
+							break
+						}
+					}
 					if layer == "vector" && usedOverpass && i < len(todo)-1 {
 						spacing := 10050 * time.Millisecond
 						if p.areaTestInterval > 0 {
@@ -528,6 +571,9 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 			if layerErr != nil {
 				break
 			}
+		}
+		if layerErr == nil {
+			layerErr = ctx.Err()
 		}
 
 		job.mu.Lock()
@@ -643,15 +689,19 @@ func (s *Store) legacyAcquireHTTP(w http.ResponseWriter, r *http.Request, p *map
 		// Prefer currently running in-memory job (Enhanced or Legacy).
 		if ej := currentPrepJob(); ej != nil && ej.owner == s {
 			st := ej.snapshot()
-			transfer, _ := s.transferState(st.ID)
-			respond(w, 200, map[string]any{"mode": "enhanced", "state": st, "transfer": transfer, "active": st.Stage != prepStageComplete && st.Stage != prepStageFailed && st.Stage != prepStageCancelled && st.Stage != acquireStagePaused})
-			return true
+			if st.Stage != prepStageComplete && st.Stage != prepStageFailed && st.Stage != prepStageCancelled && st.Stage != acquireStagePaused {
+				transfer, _ := s.transferState(st.ID)
+				respond(w, 200, map[string]any{"mode": "enhanced", "state": st, "transfer": transfer, "active": true})
+				return true
+			}
 		}
 		if lj := currentLegacyJob(); lj != nil && lj.owner == s {
 			st := lj.snapshot()
-			transfer, _ := s.transferState(st.ID)
-			respond(w, 200, map[string]any{"mode": "legacy", "state": st, "transfer": transfer, "active": st.Stage != acquireStageComplete && st.Stage != acquireStageFailed && st.Stage != acquireStageCancel && st.Stage != acquireStagePaused})
-			return true
+			if st.Stage != acquireStageComplete && st.Stage != acquireStageFailed && st.Stage != acquireStageCancel && st.Stage != acquireStagePaused {
+				transfer, _ := s.transferState(st.ID)
+				respond(w, 200, map[string]any{"mode": "legacy", "state": st, "transfer": transfer, "active": true})
+				return true
+			}
 		}
 		mode, raw, err := s.latestPersistedMapJob("")
 		if err != nil {

@@ -1,0 +1,259 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// Hold the next response until the previous commit is independently visible.
+// No timing threshold or accelerated request rate can make a buffered loop pass.
+func TestMapProgressivePublicationAndRecovery(t *testing.T) {
+	for _, mode := range []string{"enhanced", "legacy"} {
+		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "progress.db")
+			openDB := func() *Store {
+				s, err := Open(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.SetEnhancedMapEnabled(true)
+				s.SweepPrepJobRows()
+				t.Cleanup(func() { s.Close() })
+				return s
+			}
+			s := openDB()
+			if mode == "enhanced" {
+				installFakeActivePrepPack(t, s, "exit 1")
+			}
+			c := mapCircle{Lat: 27.37681, Lon: 88.77247, Radius: 5000}
+			plan, err := planCircle(c)
+			if err != nil || len(plan.Chunks) != 9 {
+				t.Fatalf("plan: %v / %d", err, len(plan.Chunks))
+			}
+			id := canonicalLegacyMapID(c)
+			if mode == "legacy" {
+				if _, err := s.createMapJob(c, nil, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var hits atomic.Int32
+			blocked := make(chan int32, 2)
+			release := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/overpass" {
+					http.Error(w, "catalog outage", 500)
+					return
+				}
+				n := hits.Add(1)
+				if n == 2 || n == 3 {
+					blocked <- n
+					select {
+					case <-release:
+					case <-r.Context().Done():
+						return
+					case <-time.After(15 * time.Second):
+						http.Error(w, "fixture stalled", 500)
+						return
+					}
+				}
+				fmt.Fprintf(w, `{"elements":[{"type":"way","id":%d,"tags":{"highway":"track"},"geometry":[{"lat":27.376,"lon":88.772},{"lat":27.377,"lon":88.773}]}]}`, n)
+			}))
+			defer srv.Close()
+			defer close(release)
+			p := newMapProvider()
+			p.catalog = srv.URL + "/catalog.json"
+			p.overpass = srv.URL + "/overpass"
+			p.areaTestInterval = 10 * time.Millisecond
+			start := func() (<-chan struct{}, context.CancelFunc, string) {
+				w := httptest.NewRecorder()
+				post := func(path string) *http.Request {
+					return httptest.NewRequest("POST", path, strings.NewReader(`{"lat":27.37681,"lon":88.77247,"radius_m":5000,"approved_bytes":1000000000}`))
+				}
+				if mode == "legacy" {
+					if !s.legacyAcquireHTTP(w, post("/local/maps/"+id+"/acquire"), p) || w.Code != 200 {
+						t.Fatal(w.Body.String())
+					}
+					j := currentLegacyJob()
+					return j.done, j.cancel, id
+				}
+				if !s.mapPrepareHTTP(w, post("/local/map-prepare"), p) || w.Code != 200 {
+					t.Fatal(w.Body.String())
+				}
+				j := currentPrepJob()
+				return j.done, j.cancel, j.snapshot().ID
+			}
+			done, cancel, jobID := start()
+			wait := func() {
+				select {
+				case <-done:
+				case <-time.After(10 * time.Second):
+					t.Fatal("job did not finish")
+				}
+			}
+			check := func(n int, want string) {
+				t.Helper()
+				var st basicProgress
+				var usable string
+				if mode == "enhanced" {
+					state, e := s.loadPrepJobRecord(jobID)
+					if e != nil || state == nil {
+						t.Fatalf("missing checkpoint %v", e)
+					}
+					st, usable = state.basicProgress, state.UsableMapID
+				} else {
+					state, e := s.loadLegacyJobRecord(jobID)
+					if e != nil || state == nil {
+						t.Fatalf("missing checkpoint %v", e)
+					}
+					st, usable = state.basicProgress, state.UsableMapID
+				}
+				if usable != id || st.BasicChunksReady != n || st.BasicChunksTotal != 9 || st.BasicCoverage != want {
+					t.Fatalf("wrong durable readiness %q %+v", usable, st)
+				}
+			}
+			var firstKey string
+			for i := 1; i <= 2; i++ {
+				select {
+				case <-blocked:
+				case <-time.After(8 * time.Second):
+					t.Fatal("next request not issued")
+				}
+				check(i, "partial")
+				if i == 1 {
+					if err := s.db.QueryRow("SELECT chunk_key FROM offline_map_chunks WHERE map_id=? AND vector IS NOT NULL", id).Scan(&firstKey); err != nil {
+						t.Fatal(err)
+					}
+					for _, ch := range plan.Chunks {
+						b := ch.Bounds
+						if b[0] <= c.Lon && c.Lon <= b[2] && b[1] <= c.Lat && c.Lat <= b[3] && ch.Key != firstKey {
+							t.Fatalf("first key %s misses centre %s", firstKey, ch.Key)
+						}
+					}
+					rw := httptest.NewRecorder()
+					if !s.mapJobRequest(rw, httptest.NewRequest("GET", "/local/maps/"+id+"/chunks/"+firstKey+"?layer=vector", nil), p) || rw.Code != 200 || validateMap(rw.Body.Bytes()) != nil {
+						t.Fatal("first chunk cannot be opened")
+					}
+					for _, m := range []Message{message(t, 1, 0, 0, 0, 4), emergency(t, 2, 1)} {
+						started := time.Now()
+						ingest(t, s, m)
+						t.Logf("durable %s while next request blocked: %v", m.Type, time.Since(started))
+					}
+					release <- struct{}{}
+				}
+			}
+			before, err := s.transferState(jobID)
+			if err != nil || before.Received == 0 {
+				t.Fatal("missing charges", err)
+			}
+			if mode == "enhanced" {
+				cancel()
+				wait()
+				if st := currentPrepJob().snapshot(); !st.Cancelled || st.Stage != prepStageCancelled {
+					t.Fatalf("fallback lost cancellation: %s", st.Stage)
+				}
+			}
+			// Stop the Legacy worker in flight through Store.Close. Reopen both modes.
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			wait()
+			s = openDB()
+			check(2, "partial")
+			if mode == "legacy" {
+				if st, e := s.loadLegacyJobRecord(jobID); e != nil || !st.PausedOnRestart {
+					t.Fatalf("restart status: %+v %v", st, e)
+				}
+			}
+			// Corrupt one complete body while leaving its evidence intact.
+			if _, err = s.db.Exec("UPDATE offline_map_chunks SET vector=? WHERE map_id=? AND chunk_key=?", []byte("{}"), id, firstKey); err != nil {
+				t.Fatal(err)
+			}
+			done, _, _ = start()
+			wait()
+			check(9, "complete")
+			if hits.Load() != 3+8 {
+				t.Fatalf("retry must request 7 missing and 1 invalid, total calls=%d", hits.Load())
+			}
+			after, err := s.transferState(jobID)
+			if err != nil || after.Allowance != before.Allowance || after.Received <= before.Received {
+				t.Fatalf("ledger before=%+v after=%+v %v", before, after, err)
+			}
+			done, _, _ = start()
+			wait()
+			check(9, "complete")
+			if hits.Load() != 11 {
+				t.Fatal("warm retry downloaded verified chunks")
+			}
+		})
+	}
+}
+
+// A failed checkpoint must not expose a second vector without its matching
+// durable partial count. Retry reuses the first commit and the same ledger.
+func TestMapProgressiveCheckpointFailure(t *testing.T) {
+	s, _, _ := open(t)
+	defer s.Close()
+	plan, err := planCircle(mapCircle{Lat: 27.37681, Lon: 88.77247, Radius: 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		fmt.Fprint(w, `{"elements":[]}`)
+	}))
+	defer server.Close()
+	p := newMapProvider()
+	p.areaTestInterval = time.Millisecond
+	p.overpass = server.URL
+	if _, err := s.db.Exec(`CREATE TRIGGER fail_checkpoint BEFORE UPDATE OF state ON offline_map_jobs
+ WHEN json_extract(NEW.state,'$.basic_chunks_ready')=2 BEGIN SELECT RAISE(ABORT,'checkpoint full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	attempt := func(plan mapPlan) (prepJobState, error) {
+		id, _, err := s.beginPreparationTransfer(preparationRequest{Lat: plan.Request.Lat, Lon: plan.Request.Lon, RadiusM: plan.Request.Radius, ApprovedBytes: mapTransferLimit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		work, err := s.basicWork(context.Background(), plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		j := &prepJob{basic: work, owner: s, state: prepJobState{ID: id}}
+		ctx := context.WithValue(context.Background(), mapBudgetKey{}, &mapBudget{s: s, id: id, fixed: true})
+		err = s.tryFastBasicVector(ctx, p, j, plan, true)
+		return j.snapshot(), err
+	}
+	st, err := attempt(plan)
+	if err == nil || !strings.Contains(err.Error(), "checkpoint full") || st.BasicChunksReady != 1 {
+		t.Fatalf("storage failure: %+v %v", st, err)
+	}
+	w, err := s.basicWork(context.Background(), plan)
+	if err != nil || len(w.missing) != 8 {
+		t.Fatalf("checkpoint rollback: %+v %v", w, err)
+	}
+	saved, err := s.loadPrepJobRecord(st.ID)
+	if err != nil || saved == nil || saved.BasicChunksReady != 1 {
+		t.Fatalf("lost first checkpoint: %+v %v", saved, err)
+	}
+	if _, err = s.db.Exec("DROP TRIGGER fail_checkpoint"); err != nil {
+		t.Fatal(err)
+	}
+	if st, err = attempt(plan); err != nil || st.BasicCoverage != "complete" || requests.Load() != 10 {
+		t.Fatalf("recovery: %+v %v hits=%d", st, err, requests.Load())
+	}
+	wide, err := planCircle(mapCircle{Lat: 27.37681, Lon: 88.77247, Radius: 20000})
+	if err != nil || len(wide.Chunks) != 49 {
+		t.Fatalf("wide plan: %d %v", len(wide.Chunks), err)
+	}
+	if st, err = attempt(wide); err != nil || st.VectorReady || requests.Load() != 10 {
+		t.Fatalf("quick-route limit bypassed: %+v %v", st, err)
+	}
+}
