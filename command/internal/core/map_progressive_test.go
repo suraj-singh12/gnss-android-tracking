@@ -257,3 +257,114 @@ func TestMapProgressiveCheckpointFailure(t *testing.T) {
 		t.Fatalf("quick-route limit bypassed: %+v %v", st, err)
 	}
 }
+
+// Exercise the real preview quota without allocating a 256 MiB fixture.
+// The regional endpoint is a deliberate stop just beyond the preview.
+func TestEnhancedPreviewCapacity(t *testing.T) {
+	for _, fatal := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fatal=%t", fatal), func(t *testing.T) {
+			s, _, _ := open(t)
+			req := preparationRequest{Lat: 27.37681, Lon: 88.77247, RadiusM: 5000, ApprovedBytes: mapTransferLimit}
+			plan, err := planCircle(req.circle())
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, _, err := s.beginPreparationTransfer(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			setup := `CREATE TEMP VIEW offline_map_tiles AS
+				WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<4095)
+				SELECT zeroblob(65536) AS data FROM n`
+			if fatal {
+				// Same error text as the quota, but a real database write failure.
+				setup = `CREATE TRIGGER fail_preview BEFORE UPDATE OF vector ON offline_map_chunks
+					WHEN length(NEW.vector)>65536 BEGIN SELECT RAISE(ABORT,'chunk library storage budget exceeded (256 MiB); previous valid assets retained'); END`
+			}
+			if _, err := s.db.Exec(setup); err != nil {
+				t.Fatal(err)
+			}
+			var chunks, regions atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/region.osm.pbf" {
+					regions.Add(1)
+					http.Error(w, "regional fixture stop", 404)
+					return
+				}
+				if chunks.Add(1) == 1 {
+					fmt.Fprint(w, `{"elements":[]}`)
+					return
+				}
+				fmt.Fprintf(w, `{"elements":[{"id":9,"tags":{"name":"%s"},"geometry":[{"lat":27.37,"lon":88.77},{"lat":27.38,"lon":88.78}]}]}`, strings.Repeat("x", 65536))
+			}))
+			defer srv.Close()
+			p := newMapProvider()
+			p.overpass = srv.URL + "/overpass"
+			p.areaTestInterval = time.Millisecond
+			p.rememberPreparationRegions(plan.Bounds, []preparedRegion{{address: srv.URL + "/region.osm.pbf", file: filepath.Join(t.TempDir(), "region.osm.pbf")}})
+			job := &prepJob{owner: s, state: prepJobState{ID: id}}
+			err = s.prepPipeline(context.Background(), p, job, plan, t.TempDir(), t.TempDir())
+			if err == nil || chunks.Load() != 2 || (regions.Load() > 0) == fatal {
+				t.Fatalf("preview requests=%d regional requests=%d err=%v", chunks.Load(), regions.Load(), err)
+			}
+			if fatal && !strings.Contains(err.Error(), "saving verified basic geography") {
+				t.Fatal(err)
+			}
+			saved, err := s.loadPrepJobRecord(id)
+			if err != nil || saved == nil || saved.UsableMapID != canonicalLegacyMapID(req.circle()) || saved.BasicChunksReady != 1 || saved.BasicCoverage != "partial" {
+				t.Fatalf("lost durable preview: %+v %v", saved, err)
+			}
+			if fatal && saved.BasicPreviewError != "" || !fatal && !strings.Contains(saved.BasicPreviewError, "chunk library storage budget exceeded") {
+				t.Fatalf("wrong preview diagnostic: %q", saved.BasicPreviewError)
+			}
+			t.Logf("preview requests=%d, regional requests=%d, saved=%d/%d, optional failure=%q", chunks.Load(), regions.Load(), saved.BasicChunksReady, saved.BasicChunksTotal, saved.BasicPreviewError)
+			transfer, err := s.transferState(id)
+			if err != nil || transfer.Received < 65536 || transfer.Allowance != mapTransferLimit {
+				t.Fatalf("ledger: %+v %v", transfer, err)
+			}
+		})
+	}
+}
+
+func TestLegacyInterruptedChunkCheckpoint(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := mapCircle{Lat: 27.37681, Lon: 88.77247, Radius: 5000}
+	m, err := s.createMapJob(c, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planCircle(c)
+	if err != nil || len(plan.Chunks) != 9 {
+		t.Fatalf("plan: %v / %d", err, len(plan.Chunks))
+	}
+	// Simulate process loss between the body commit and job snapshot.
+	if err = s.saveMapJobRecord(m.ID, "legacy", legacyJobState{ID: m.ID, MapID: m.ID, Mode: "legacy", Stage: acquireStageVector}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range plan.Chunks[:2] {
+		b := mustJSON(map[string]any{"type": "FeatureCollection", "features": []any{}, "requested_bounds": ch.Bounds, "acquisition": "complete"})
+		if err = s.writeChunk(context.Background(), m.ID, ch.Key, "vector", b, chunkEvidence{Status: "complete", Bytes: len(b)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = s.db.Exec("UPDATE offline_map_chunks SET vector=? WHERE map_id=? AND chunk_key=?", []byte("{}"), m.ID, plan.Chunks[1].Key); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.SweepPrepJobRows()
+	st, err := s.loadLegacyJobRecord(m.ID)
+	if err != nil || st == nil || !st.PausedOnRestart || !st.VectorReady || st.UsableMapID != m.ID || st.basicProgress != coverage(1, 9) {
+		t.Fatalf("restart: %+v %v", st, err)
+	}
+}

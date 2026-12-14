@@ -61,6 +61,7 @@ type prepJobState struct {
 	UsableMapID string `json:"usable_map_id,omitempty"`
 	BasicMapID  string `json:"basic_map_id,omitempty"`
 	basicProgress
+	BasicPreviewError    string            `json:"basic_preview_error,omitempty"`
 	VectorReady          bool              `json:"vector_ready,omitempty"`
 	EnhancedReady        bool              `json:"enhanced_ready,omitempty"`
 	Missing              []string          `json:"missing,omitempty"`
@@ -1537,6 +1538,8 @@ func (st *prepJobState) basicReady(id string, ready, total int) {
 	st.Updated = time.Now().UTC().Format(wireTime)
 }
 
+var errPreviewSlot = errors.New("map library capacity reserved for Enhanced publication")
+
 // tryFastBasicVector runs in the existing Enhanced job under its original
 // transfer ledger. Provider gaps leave Enhanced free to proceed. Never issue
 // the same request twice through both preview and recovery in one attempt.
@@ -1558,7 +1561,7 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, job *pre
 			return err
 		}
 		if count >= maxExisting {
-			return nil
+			return errPreviewSlot
 		}
 	}
 	w.attempted = true
@@ -1641,7 +1644,7 @@ func (s *Store) publishBasicChunk(ctx context.Context, plan mapPlan, id string, 
 			return err
 		}
 		if count >= maxExisting {
-			return errors.New("map library capacity reserved for Enhanced publication")
+			return errPreviewSlot
 		}
 		m := s.radiusMapRecord(plan, id, len(doc))
 		if _, err := tx.ExecContext(ctx, `INSERT INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, m.ID, m.Source, doc, m.Created); err != nil {
@@ -1946,7 +1949,21 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		if (needsRegionalDownload || basic.exists) && len(basic.missing) > 0 {
 			job.set(prepStageDownload, "acquiring missing basic vector areas")
 			if err := s.tryFastBasicVector(ctx, p, job, plan, true); err != nil {
-				return err
+				// A GeoJSON preview can exceed the library quota even when
+				// the indexed Enhanced revision fits. Never suppress I/O,
+				// integrity or cancellation errors as optional capacity.
+				if !errors.Is(err, errChunkCapacity) && !errors.Is(err, errPreviewSlot) {
+					return err
+				}
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				job.mu.Lock()
+				job.state.BasicPreviewError = err.Error()
+				job.mu.Unlock()
+				if err := s.saveMapJobRecord(id, "enhanced", job.snapshot()); err != nil {
+					return err
+				}
 			}
 		}
 

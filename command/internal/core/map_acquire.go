@@ -223,9 +223,9 @@ func (s *Store) loadLegacyJobRecord(id string) (*legacyJobState, error) {
 // operator sees truthful recovery state and retains any already-published map.
 func (s *Store) markInterruptedMapJobsOnRestart() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	rows, err := s.db.Query(`SELECT id,mode,state FROM offline_map_jobs`)
 	if err != nil {
+		s.mu.Unlock()
 		return
 	}
 	type row struct{ id, mode, state string }
@@ -237,6 +237,7 @@ func (s *Store) markInterruptedMapJobsOnRestart() {
 		}
 	}
 	rows.Close()
+	s.mu.Unlock()
 	now := s.Now().UTC().Format(wireTime)
 	for _, item := range items {
 		if item.mode == "enhanced" {
@@ -261,7 +262,7 @@ func (s *Store) markInterruptedMapJobsOnRestart() {
 				}
 				st.Error = "Command restarted before all layers finished — verified data was kept"
 				st.Updated = now
-				_, _ = s.db.Exec(`UPDATE offline_map_jobs SET state=?,updated=? WHERE id=?`, string(mustJSON(st)), now, item.id)
+				_ = s.saveMapJobRecord(item.id, item.mode, st)
 			}
 		} else if item.mode == "legacy" {
 			var st legacyJobState
@@ -278,6 +279,15 @@ func (s *Store) markInterruptedMapJobsOnRestart() {
 				st.Stage = acquireStagePaused
 				st.PausedOnRestart = true
 				st.Recoverable = true
+				// A Legacy body can commit just before process loss and
+				// before the following status save. Recheck actual bodies.
+				st.setVectorCoverage(item.id, 0, 0)
+				if j, err := s.readMapJob(item.id); err == nil {
+					st.Received = j.Transfer.Received
+					if chunks, err := s.acquisitionChunks(context.Background(), item.id, j); err == nil {
+						st.setVectorCoverage(item.id, verifiedVectorCount(chunks), len(chunks))
+					}
+				}
 				if st.UsableMapID != "" {
 					st.Detail = "Command restarted — your verified vector map is ready to open; resume to finish remaining areas and layers"
 				} else {
@@ -285,7 +295,7 @@ func (s *Store) markInterruptedMapJobsOnRestart() {
 				}
 				st.Error = "Command restarted before all areas finished — verified areas were kept"
 				st.Updated = now
-				_, _ = s.db.Exec(`UPDATE offline_map_jobs SET state=?,updated=? WHERE id=?`, string(mustJSON(st)), now, item.id)
+				_ = s.saveMapJobRecord(item.id, item.mode, st)
 			}
 		}
 	}
@@ -352,6 +362,25 @@ func (s *Store) isStopping() bool {
 	}
 }
 
+func verifiedVectorCount(chunks []chunkStatus) int {
+	ready := 0
+	for _, c := range chunks {
+		if c.Vector.Status == "complete" {
+			ready++
+		}
+	}
+	return ready
+}
+
+func (st *legacyJobState) setVectorCoverage(id string, ready, total int) {
+	st.basicProgress = coverage(ready, total)
+	st.VectorReady = ready > 0
+	st.UsableMapID = ""
+	if st.VectorReady {
+		st.UsableMapID = id
+	}
+}
+
 func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob, id string) {
 	defer func() {
 		s.saveMapJobRecord(id, "legacy", job.snapshot())
@@ -381,19 +410,10 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 			break
 		}
 	}
-	ready := 0
-	for _, c := range chunks {
-		if c.Vector.Status == "complete" {
-			ready++
-		}
-	}
+	ready := verifiedVectorCount(chunks)
 	ledger := j.Transfer.Received
 	job.mu.Lock()
-	job.state.basicProgress = coverage(ready, len(chunks))
-	if ready > 0 {
-		job.state.UsableMapID = id
-		job.state.VectorReady = true
-	}
+	job.state.setVectorCoverage(id, ready, len(chunks))
 	job.state.TerrainWanted = terrainWanted
 	job.state.Received = ledger
 	job.state.Products = map[string]prepProduct{
@@ -514,9 +534,7 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 					if layer == "vector" {
 						ready++
 						job.mu.Lock()
-						job.state.UsableMapID = id
-						job.state.VectorReady = true
-						job.state.basicProgress = coverage(ready, len(chunks))
+						job.state.setVectorCoverage(id, ready, len(chunks))
 						job.state.Updated = time.Now().UTC().Format(wireTime)
 						job.mu.Unlock()
 						if err := s.saveMapJobRecord(id, "legacy", job.snapshot()); err != nil {

@@ -81,6 +81,9 @@ vector map before optional elevation, land cover or richer enrichment gates avai
   `POST /local/maps/{id}/acquire-cancel` and `GET /local/map-acquisition-active`
   (with chunk-level compatibility retained). Enhanced jobs continue to run in Command
   via `/local/map-prepare*`. Closing or reloading the browser does not stop active work.
+  The dashboard follows the active Command job in either mode before offering an
+  older stopped job. On restart, Command rechecks interrupted Legacy vector
+  coverage against saved chunks even if the last progress update was lost.
 - **Durable restart recovery:** Active and failed job states are persisted in
   `offline_map_jobs`. On Command restart (`SweepPrepJobRows`), interrupted jobs are
   marked `paused` (`paused_on_restart: true`) with all verified outputs preserved; the
@@ -99,7 +102,10 @@ vector map before optional elevation, land cover or richer enrichment gates avai
   1 GB transfer ledger. Partial chunk completion is labelled truthfully as partial basic
   coverage (`basic_coverage: "partial"` with ready/total counts) and kept distinct from
   Enhanced readiness (`enhanced_ready`). A larger plan such as the 49-chunk
-  20 km Sikkim case remains outside the 25-chunk quick route. Legacy and the
+  20 km Sikkim case remains outside the 25-chunk quick route. If the optional
+  basic preview reaches the library quota, Command keeps committed areas and
+  records `basic_preview_error`. Enhanced preparation continues under its own
+  admission checks. Disk and database errors still stop preparation. Legacy and the
   regional path retain their own limits. Verified Enhanced MVT vectors publish atomically
   before terrain and land cover; optional terrain/land-cover failures preserve the published
   vector revision and allow stage-aware Retry without re-running vector extraction. Published

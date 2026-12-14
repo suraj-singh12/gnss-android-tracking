@@ -17,6 +17,8 @@ import (
 
 const mapAssetBudget = 256 * 1024 * 1024
 
+var errChunkCapacity = errors.New("chunk library storage budget exceeded (256 MiB); previous valid assets retained")
+
 type mapJob struct {
 	Transfer    mapTransfer     `json:"transfer,omitempty"`
 	SourceID    string          `json:"source_id,omitempty"`
@@ -278,7 +280,7 @@ func writeMapChunk(ctx context.Context, tx *sql.Tx, mapID, key, column string, b
 			return err
 		}
 		if total+len(b) > mapAssetBudget {
-			return errors.New("chunk library storage budget exceeded (256 MiB); previous valid assets retained")
+			return errChunkCapacity
 		}
 	}
 	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO offline_map_chunks(map_id,chunk_key) VALUES(?,?)`, mapID, key)
