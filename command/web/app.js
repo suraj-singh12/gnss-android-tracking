@@ -3975,6 +3975,7 @@ function initializeMapModal() {
     ["Custom", null],
   ]) {
     const b = el("button", label);
+    b.dataset.radiusM = value ?? "";
     b.setAttribute("aria-pressed", "false");
     b.onclick = () => {
       for (const x of presets.children)

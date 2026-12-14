@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
 
 const mapAssetBudget = 256 * 1024 * 1024
+
+var errChunkCapacity = errors.New("chunk library storage budget exceeded (256 MiB); previous valid assets retained")
 
 type mapJob struct {
 	Transfer    mapTransfer     `json:"transfer,omitempty"`
@@ -26,6 +29,7 @@ type mapJob struct {
 	Attribution string          `json:"attribution"`
 }
 type chunkEvidence struct {
+	VectorSHA             string             `json:"vector_sha256,omitempty"`
 	Reused                bool               `json:"reused_verified_product,omitempty"`
 	SourceAttempts        []mapSourceAttempt `json:"source_attempts,omitempty"`
 	SourceAttemptsOmitted int                `json:"source_attempts_omitted,omitempty"`
@@ -181,7 +185,7 @@ func (s *Store) mapChunkStatuses(id string, j mapJob) ([]chunkStatus, error) {
 			return nil, errors.New("stored chunk outside requested plan")
 		}
 		if err = json.Unmarshal([]byte(v), &result[i].Vector); err != nil {
-			return nil, err
+			result[i].Vector = chunkEvidence{Status: "invalid vector evidence; retry safely"}
 		}
 		if err = json.Unmarshal([]byte(t), &result[i].Terrain); err != nil {
 			return nil, err
@@ -189,10 +193,67 @@ func (s *Store) mapChunkStatuses(id string, j mapJob) ([]chunkStatus, error) {
 	}
 	return result, rows.Err()
 }
+
+// Both background routes resume from the same Format 1 chunk evidence. Read
+// one body at a time, outside the writer lock, only when starting an attempt.
+// A "complete" flag alone cannot authorize reuse of damaged bytes.
+func (s *Store) acquisitionChunks(ctx context.Context, id string, j mapJob) ([]chunkStatus, error) {
+	chunks, err := s.mapChunkStatuses(id, j)
+	if err != nil {
+		return nil, err
+	}
+	db := s.viewDB
+	if db == nil {
+		db = s.db
+	}
+	for i := range chunks {
+		c := &chunks[i]
+		if c.Vector.Status != "complete" {
+			continue
+		}
+		var data []byte
+		err = db.QueryRowContext(ctx, "SELECT vector FROM offline_map_chunks WHERE map_id=? AND chunk_key=?", id, c.Key).Scan(&data)
+		if err != nil {
+			return nil, err
+		}
+		if c.Vector.validVector(data, c.Bounds) {
+			continue
+		}
+		c.Vector.Status = "invalid vector; retry safely"
+		if err := s.writeChunk(ctx, id, c.Key, "vector", nil, c.Vector); err != nil {
+			return nil, err
+		}
+	}
+	// Use the nearest envelope first, including across the antimeridian.
+	center := j.Plan.Request
+	distance := func(c chunkStatus) float64 {
+		b := c.Bounds
+		dx := math.Max(0, math.Abs(wrapLongitude((b[0]+b[2])/2-center.Lon))-(b[2]-b[0])/2) * math.Cos(center.Lat*math.Pi/180)
+		dy := math.Max(0, math.Abs((b[1]+b[3])/2-center.Lat)-(b[3]-b[1])/2)
+		return dx*dx + dy*dy
+	}
+	sort.SliceStable(chunks, func(i, j int) bool { return distance(chunks[i]) < distance(chunks[j]) })
+	return chunks, nil
+}
+
+func (e chunkEvidence) validVector(data []byte, bounds [4]float64) bool {
+	// Pre-#124 chunks have no digest. Keep the existing package checks for them.
+	if e.Status != "complete" || e.Bytes != len(data) || len(data) > mapLimit || (e.VectorSHA != "" && e.VectorSHA != shaMap(data)) {
+		return false
+	}
+	var v struct {
+		Bounds      [4]float64 `json:"requested_bounds"`
+		Acquisition string     `json:"acquisition"`
+	}
+	return json.Unmarshal(data, &v) == nil && v.Bounds == bounds && v.Acquisition == "complete" && validateMap(data) == nil
+}
+
 func (s *Store) writeChunk(ctx context.Context, mapID, key, layer string, b []byte, e chunkEvidence) error {
 	column := "vector"
 	if layer == "terrain" {
 		column = "terrain"
+	} else if len(b) > 0 {
+		e.VectorSHA = shaMap(b)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -219,7 +280,7 @@ func writeMapChunk(ctx context.Context, tx *sql.Tx, mapID, key, column string, b
 			return err
 		}
 		if total+len(b) > mapAssetBudget {
-			return errors.New("chunk library storage budget exceeded (256 MiB); previous valid assets retained")
+			return errChunkCapacity
 		}
 	}
 	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO offline_map_chunks(map_id,chunk_key) VALUES(?,?)`, mapID, key)
@@ -264,7 +325,10 @@ func (s *Store) acquireMapChunk(ctx context.Context, p *mapProvider, id, key, la
 	}
 	if err == nil {
 		if err = json.Unmarshal([]byte(evidence), &previous); err != nil {
-			return err
+			if layer != "vector" {
+				return err
+			}
+			previous = chunkEvidence{}
 		}
 	}
 	if previous.Status == "complete" {

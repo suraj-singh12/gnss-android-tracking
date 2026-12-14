@@ -372,6 +372,15 @@ installation. Retry and restart retain the body bytes charged to the original
 approval. Local processing shows a stage and publication replaces hidden staging
 state transactionally. Legacy mode remains the default.
 
+For #124, Legacy and the Enhanced basic fallback reconcile the canonical
+Format 1 plan with saved vector evidence before starting an attempt. Check
+the envelope, acquisition status, byte count, GeoJSON and SHA-256 when present.
+Fetch missing or invalid areas centre first. Enhanced commits the first map
+row, vector and Open map checkpoint in one transaction, then commits each
+remaining vector and checkpoint before the next request. The basic fallback
+charges the Enhanced job ledger. A partial radius is independent of published
+Format 2 revisions and of previously captured presentation assets.
+
 The estimate and preparation use the same regional planner. It tests the
 publisher footprint against the requested rectangle and 0.02° processing halo,
 then compares verified cached inputs and remaining transfer. A bounded pair can

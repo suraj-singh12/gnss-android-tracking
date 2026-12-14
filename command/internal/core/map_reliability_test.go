@@ -570,8 +570,10 @@ func TestBasicFallbackFirstChunkPublicationIsAtomic(t *testing.T) {
 	}
 	id := canonicalLegacyMapID(plan.Request)
 	publish := func() error {
-		return s.publishFirstBasicChunk(context.Background(), plan, id, 63, plan.Chunks[0].Key,
-			[]byte(`{"type":"FeatureCollection","features":[]}`), chunkEvidence{Status: "complete"})
+		b := mustJSON(map[string]any{"type": "FeatureCollection", "features": []any{}, "requested_bounds": plan.Chunks[0].Bounds, "acquisition": "complete"})
+		next := prepJobState{ID: "prep-test"}
+		next.basicReady(id, 1, 1)
+		return s.publishBasicChunk(context.Background(), plan, id, true, 63, plan.Chunks[0].Key, b, chunkEvidence{Status: "complete", Bytes: len(b)}, next)
 	}
 	if _, err := s.db.Exec(`CREATE TRIGGER fail_vector_write BEFORE UPDATE OF vector ON offline_map_chunks BEGIN SELECT RAISE(ABORT, 'fixture write error'); END`); err != nil {
 		t.Fatal(err)
@@ -598,7 +600,7 @@ func TestBasicFallbackFirstChunkPublicationIsAtomic(t *testing.T) {
 	if err := publish(); err != nil {
 		t.Fatalf("first chunk could not publish on retry: %v", err)
 	}
-	if got, ok := s.findReusableBasicVector(plan); !ok || !got.Complete {
+	if got, err := s.basicWork(context.Background(), plan); err != nil || len(got.missing) != 0 {
 		t.Fatalf("expected a reusable complete map after retry, got %+v", got)
 	}
 }

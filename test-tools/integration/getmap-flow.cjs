@@ -298,10 +298,104 @@ async function legacy(context) {
   await stop();
 }
 
+// A fresh dashboard must follow the running worker even when the other
+// mode has a recoverable job. Stop must reach only that worker.
+async function restoreAcrossModes(base) {
+  const page = await browser.newPage();
+  const legacy = { id: "radius-current", centre: [88.77, 27.37], radius_m: 10000, stage: "Downloading", detail: "area 3 of 16",
+    products: { vector: { state: "active", received_bytes: 1024 } },
+    vector_ready: true, usable_map_id: "radius-current", basic_coverage: "partial", basic_chunks_ready: 2, basic_chunks_total: 16 };
+  const enhanced = { id: "prep-old", centre: [88.81, 27.38], radius_m: 1000, stage: "cancelled", error: "stopped" };
+  let current = { active: true, mode: "legacy", state: legacy };
+  const stops = [];
+  await page.route("**/local/map-acquisition-active", r => r.fulfill({ json: current }));
+  await page.route("**/local/map-prepare-status", r => r.fulfill({ json: { state: enhanced } }));
+  await page.route("**/local/maps/radius-current/acquire-status", r => r.fulfill({ json: { state: legacy } }));
+  await page.route("**/local/**/*-cancel", r => {
+    stops.push(new URL(r.request().url()).pathname);
+    return r.fulfill({ json: { cancelled: true } });
+  });
+  await page.goto(base);
+  await page.waitForFunction(() => GetMap.busy || GetMap.failed);
+  assert.equal(await page.evaluate(() => GetMap.runId), legacy.id);
+  await menuAction(page, "open-map");
+  await page.locator("#tab-map-preparation").click();
+  const button = page.locator("#download-map");
+  assert.equal(await button.innerText(), "Stop download");
+  await page.getByText(/2 of 16 areas verified/).waitFor({timeout: 5000});
+  const progress = await page.locator("#getmap-status").innerText();
+  assert.match(progress, /area 3 of 16/);
+  assert.doesNotMatch(progress, /of 0 MB|estimate was|needs more than estimated/);
+  assert.equal(await page.locator('.map-radius-presets [aria-pressed="true"]').innerText(), "10 km");
+  assert.equal(await page.locator("#prep-use-legacy").isChecked(), true);
+  await Promise.all([page.waitForResponse("**/acquire-cancel"), button.click()]);
+  await page.waitForFunction(() => GetMap.failed?.id === "radius-current");
+  assert.equal(await button.innerText(), "Retry");
+  assert.deepEqual(stops, ["/local/maps/radius-current/acquire-cancel"]);
+
+  // An active Enhanced job also wins over this tab's stale stopped Legacy record.
+  enhanced.stage = "Downloading";
+  current = { active: true, mode: "enhanced", state: enhanced };
+  await page.reload();
+  await page.waitForFunction(() => GetMap.busy || GetMap.failed);
+  assert.equal(await page.evaluate(() => GetMap.runId), enhanced.id);
+  assert.equal(await page.locator("#map-radius").inputValue(), "1000");
+  await page.evaluate(() => GetMap.stop());
+  assert.deepEqual(stops, ["/local/maps/radius-current/acquire-cancel", "/local/map-prepare-cancel"]);
+
+  await page.evaluate(() => localStorage.clear());
+  legacy.stage = "paused";
+  enhanced.stage = "cancelled";
+  current = { active: false, mode: "legacy", state: legacy };
+  await page.reload();
+  await page.waitForFunction(() => GetMap.failed);
+  assert.equal(await page.evaluate(() => GetMap.runId), legacy.id);
+  assert.equal(await button.textContent(), "Resume");
+  await page.route("**/local/maps/radius-current/manifest", r => r.fulfill({ json: { transfer: { approved_bytes: 1e9 } } }));
+  await page.route("**/local/maps/radius-current/acquire", r => r.fulfill({ json: { started: true } }));
+  await menuAction(page, "open-map");
+  await page.locator("#tab-map-preparation").click();
+  await Promise.all([page.waitForResponse("**/maps/radius-current/acquire"), button.click()]);
+  assert.equal(await button.innerText(), "Stop download");
+  await page.close();
+
+  // A completed Legacy job leaves no active selection. An older stopped
+  // Enhanced job still has its own recovery endpoint.
+  current = { state: "none" };
+  const idle = await browser.newPage();
+  await idle.route("**/local/map-acquisition-active", r => r.fulfill({ json: current }));
+  await idle.route("**/local/map-prepare-status", r => r.fulfill({ json: { state: enhanced } }));
+  await idle.goto(base);
+  await idle.waitForFunction(() => GetMap.failed, null, { timeout: 5000 });
+  assert.equal(await idle.evaluate(() => GetMap.runId), enhanced.id);
+  assert.equal(await idle.locator("#download-map").textContent(), "Retry");
+  for (const [mode, st] of [["legacy", legacy], ["enhanced", enhanced]]) {
+    for (const [stage, recoverable, action] of [
+      ["paused", false, "Resume"], ["cancelled", false, "Retry"], ["failed", true, "Retry"],
+      ["failed", false, null], ["complete", false, null],
+    ]) {
+      current = { mode, active: false, state: { ...st, stage, recoverable } };
+      await idle.evaluate(async () => {
+        GetMap.reset(true);
+        localStorage.removeItem("gnss-getmap-last");
+        await GetMap.restore();
+      });
+      assert.equal(await idle.evaluate(() => GetMap.busy), false);
+      assert.equal(await idle.evaluate(() => GetMap.runId), action ? st.id : null);
+      if (action) {
+        assert.equal(await idle.locator("#download-map").textContent(), action);
+        assert.equal(await idle.locator("#prep-use-legacy").isChecked(), mode === "legacy");
+      }
+    }
+  }
+  await idle.close();
+}
+
 async function enhanced(context) {
   const data = path.join(work, "enhanced");
   fs.mkdirSync(data);
   const base = await launch(true, data);
+  await restoreAcrossModes(base);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
