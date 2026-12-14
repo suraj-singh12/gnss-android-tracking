@@ -307,9 +307,9 @@ func (s *Store) latestPersistedMapJob(modeFilter string) (string, json.RawMessag
 	var mode, raw string
 	var err error
 	if modeFilter != "" {
-		err = s.db.QueryRow(`SELECT mode,state FROM offline_map_jobs WHERE mode=? ORDER BY updated DESC LIMIT 1`, modeFilter).Scan(&mode, &raw)
+		err = s.db.QueryRow(`SELECT mode,state FROM offline_map_jobs WHERE mode=? ORDER BY updated DESC,rowid DESC LIMIT 1`, modeFilter).Scan(&mode, &raw)
 	} else {
-		err = s.db.QueryRow(`SELECT mode,state FROM offline_map_jobs ORDER BY updated DESC LIMIT 1`).Scan(&mode, &raw)
+		err = s.db.QueryRow(`SELECT mode,state FROM offline_map_jobs ORDER BY updated DESC,rowid DESC LIMIT 1`).Scan(&mode, &raw)
 	}
 	if err != nil {
 		return "", nil, err
@@ -721,22 +721,37 @@ func (s *Store) legacyAcquireHTTP(w http.ResponseWriter, r *http.Request, p *map
 				return true
 			}
 		}
-		mode, raw, err := s.latestPersistedMapJob("")
-		if err != nil {
-			respond(w, 200, map[string]any{"state": "none"})
-			return true
+		// Only the latest record per enabled mode can be restored. A
+		// completion supersedes its own history, not the other mode's Retry.
+		filter := ""
+		if !s.enhancedMapEnabled() {
+			filter = "legacy"
 		}
-		var meta struct {
-			ID    string `json:"id"`
-			Stage string `json:"stage"`
+		for {
+			mode, raw, err := s.latestPersistedMapJob(filter)
+			if err != nil {
+				break
+			}
+			var meta struct {
+				ID          string `json:"id"`
+				Stage       string `json:"stage"`
+				Recoverable bool   `json:"recoverable"`
+			}
+			if json.Unmarshal(raw, &meta) == nil && meta.ID != "" &&
+				(meta.Stage == acquireStagePaused || meta.Stage == acquireStageCancel || (meta.Stage == acquireStageFailed && meta.Recoverable)) {
+				transfer, _ := s.transferState(meta.ID)
+				respond(w, 200, map[string]any{"mode": mode, "state": raw, "transfer": transfer, "active": false})
+				return true
+			}
+			if filter != "" {
+				break
+			}
+			filter = "legacy"
+			if mode == "legacy" {
+				filter = "enhanced"
+			}
 		}
-		_ = json.Unmarshal(raw, &meta)
-		if meta.Stage == prepStageComplete || meta.Stage == acquireStageComplete {
-			respond(w, 200, map[string]any{"state": "none"})
-			return true
-		}
-		transfer, _ := s.transferState(meta.ID)
-		respond(w, 200, map[string]any{"mode": mode, "state": raw, "transfer": transfer, "active": false})
+		respond(w, 200, map[string]any{"state": "none"})
 		return true
 	}
 

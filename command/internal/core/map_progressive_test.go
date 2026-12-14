@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -367,4 +368,95 @@ func TestLegacyInterruptedChunkCheckpoint(t *testing.T) {
 	if err != nil || st == nil || !st.PausedOnRestart || !st.VectorReady || st.UsableMapID != m.ID || st.basicProgress != coverage(1, 9) {
 		t.Fatalf("restart: %+v %v", st, err)
 	}
+}
+
+// The newest job in each mode owns that mode's recovery state. Completion
+// supersedes its own older attempts, without hiding the other mode's work.
+func TestMapRecoveryPrecedence(t *testing.T) {
+	s, _, _ := open(t)
+	s.SetEnhancedMapEnabled(true)
+	save := func(t *testing.T, mode, id, stage string, order int) {
+		t.Helper()
+		raw := mustJSON(map[string]any{"id": id, "mode": mode, "stage": strings.TrimSuffix(stage, "-final"), "recoverable": stage == "failed"})
+		if _, err := s.db.Exec(saveMapJobSQL, id, mode, string(raw), fmt.Sprintf("2026-12-14T09:00:%02dZ", order)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(t *testing.T, want string, active bool) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		s.legacyAcquireHTTP(w, httptest.NewRequest("GET", "/local/map-acquisition-active", nil), nil)
+		var result struct {
+			Mode   string
+			Active bool
+			State  json.RawMessage
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || result.Active != active {
+			t.Fatalf("unexpected status: %s", w.Body)
+		}
+		var st struct{ ID string }
+		if string(result.State) != `"none"` {
+			if err := json.Unmarshal(result.State, &st); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if result.Mode != want || st.ID != want {
+			t.Fatalf("want %q, got %s", want, w.Body)
+		}
+	}
+	check(t, "", false)
+	stages := []string{"complete", "cancelled", "paused", "failed", "failed-final"}
+	for _, newer := range []string{"legacy", "enhanced"} {
+		older := "legacy"
+		if newer == "legacy" {
+			older = "enhanced"
+		}
+		save(t, newer, "superseded-"+newer, "paused", 0)
+		for _, first := range stages {
+			for _, second := range stages {
+				t.Run(older+"-"+first+"/"+newer+"-"+second, func(t *testing.T) {
+					save(t, older, older, first, 1)
+					save(t, newer, newer, second, 2)
+					want := newer
+					if second == "complete" || second == "failed-final" {
+						want = older
+						if first == "complete" || first == "failed-final" {
+							want = ""
+						}
+					}
+					check(t, want, false)
+				})
+			}
+		}
+	}
+	// A live worker beats every persisted outcome in the other mode.
+	for _, mode := range []string{"legacy", "enhanced"} {
+		t.Run(mode+"-active", func(t *testing.T) {
+			other := "legacy"
+			if mode == "legacy" {
+				other = "enhanced"
+				legacyJobs.Lock()
+				old := legacyJobs.job
+				legacyJobs.job = &legacyJob{owner: s, state: legacyJobState{ID: mode, Stage: acquireStageVector}}
+				legacyJobs.Unlock()
+				defer func() { legacyJobs.Lock(); legacyJobs.job = old; legacyJobs.Unlock() }()
+			} else {
+				prepJobs.Lock()
+				old := prepJobs.job
+				prepJobs.job = &prepJob{owner: s, state: prepJobState{ID: mode, Stage: prepStageDownload}}
+				prepJobs.Unlock()
+				defer func() { prepJobs.Lock(); prepJobs.job = old; prepJobs.Unlock() }()
+			}
+			for _, stage := range stages {
+				t.Run(other+"-"+stage, func(t *testing.T) {
+					save(t, other, other, stage, 3)
+					check(t, mode, true)
+				})
+			}
+		})
+	}
+	s.SetEnhancedMapEnabled(false)
+	save(t, "legacy", "legacy", "paused", 1)
+	save(t, "enhanced", "enhanced", "cancelled", 2)
+	check(t, "legacy", false)
 }

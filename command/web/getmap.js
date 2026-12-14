@@ -986,7 +986,24 @@ const GetMap = (() => {
     if (current?.active && (last?.running?.mode !== current.mode || last?.running?.id !== current.state.id))
       last = null;
     const job = last?.failed || last?.running || null;
-    const selected = current?.active || !job ? current : null;
+    let isEnhanced = typeof enhancedPrep === "object" && enhancedPrep.capable === true;
+    const needEnhanced = job ? job.mode === "enhanced" : current?.mode === "enhanced" || current?.state === "none";
+    if (!current?.active && needEnhanced && typeof enhancedPrep === "object" && enhancedPrep.capable === undefined) {
+      const cap = await fetch("/local/enhanced-map-capability")
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}));
+      isEnhanced = !!cap.enabled;
+    }
+    let selected = current?.active || !job ? current : null;
+    // An empty cross-mode response can follow a Legacy completion.
+    // Preserve Enhanced recovery via its independent status endpoint.
+    if (!job && !current?.active && isEnhanced && current?.state === "none") {
+      const { state: previous } = await fetch("/local/map-prepare-status")
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}));
+      if (previous?.id && (previous.stage === "cancelled" || previous.stage === "paused" || (previous.stage === "failed" && previous.recoverable)))
+        selected = { mode: "enhanced", state: previous };
+    }
     const mode = selected?.mode || last?.running?.mode;
     const request = job?.request || (selected?.state?.centre && {
       lat: selected.state.centre[1], lon: selected.state.centre[0], radius_m: selected.state.radius_m,
@@ -1003,13 +1020,6 @@ const GetMap = (() => {
       $("radius-fields").hidden = !!preset;
       $("prep-use-legacy").checked = (mode || job?.mode) === "legacy";
       updatePrepMode();
-    }
-    let isEnhanced = typeof enhancedPrep === "object" && enhancedPrep.capable === true;
-    if (mode === "enhanced" && !current?.active && typeof enhancedPrep === "object" && enhancedPrep.capable === undefined) {
-      const cap = await fetch("/local/enhanced-map-capability")
-        .then((r) => (r.ok ? r.json() : {}))
-        .catch(() => ({}));
-      isEnhanced = !!cap.enabled;
     }
     if (mode === "enhanced" && (current?.active || isEnhanced)) {
       const d = selected || await (await fetch("/local/map-prepare-status")).json().catch(() => ({}));

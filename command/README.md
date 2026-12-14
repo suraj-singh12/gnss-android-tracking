@@ -81,8 +81,11 @@ vector map before optional elevation, land cover or richer enrichment gates avai
   `POST /local/maps/{id}/acquire-cancel` and `GET /local/map-acquisition-active`
   (with chunk-level compatibility retained). Enhanced jobs continue to run in Command
   via `/local/map-prepare*`. Closing or reloading the browser does not stop active work.
-  The dashboard follows the active Command job in either mode before offering an
-  older stopped job. On restart, Command rechecks interrupted Legacy vector
+  The dashboard follows the active Command job in either mode first. A fresh
+  dashboard with no active worker considers the latest job per enabled mode.
+  It offers Resume for a paused job or Retry for a cancelled or recoverable
+  failed job, preferring the more recent eligible job. A completion supersedes
+  earlier attempts in its own mode only. On restart, Command rechecks interrupted Legacy vector
   coverage against saved chunks even if the last progress update was lost.
 - **Durable restart recovery:** Active and failed job states are persisted in
   `offline_map_jobs`. On Command restart (`SweepPrepJobRows`), interrupted jobs are
