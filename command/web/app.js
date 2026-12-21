@@ -1224,7 +1224,9 @@ function useEnhancedMap(doc, source, id) {
     );
   let coverage = null;
   for (const p of products) {
-    if (!p.bounds) continue;
+    // The numeric terrain grid is not a tile product and declares an empty
+    // extent; counting it would stretch the coverage to 0°, 0°.
+    if (!p.bounds || p.bounds[0] === p.bounds[2] || p.bounds[1] === p.bounds[3]) continue;
     coverage = coverage
       ? [Math.min(coverage[0], p.bounds[0]), Math.min(coverage[1], p.bounds[1]), Math.max(coverage[2], p.bounds[2]), Math.max(coverage[3], p.bounds[3])]
       : [...p.bounds];
@@ -1242,7 +1244,11 @@ function useEnhancedMap(doc, source, id) {
   $("map-coverage-status").textContent = "";
   $("map-detail-status").textContent = "";
   offlineMap = undefined;
-  enhancedMap = { id, doc, source, bounds: coverage };
+  // Open on the requested circle: low-zoom vector tiles reach far beyond it.
+  const q = doc.requested?.radius_m > 0 ? doc.requested : null;
+  const dLat = q ? q.radius_m / 111320 : 0;
+  const dLon = q ? dLat / Math.max(Math.cos((q.lat * Math.PI) / 180), 0.01) : 0;
+  enhancedMap = { id, doc, source, bounds: q ? [q.lon - dLon, q.lat - dLat, q.lon + dLon, q.lat + dLat] : coverage };
   activeMapID = id;
   $("current-map-name").textContent = source;
   for (const row of $("saved-map-list").children) {
