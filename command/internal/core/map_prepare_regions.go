@@ -187,6 +187,16 @@ func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, boun
 	if err == nil && len(selected) == 1 {
 		s.revalidatePreparationRegion(ctx, p, &selected[0])
 	}
+	// Two retained extracts from different publications can never be combined.
+	// Ask the publisher about both now, whatever their age, so Retry replaces
+	// the outdated one instead of repeating the same mismatch.
+	if err == nil && len(selected) == 2 && selected[0].cached != nil && selected[1].cached != nil {
+		if _, mismatch := checkRegionalSnapshot(selected); mismatch != nil {
+			for i := range selected {
+				s.refreshPreparationRegion(ctx, p, &selected[i])
+			}
+		}
+	}
 	return selected, err
 }
 
@@ -205,6 +215,14 @@ func (s *Store) revalidatePreparationRegion(ctx context.Context, p *mapProvider,
 	if at, err := time.Parse(time.RFC3339, date); err == nil && !at.After(now) && now.Sub(at) < preparationRegionFreshness {
 		return
 	}
+	s.refreshPreparationRegion(ctx, p, r)
+}
+
+func (s *Store) refreshPreparationRegion(ctx context.Context, p *mapProvider, r *preparedRegion) {
+	if r.cached == nil || !strings.HasSuffix(r.address, "-latest.osm.pbf") {
+		return
+	}
+	now := s.Now().UTC()
 	ctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 	defer cancel()
 	client := mapHTTPClient(ctx, p.client)

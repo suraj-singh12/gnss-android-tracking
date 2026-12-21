@@ -98,6 +98,19 @@ func TestPreparationRegionalConditionalRefreshAndRecovery(t *testing.T) {
 	if !r.refresh || r.remaining() != int64(len(data[1])) {
 		t.Fatalf("changed source omitted from approval estimate: %+v", r)
 	}
+	// A recently checked extract is normally trusted for a day; the pair
+	// mismatch path must still learn about a newer publication at once.
+	recent := r
+	recent.refresh = false
+	fresh := *r.cached
+	fresh.Checked = now.Format(time.RFC3339)
+	recent.cached = &fresh
+	if s.revalidatePreparationRegion(ctx, p, &recent); recent.refresh {
+		t.Fatal("recently checked extract revalidated")
+	}
+	if s.refreshPreparationRegion(ctx, p, &recent); !recent.refresh {
+		t.Fatal("forced publisher check missed the newer extract")
+	}
 	broken.Store(true)
 	if _, err := s.acquirePreparationRegion(ctx, p, job, r, pbfFileLimit); err == nil {
 		t.Fatal("truncated PBF published")
