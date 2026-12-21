@@ -7,15 +7,26 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 )
 
 const maxRegionalOPL = 512 << 20
+
+var errRegionalOPLBudget = errors.New("regional sources exceed the bounded expanded object budget")
+
+// regionalClipPads are the margins, in degrees, added around the requested
+// envelope when each regional source is reduced before combination. A way is
+// kept whole when any of its nodes lies inside the padded box, so only a single
+// segment longer than the margin can be lost; the wide margin is tried first
+// and the narrow one only when the combined clip exceeds its bounded size.
+var regionalClipPads = []float64{0.5, 0.1}
+
+var errRegionalClipBudget = errors.New("combined regional sources exceed the supported processing size")
 
 func checkRegionalSnapshot(regions []preparedRegion) (string, error) {
 	first, err := readPBFHeader(regions[0].sourcePath())
@@ -26,14 +37,32 @@ func checkRegionalSnapshot(regions []preparedRegion) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// Regional replication sequence numbers alone are not comparable. A
-	// positive time and sequence in the exact same stream are mandatory.
-	if first.GetOsmosisReplicationBaseUrl() == "" || first.GetOsmosisReplicationBaseUrl() != second.GetOsmosisReplicationBaseUrl() ||
-		first.GetOsmosisReplicationTimestamp() <= 0 || first.GetOsmosisReplicationTimestamp() != second.GetOsmosisReplicationTimestamp() ||
-		first.GetOsmosisReplicationSequenceNumber() <= 0 || first.GetOsmosisReplicationSequenceNumber() != second.GetOsmosisReplicationSequenceNumber() {
-		return "", errors.New("regional sources do not identify the same OpenStreetMap snapshot; choose a smaller area or move away from the boundary")
+	mismatch := errors.New("regional sources do not identify the same OpenStreetMap snapshot; retry after the publisher finishes its daily update, choose a smaller area or move away from the boundary")
+	// Both extracts must be cut from the same planet state. Within one
+	// replication stream the sequence must also match. A publisher gives every
+	// region its own stream, so sibling extracts are comparable only by the
+	// shared planet timestamp; the object-level merge still rejects any shared
+	// object whose version or content differs.
+	stamp := first.GetOsmosisReplicationTimestamp()
+	if stamp <= 0 || stamp != second.GetOsmosisReplicationTimestamp() {
+		return "", mismatch
 	}
-	return fmt.Sprintf("%s · sequence %d · timestamp %d", first.GetOsmosisReplicationBaseUrl(), first.GetOsmosisReplicationSequenceNumber(), first.GetOsmosisReplicationTimestamp()), nil
+	a, b := first.GetOsmosisReplicationBaseUrl(), second.GetOsmosisReplicationBaseUrl()
+	if a == "" || b == "" {
+		return "", mismatch
+	}
+	if a == b {
+		if first.GetOsmosisReplicationSequenceNumber() <= 0 || first.GetOsmosisReplicationSequenceNumber() != second.GetOsmosisReplicationSequenceNumber() {
+			return "", mismatch
+		}
+		return fmt.Sprintf("%s · sequence %d · timestamp %d", a, first.GetOsmosisReplicationSequenceNumber(), stamp), nil
+	}
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil || ua.Scheme != "https" || ua.Host == "" || ua.Scheme != ub.Scheme || ua.Host != ub.Host {
+		return "", mismatch
+	}
+	return fmt.Sprintf("%s + %s · timestamp %d", a, b, stamp), nil
 }
 
 type oplEntity struct {
@@ -58,7 +87,7 @@ func (s *regionalOPL) next() (bool, error) {
 	line := s.scan.Bytes()
 	s.total += len(line) + 1
 	if s.total > maxRegionalOPL {
-		return false, errors.New("regional source exceeds the bounded expanded object budget")
+		return false, errRegionalOPLBudget
 	}
 	end := bytes.IndexByte(line, ' ')
 	if end < 2 || !strings.ContainsRune("nwr", rune(line[0])) {
@@ -98,7 +127,7 @@ func mergeRegionalOPL(ctx context.Context, first, second io.Reader, out io.Write
 			return err
 		}
 		if a.total+b.total > maxRegionalOPL {
-			return errors.New("regional sources exceed the bounded expanded object budget")
+			return errRegionalOPLBudget
 		}
 		useA := hasA && (!hasB || !b.entity.before(a.entity))
 		useB := hasB && (!hasA || !a.entity.before(b.entity))
@@ -135,75 +164,16 @@ func prepareRegionalPair(ctx context.Context, packDir string, regions []prepared
 	if _, err := checkRegionalSnapshot(regions); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	tool := filepath.Join(packDir, "bin", "osmium")
-	if runtime.GOOS == "windows" {
-		tool += ".exe"
+	var err error
+	for _, pad := range regionalClipPads {
+		if err = combineRegionalClips(ctx, packDir, regions, bounds, pad, work, emit); !errors.Is(err, errRegionalClipBudget) {
+			break
+		}
 	}
-	readers := make([]io.Reader, 0, 2)
-	var children []*exec.Cmd
-	defer func() {
-		cancel()
-		for _, cmd := range children {
-			_ = cmd.Wait()
-		}
-	}()
-	emit("combining compatible regional geographical data")
-	for _, r := range regions {
-		file, err := filepath.Abs(r.sourcePath())
-		if err != nil {
-			return err
-		}
-		cmd := exec.CommandContext(ctx, tool, "cat", "-f", "opl", file)
-		cmd.Env, cmd.Dir = packEnv(packDir), os.TempDir()
-		pipe, err := cmd.StdoutPipe()
-		if err != nil {
-			return err
-		}
-		if err := cmd.Start(); err != nil {
-			pipe.Close()
-			return err
-		}
-		children = append(children, cmd)
-		readers = append(readers, pipe)
+	if err != nil {
+		return err
 	}
 	merged := filepath.Join(work, "regional-union.osm.pbf")
-	writer := exec.CommandContext(ctx, tool, "cat", "-F", "opl", "-", "--overwrite", "-o", merged)
-	writer.Env, writer.Dir = packEnv(packDir), os.TempDir()
-	in, err := writer.StdinPipe()
-	if err != nil {
-		return err
-	}
-	if err := writer.Start(); err != nil {
-		in.Close()
-		return err
-	}
-	err = mergeRegionalOPL(ctx, readers[0], readers[1], in)
-	if err != nil {
-		cancel()
-	}
-	_ = in.Close()
-	writeErr := writer.Wait()
-	for _, cmd := range children {
-		if err := cmd.Wait(); err != nil && writeErr == nil {
-			writeErr = err
-		}
-	}
-	children = nil
-	if err != nil {
-		return err
-	}
-	if writeErr != nil {
-		return fmt.Errorf("regional snapshot could not be combined: %w", writeErr)
-	}
-	st, err := os.Stat(merged)
-	if err != nil || st.Size() > maxRegionalPairBytes {
-		return errors.New("combined regional sources exceed the supported processing size")
-	}
-
-	// Build complete features before spatial clipping. An endpoint-only extract
-	// can drop a crossing way if both endpoints lie outside the rectangle.
 	if err := exportPreparationFeatures(ctx, packDir, merged, work, true, emit); err != nil {
 		return err
 	}
@@ -221,4 +191,64 @@ func prepareRegionalPair(ctx context.Context, packDir string, regions []prepared
 		return err
 	}
 	return os.Rename(cropped, seq)
+}
+
+// combineRegionalClips reduces each verified regional source to the padded
+// request box in a streaming pass, then merges the two small clips object by
+// object. Whole-region archives are never expanded, so memory and scratch use
+// follow the requested area rather than the size of the regions.
+func combineRegionalClips(ctx context.Context, packDir string, regions []preparedRegion, bounds [4]float64, pad float64, work string, emit func(string)) error {
+	e := regionalEnvelope(bounds)
+	box := [4]float64{math.Max(e[0]-pad, -180), math.Max(e[1]-pad, -90), math.Min(e[2]+pad, 180), math.Min(e[3]+pad, 90)}
+	inputs := make([]io.Reader, len(regions))
+	for i, r := range regions {
+		clip := filepath.Join(work, fmt.Sprintf("regional-clip-%d.opl", i+1))
+		defer os.Remove(clip)
+		emit("cropping regional data to your area")
+		if err := clipRegionalPBF(ctx, r.sourcePath(), box, clip, maxRegionalOPL); err != nil {
+			if errors.Is(err, errRegionalOPLBudget) || errors.Is(err, errClipBudget) {
+				return errRegionalClipBudget
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("regional source %d could not be cropped: %w", i+1, err)
+		}
+		f, err := os.Open(clip)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		inputs[i] = f
+	}
+	emit("combining compatible regional geographical data")
+	union := filepath.Join(work, "regional-union.opl")
+	defer os.Remove(union)
+	out, err := os.OpenFile(union, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	err = mergeRegionalOPL(ctx, inputs[0], inputs[1], out)
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if errors.Is(err, errRegionalOPLBudget) {
+		return errRegionalClipBudget
+	}
+	if err != nil {
+		return err
+	}
+	compact := filepath.Join(work, "regional-union-compact.opl")
+	defer os.Remove(compact)
+	if err := renumberOPL(ctx, union, compact); err != nil {
+		return err
+	}
+	merged := filepath.Join(work, "regional-union.osm.pbf")
+	if err := runPack(ctx, packDir, "osmium", "cat", "--overwrite", "-o", merged, compact); err != nil {
+		return fmt.Errorf("regional snapshot could not be combined: %w", err)
+	}
+	if st, err := os.Stat(merged); err != nil || st.Size() > maxRegionalClipBytes {
+		return errRegionalClipBudget
+	}
+	return nil
 }

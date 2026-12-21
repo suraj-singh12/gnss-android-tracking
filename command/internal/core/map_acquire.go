@@ -37,10 +37,16 @@ type prepDiagnosticAttempt struct {
 	Error     string `json:"error,omitempty"`
 }
 
+// prepRoute names the processing route. A recorded deterministic failure
+// only blocks Retry for the route that produced it, so a corrected Command
+// retries a source that an earlier route could not process.
+const prepRoute = "streaming-crop-1"
+
 type prepDiagnostic struct {
 	Stage         string                  `json:"stage,omitempty"`
 	Tool          string                  `json:"tool,omitempty"`
 	Strategy      string                  `json:"strategy,omitempty"`
+	Route         string                  `json:"route,omitempty"`
 	ExitCode      int                     `json:"exit_code"`
 	Reason        string                  `json:"reason,omitempty"`
 	ElapsedMS     int64                   `json:"elapsed_ms,omitempty"`

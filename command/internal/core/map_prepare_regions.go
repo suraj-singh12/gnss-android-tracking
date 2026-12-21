@@ -22,7 +22,12 @@ import (
 
 const regionalHalo = 0.02
 const maxRegionalCandidates = 12
-const maxRegionalPairBytes = 64 << 20 // full reference check and geometry construction before clipping
+
+// A boundary request may combine two regional archives. Each is cropped to the
+// request before combination, so the pair is bounded by the same single-source
+// transfer limit, and only the combined crop by maxRegionalClipBytes.
+const maxRegionalPairBytes = pbfFileLimit
+const maxRegionalClipBytes = 64 << 20
 const preparationRegionFreshness = 24 * time.Hour
 
 func regionalEnvelope(b [4]float64) [4]float64 {

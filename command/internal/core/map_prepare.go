@@ -187,6 +187,12 @@ func (j *prepJob) set(stage, detail string) {
 	j.mu.Unlock()
 }
 
+// repeatsDeterministicFailure reports whether Retry would repeat a failure
+// already proven deterministic for this exact source, pack and processing route.
+func (st prepJobState) repeatsDeterministicFailure(sourceSHA, pack string) bool {
+	return st.DeterministicFailure && st.FailedSourceSHA != "" && st.FailedSourceSHA == sourceSHA && st.Diagnostic != nil && st.Diagnostic.Route == prepRoute && st.Diagnostic.PackVersion == pack
+}
+
 func (j *prepJob) fail(err error) {
 	j.mu.Lock()
 	j.closeActiveLocked("failed")
@@ -196,6 +202,7 @@ func (j *prepJob) fail(err error) {
 	var extErr *prepExtractionError
 	if errors.As(err, &extErr) {
 		d := extErr.Diagnostic
+		d.Route = prepRoute
 		j.state.Diagnostic = &d
 		j.state.DeterministicFailure = d.Deterministic
 		if d.SourceSHA256 != "" {
@@ -414,6 +421,28 @@ func osmiumToGeoJSONSeq(ctx context.Context, packDir, pbfPath string, bounds [4]
 	envelope := regionalEnvelope(bounds)
 	bbox := fmt.Sprintf("%g,%g,%g,%g", envelope[0], envelope[1], envelope[2], envelope[3])
 	emit("cropping regional data to your area")
+	// The streaming crop is the normal route: its memory follows the requested
+	// area. The native extract below remains as the fallback for an archive
+	// the streaming crop cannot read, and keeps its full diagnostics.
+	started := time.Now()
+	opl, compact := filepath.Join(work, "crop.opl"), filepath.Join(work, "crop-compact.opl")
+	clipErr := clipRegionalPBF(ctx, pbfPath, envelope, opl, maxRegionalOPL)
+	if clipErr == nil {
+		if clipErr = renumberOPL(ctx, opl, compact); clipErr == nil {
+			clipErr = runPack(ctx, packDir, "osmium", "cat", "--overwrite", "-o", crop, compact)
+		}
+	}
+	_, _ = os.Remove(opl), os.Remove(compact)
+	if clipErr == nil {
+		return exportPreparationFeatures(ctx, packDir, crop, work, false, emit)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(clipErr, errClipBudget) || errors.Is(clipErr, errRegionalOPLBudget) {
+		diag := prepDiagnostic{Stage: prepStageFeatures, Tool: "command-crop", Strategy: "streaming", ExitCode: -1, Reason: "area_budget", ElapsedMS: time.Since(started).Milliseconds(), PackVersion: filepath.Base(packDir), Stderr: clipErr.Error()}
+		return &prepExtractionError{Message: "this area holds more geographical detail than one map supports — choose a smaller radius", Diagnostic: diag, Err: clipErr}
+	}
 	e := runPack(ctx, packDir, "osmium", "extract", "-b", bbox, "-s", "smart", "--overwrite", "-o", crop, pbfPath)
 	if e != nil {
 		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(e, context.Canceled) {
@@ -504,17 +533,15 @@ func exportPreparationFeatures(ctx context.Context, packDir, pbf string, work st
 		return e
 	}
 	if verifyRefs {
-		if err := runPack(ctx, packDir, "osmium", "check-refs", "-r", filt); err != nil {
+		// Every way kept from a combined boundary crop must have all its nodes.
+		// Relations legitimately reference members outside the cropped area.
+		if err := runPack(ctx, packDir, "osmium", "check-refs", filt); err != nil {
 			return fmt.Errorf("regional sources have incomplete geographical references; choose a smaller area or move away from the boundary: %w", err)
 		}
 	}
 	seq := filepath.Join(work, "all.geojsonseq")
 	emit("assembling map geometry")
-	args := []string{"export", "--overwrite", "-f", "geojsonseq", "-o", seq, filt}
-	if verifyRefs {
-		args = append(args, "--stop-on-error")
-	}
-	return runPack(ctx, packDir, "osmium", args...)
+	return runPack(ctx, packDir, "osmium", "export", "--overwrite", "-f", "geojsonseq", "-o", seq, filt)
 }
 
 // classifyBands reads the osmium geojsonseq, applies the ported classifier and
@@ -1592,6 +1619,13 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, job *pre
 			b, err = fetch()
 		}
 		if err != nil {
+			// A provider gap leaves Enhanced free to proceed, but the operator
+			// must be able to see why no basic map arrived.
+			if ctx.Err() == nil {
+				job.mu.Lock()
+				job.state.BasicPreviewError = "basic vector provider unavailable: " + err.Error()
+				job.mu.Unlock()
+			}
 			break
 		}
 		var src struct {
@@ -1856,8 +1890,6 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	// partially enriched revision so completed stages are never redone.
 	prevSnap := job.snapshot()
 	prevMapID := prevSnap.UsableMapID
-	prevFailedSHA := prevSnap.FailedSourceSHA
-	prevDeterministic := prevSnap.DeterministicFailure
 
 	// 1. OSM acquisition & vector pipeline (skip if verified vector revision exists)
 	job.mu.Lock()
@@ -1994,7 +2026,7 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 				sourceSHA += "+" + entries[1].SHA256
 			}
 		}
-		if prevDeterministic && prevFailedSHA != "" && sourceSHA == prevFailedSHA && prevSnap.Diagnostic != nil && prevSnap.Diagnostic.PackVersion == filepath.Base(packDir) {
+		if prevSnap.repeatsDeterministicFailure(sourceSHA, filepath.Base(packDir)) {
 			diag := *prevSnap.Diagnostic
 			return &prepExtractionError{
 				Message:    "same verified regional extract previously failed extraction deterministically — refusing blind retry; inspect diagnostics or change area/pack",
@@ -2004,7 +2036,7 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		}
 
 		if len(regions) == 2 {
-			if err := mapDiskReserve(s.path, uint64(3*pbfFileLimit)); err != nil {
+			if err := mapDiskReserve(s.path, uint64(maxRegionalOPL+4*maxRegionalClipBytes)); err != nil {
 				return err
 			}
 			var available [2][4]float64

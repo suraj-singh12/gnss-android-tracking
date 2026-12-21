@@ -208,6 +208,14 @@ func OpenWithBatchLimit(path string, bytes int) (*Store, error) {
 
 func Open(path string) (*Store, error) {
 	if path != ":memory:" {
+		// Map caches, scratch space and native preparation tools derive their
+		// locations from this path. Tools run in another working directory, so
+		// a relative -db path must be resolved once, here.
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return nil, err
+		}
+		path = absolute
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return nil, err
 		}
