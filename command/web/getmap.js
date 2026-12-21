@@ -547,7 +547,11 @@ const GetMap = (() => {
       basicChunksTotal: f.basicChunksTotal,
       title: f.stopped ? "Map download stopped" : f.pausedOnRestart ? "Map download paused on restart" : "Map download did not finish",
     });
-    c.append(node("p", "getmap-note getmap-strong", f.stopped ? "You stopped the download." : `${plainCause(f.message)}`));
+    c.append(node("p", "getmap-note getmap-strong", f.stopped
+      ? "You stopped the download."
+      : f.pausedOnRestart
+        ? `Command restarted while this map was in progress (${f.request.lat}, ${f.request.lon} · ${f.request.radius_m / 1000} km). Resume continues from the data already downloaded.`
+        : `${plainCause(f.message)}`));
     c.append(
       node(
         "p",
@@ -1022,6 +1026,7 @@ const GetMap = (() => {
       $("map-lon").value = request.lon;
       $("map-radius").value = request.radius_m;
       $("radius-unit").value = "1";
+      if (!$("map-search").value) $("map-search").value = `${request.lat}, ${request.lon}`;
       // Reflect the worker's selection without firing a new estimate.
       const presets = document.querySelectorAll("#map-settings .map-radius-presets button");
       const preset = [...presets].find(b => b.dataset.radiusM === String(request.radius_m));
