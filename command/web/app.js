@@ -1246,7 +1246,8 @@ function useEnhancedMap(doc, source, id) {
   $("map-detail-status").textContent = "";
   offlineMap = undefined;
   // Open on the requested circle: low-zoom vector tiles reach far beyond it.
-  const q = doc.requested?.radius_m > 0 ? doc.requested : null;
+  const r = doc.requested;
+  const q = r?.radius_m > 0 && Number.isFinite(r.lat) && Number.isFinite(r.lon) ? r : null;
   const dLat = q ? q.radius_m / 111320 : 0;
   const dLon = q ? dLat / Math.max(Math.cos((q.lat * Math.PI) / 180), 0.01) : 0;
   enhancedMap = { id, doc, source, bounds: q ? [q.lon - dLon, q.lat - dLat, q.lon + dLon, q.lat + dLat] : coverage };
