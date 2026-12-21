@@ -2036,7 +2036,7 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		}
 
 		if len(regions) == 2 {
-			if err := mapDiskReserve(s.path, uint64(maxRegionalOPL+4*maxRegionalClipBytes)); err != nil {
+			if err := mapDiskReserve(s.path, uint64(4*maxRegionalOPL+4*maxRegionalClipBytes)); err != nil {
 				return err
 			}
 			var available [2][4]float64
