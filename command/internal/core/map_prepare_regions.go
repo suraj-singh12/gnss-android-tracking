@@ -204,6 +204,9 @@ func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, boun
 			for i := range selected {
 				s.refreshPreparationRegion(ctx, p, &selected[i])
 			}
+			if selected[0].bytes+selected[1].bytes > maxRegionalPairBytes {
+				return nil, errors.New("updated regional sources exceed the supported processing limit — choose a smaller area or move away from region boundaries")
+			}
 		}
 	}
 	return selected, err
