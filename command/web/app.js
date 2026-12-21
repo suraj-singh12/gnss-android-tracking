@@ -1139,8 +1139,10 @@ async function refreshMaps(selected) {
   const response = await fetch("/local/maps");
   if (!response.ok) throw Error("Saved map library unavailable");
   const maps = await response.json();
-  $("saved-maps").replaceChildren(new Option("Choose saved map", ""));
-  $("saved-map-list").replaceChildren();
+  // Rows are built aside and swapped in once: overlapping refreshes await
+  // inside the loop and would otherwise each append their own copy.
+  const options = [new Option("Choose saved map", "")];
+  const rows = [];
   for (const m of maps) {
     if (!m.bounds) {
       try {
@@ -1154,7 +1156,7 @@ async function refreshMaps(selected) {
       m.id,
     );
     option.dataset.source = m.source;
-    $("saved-maps").add(option);
+    options.push(option);
     const row = el("div", undefined, "saved-map-row map-row");
     const main = el("button", undefined, "map-row-main");
     main.type = "button";
@@ -1197,12 +1199,11 @@ async function refreshMaps(selected) {
         }`,
       ),
     );
-    $("saved-map-list").append(row);
+    rows.push(row);
   }
-  if (!maps.length)
-    $("saved-map-list").append(
-      el("p", "No offline maps yet. Import one or download a new area.", "inline-status"),
-    );
+  if (!maps.length) rows.push(el("p", "No offline maps yet. Import one or download a new area.", "inline-status"));
+  $("saved-maps").replaceChildren(...options);
+  $("saved-map-list").replaceChildren(...rows);
   $("saved-map-count").textContent = `${maps.length} saved map${maps.length === 1 ? "" : "s"} · click a map to use it`;
   if (selected) $("saved-maps").value = selected;
 }
