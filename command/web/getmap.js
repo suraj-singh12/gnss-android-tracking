@@ -316,6 +316,8 @@ const GetMap = (() => {
       persist();
     }
     if (areaChanged || !state.failed) $("getmap-status")?.replaceChildren();
+    // The size on the button belonged to the previous selection.
+    if (!state.failed) primary("Download map");
     clearPreview();
   }
 
@@ -1188,6 +1190,9 @@ const GetMap = (() => {
   // Preview follows the selection: a changed centre or radius redraws the map
   // and the estimate shortly after the operator stops changing it.
   let previewTimer = 0;
+  // An explicit preview (Download pressed before the scheduled one ran)
+  // replaces the scheduled one, which would otherwise discard it.
+  const unschedulePreview = () => clearTimeout(previewTimer);
   function schedulePreview() {
     clearTimeout(previewTimer);
     previewTimer = setTimeout(() => {
@@ -1197,7 +1202,7 @@ const GetMap = (() => {
     }, 450);
   }
 
-  return { syncResults, watchResults, schedulePreview, drawPreview, clearPreview, estimate, start, stop, reset, restore, keyOf, get busy() { return !!state.run; }, get runId() { return state.run?.id || state.failed?.id || null; }, get last() { return state.lastFinished || null; }, get failed() { return state.failed; }, get armed() { return !!(state.estimate?.data || state.failed); }, mb };
+  return { syncResults, watchResults, schedulePreview, unschedulePreview, drawPreview, clearPreview, estimate, start, stop, reset, restore, keyOf, get busy() { return !!state.run; }, get runId() { return state.run?.id || state.failed?.id || null; }, get last() { return state.lastFinished || null; }, get failed() { return state.failed; }, get armed() { return !!(state.estimate?.data || state.failed); }, mb };
 })();
 globalThis.GetMap = GetMap;
 GetMap.watchResults();

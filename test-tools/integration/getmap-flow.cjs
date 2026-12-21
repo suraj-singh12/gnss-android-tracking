@@ -484,6 +484,23 @@ async function enhanced(context) {
   for (const b of s.starts) assert.equal(b.approved_bytes, 1e9, "approval covers the per-map ceiling");
   assert.deepEqual(s.starts[0], s.starts[1], "Retry repeats the unchanged acquisition");
   assert.equal(s.packStarts, 1, "installed tools are not downloaded again");
+  // Download pressed straight after a radius change: the button no longer
+  // shows the previous size, and one press downloads the new radius.
+  await page.locator("#tab-map-preparation").click();
+  const unpressed = "#map-settings .map-radius-presets button[aria-pressed='false']:not([data-radius-m=''])";
+  await page.locator(unpressed).first().click();
+  await page.waitForFunction(() => /Download map · about/.test(document.querySelector("#download-map").textContent), null, { timeout: 20000 });
+  const other = page.locator(unpressed).last();
+  const wanted = Number(await other.getAttribute("data-radius-m"));
+  await other.click();
+  assert.equal(await page.locator("#download-map").textContent(), "Download map", "the previous size is not offered for the new radius");
+  await page.locator("#download-map").click();
+  await page.waitForFunction(() => document.querySelector("#download-map").textContent === "Stop download", null, { timeout: 20000 });
+  assert.equal(s.starts.length, 3, "one press starts the download");
+  assert.equal(s.starts[2].radius_m, wanted, "the new radius is downloaded");
+  await page.locator("#getmap-library-banner").waitFor({ timeout: 30000 });
+  await page.waitForTimeout(1200);
+  assert.equal(s.starts.length, 3, "nothing else starts");
   assert.deepEqual(dialogs, [], "no approval prompt at any point");
   assert.deepEqual(errors, []);
   await page.close();

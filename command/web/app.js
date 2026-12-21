@@ -3136,6 +3136,7 @@ async function loadRadiusManifest(id) {
   draw();
 }
 async function previewRadius() {
+  globalThis.GetMap?.unschedulePreview();
   invalidatePreparation(false);
   for (const id of ["map-lat", "map-lon", "map-radius"])
     if (!$(id).reportValidity()) return;
@@ -4121,8 +4122,10 @@ function initializeMapModal() {
       primaryPending = false;
       $("download-map").removeAttribute("aria-busy");
     }
-    if (GetMap.armed) GetMap.start();
-    else if (preparedMap && !preparedMap.plan) await originalDownload();
+    // A refused estimate (button disabled) is shown, never started.
+    if (GetMap.armed) {
+      if (!$("download-map").disabled) GetMap.start();
+    } else if (preparedMap && !preparedMap.plan) await originalDownload();
   };
   imports.insertBefore(el("p", "Existing map file", "map-field-caption"), imports.children[1]);
   {
