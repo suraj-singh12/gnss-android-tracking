@@ -1961,6 +1961,13 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		job.set(prepStageDownload, "locating geographical data for your area")
 		job.part("map_data")
 		regions = p.rememberedPreparationRegions(plan.Bounds)
+		if len(regions) == 2 {
+			// A remembered pair that cannot be combined is planned again so
+			// the publisher check there can replace the outdated extract.
+			if _, mismatch := checkRegionalSnapshot(regions); mismatch != nil {
+				regions = nil
+			}
+		}
 		if regions == nil {
 			regions, err = s.planPreparationRegions(ctx, p, plan.Bounds)
 			if err != nil {
