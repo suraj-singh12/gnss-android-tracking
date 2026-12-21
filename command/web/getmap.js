@@ -1004,6 +1004,15 @@ const GetMap = (() => {
       if (previous?.id && (previous.stage === "cancelled" || previous.stage === "paused" || (previous.stage === "failed" && previous.recoverable)))
         selected = { mode: "enhanced", state: previous };
     }
+    // A dashboard left open while Command was killed stored only its own
+    // failed poll. Command's paused record for that job is the truth.
+    if (last?.failed?.mode === "enhanced" && !last.failed.stopped && !current?.active && isEnhanced) {
+      const { state: previous } = await fetch("/local/map-prepare-status")
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}));
+      if (previous?.id && previous.id === last.failed.id && (previous.paused_on_restart || previous.stage === "paused"))
+        selected = { mode: "enhanced", state: previous };
+    }
     const mode = selected?.mode || last?.running?.mode;
     const request = job?.request || (selected?.state?.centre && {
       lat: selected.state.centre[1], lon: selected.state.centre[0], radius_m: selected.state.radius_m,
