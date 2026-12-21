@@ -2550,6 +2550,10 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 				terrainPreparation.Unlock()
 			}
 		}()
+		if r.Context().Err() != nil {
+			// Stopped while waiting for an estimate: start nothing.
+			return true
+		}
 		pack := s.activePrepPack()
 		if pack == nil {
 			failure(w, 422, "pack_required", errors.New("preparation tools are not installed — set them up first"))
