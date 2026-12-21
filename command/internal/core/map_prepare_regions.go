@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	pb "github.com/qedus/osmpbf/OSMPBF"
@@ -177,12 +178,20 @@ func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, boun
 			break
 		}
 	}
+	// At most maxRegionalCandidates bounded size requests; asking together
+	// keeps the estimate short enough that Download is not kept waiting.
+	var sizes sync.WaitGroup
 	for i := range candidates {
 		r := &candidates[i]
 		if r.cached == nil {
-			r.bytes = preparationRegionSize(ctx, p, r.address)
+			sizes.Add(1)
+			go func() {
+				defer sizes.Done()
+				r.bytes = preparationRegionSize(ctx, p, r.address)
+			}()
 		}
 	}
+	sizes.Wait()
 	selected, err := selectPreparationRegions(candidates, envelope)
 	if err == nil && len(selected) == 1 {
 		s.revalidatePreparationRegion(ctx, p, &selected[0])

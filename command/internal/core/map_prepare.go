@@ -2498,12 +2498,14 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()
+		estimateSlot.Lock()
+		defer estimateSlot.Unlock()
 		if !terrainPreparation.TryLock() {
 			failure(w, 409, "map_busy", errors.New("another map preparation is active"))
 			return true
 		}
-		defer terrainPreparation.Unlock()
 		est, err := s.prepEstimate(ctx, p, in)
+		terrainPreparation.Unlock()
 		if err != nil {
 			failure(w, 422, "estimate_unavailable", err)
 			return true
@@ -2531,7 +2533,7 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 			failure(w, 400, "invalid_request", err)
 			return true
 		}
-		if !terrainPreparation.TryLock() {
+		if !lockAfterEstimates() {
 			failure(w, 409, "map_busy", errors.New("another map preparation is active"))
 			return true
 		}
@@ -2657,4 +2659,16 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 		return true
 	}
 	return false
+}
+
+// estimateSlot serializes size estimates. The dashboard estimates on every
+// edit of the form and an estimate holds the preparation slot for a bounded
+// time, so a request that meets one waits for it instead of reporting that a
+// map download is running. Real preparation work is still refused at once.
+var estimateSlot sync.Mutex
+
+func lockAfterEstimates() bool {
+	estimateSlot.Lock()
+	defer estimateSlot.Unlock()
+	return terrainPreparation.TryLock()
 }

@@ -412,3 +412,26 @@ func TestBasicVectorProviderFailureIsReported(t *testing.T) {
 		t.Fatalf("provider failure hidden: %+v", st)
 	}
 }
+
+// The dashboard estimates on every edit, and an estimate holds the preparation
+// slot. Download approved meanwhile must wait for it, not report a running job.
+func TestDownloadWaitsForEstimateButNotForPreparation(t *testing.T) {
+	terrainPreparation.Lock()
+	if lockAfterEstimates() {
+		t.Fatal("real preparation work was not refused")
+	}
+	estimateSlot.Lock()
+	done := make(chan bool)
+	go func() { done <- lockAfterEstimates() }()
+	select {
+	case <-done:
+		t.Fatal("did not wait for the estimate")
+	case <-time.After(150 * time.Millisecond):
+	}
+	terrainPreparation.Unlock()
+	estimateSlot.Unlock()
+	if !<-done {
+		t.Fatal("slot not taken after the estimate finished")
+	}
+	terrainPreparation.Unlock()
+}
