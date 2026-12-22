@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,17 +19,44 @@ import (
 )
 
 const mapConsentBytes int64 = 5_000_000
-const mapTransferLimit int64 = 1_000_000_000
+
+// Counts remain signed 64-bit values in SQLite and in the wire protocol.
+// Saturate estimates and escalation requests instead of wrapping on bad headers.
+func addMapBytes(a, b int64) int64 {
+	if b > math.MaxInt64-a {
+		return math.MaxInt64
+	}
+	return a + b
+}
 
 var errMapConsent = errors.New("additional map transfer approval required")
 
 type mapTransfer struct {
+	FullMap   bool   `json:"full_map_approved,omitempty"`
 	Allowance int64  `json:"approved_bytes"`
 	Charged   int64  `json:"reserved_bytes"`
 	Received  int64  `json:"received_bytes"`
 	Required  int64  `json:"approval_required_bytes,omitempty"`
 	Source    string `json:"current_source,omitempty"`
 }
+
+func (t mapTransfer) remaining() int64 {
+	if t.FullMap {
+		return math.MaxInt64 - t.Charged
+	}
+	return t.Allowance - t.Charged
+}
+
+func (t *mapTransfer) approveFullMap() {
+	t.FullMap = true
+	t.Allowance = 0
+	t.Required = 0
+}
+func (s *Store) approveFullMap(id string) error {
+	_, err := s.changeTransfer(id, func(t *mapTransfer) error { t.approveFullMap(); return nil })
+	return err
+}
+
 type mapBudgetKey struct{}
 
 // A source-specific resource check runs before the generic consent gate can
@@ -69,7 +97,7 @@ func (s *Store) readTransferLocked(id string) (mapTransfer, error) {
 			}
 		}
 		// Compatibility with an acquisition started before the child-ledger migration.
-		if t.Allowance == 0 {
+		if !t.FullMap && t.Allowance == 0 {
 			var received int64
 			_ = json.Unmarshal(raw["source_bytes"], &received)
 			if received > 0 && received <= mapConsentBytes {
@@ -80,7 +108,7 @@ func (s *Store) readTransferLocked(id string) (mapTransfer, error) {
 	} else if err == nil {
 		err = json.Unmarshal(b, &t)
 	}
-	if t.Allowance == 0 {
+	if !t.FullMap && t.Allowance == 0 {
 		t.Allowance = mapConsentBytes
 	}
 	return t, err
@@ -106,8 +134,8 @@ func (s *Store) changeTransfer(id string, f func(*mapTransfer) error) (mapTransf
 }
 func (s *Store) approveMapTransfer(id string, allowance int64) error {
 	_, err := s.changeTransfer(id, func(t *mapTransfer) error {
-		if allowance < t.Allowance || allowance > mapTransferLimit || allowance < t.Required {
-			return errors.New("approval must cover the displayed cumulative bytes within the 1 GB source limit")
+		if t.FullMap || allowance < t.Allowance || allowance < t.Required {
+			return errors.New("approval must cover the displayed cumulative bytes and cannot reduce an existing approval")
 		}
 		t.Allowance = allowance
 		t.Required = 0
@@ -129,14 +157,14 @@ func (t mapBudgetTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	_, err := t.budget.s.changeTransfer(t.budget.id, func(s *mapTransfer) error {
 		s.Source = r.URL.String()
 		s.Required = 0
-		if s.Charged >= s.Allowance {
+		if s.remaining() <= 0 {
 			if t.budget.fixed {
 				return errors.New("approved map transfer limit reached; existing assets retained")
 			}
-			if s.Allowance >= mapTransferLimit {
-				return errors.New("cumulative 1 GB transfer limit reached; existing assets retained")
+			if s.Charged == math.MaxInt64 {
+				return errors.New("map transfer counter exhausted")
 			}
-			s.Required = min(mapTransferLimit, s.Allowance+mapConsentBytes)
+			s.Required = addMapBytes(s.Allowance, mapConsentBytes)
 			return errMapConsent
 		}
 		return nil
@@ -165,13 +193,10 @@ func (t mapBudgetTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			return nil
 		}
-		if resp.ContentLength > mapTransferLimit {
-			return errors.New("source exceeds 1 GB supported transfer limit")
+		if resp.ContentLength > math.MaxInt64-s.Charged {
+			return errors.New("source size would overflow the cumulative transfer counter")
 		}
-		if resp.ContentLength > mapTransferLimit-s.Charged {
-			return errors.New("source would exceed the cumulative 1 GB transfer limit")
-		}
-		if resp.ContentLength > s.Allowance-s.Charged {
+		if resp.ContentLength > s.remaining() {
 			if t.budget.fixed {
 				return errors.New("source would exceed the approved map transfer limit; verified data retained")
 			}
@@ -200,25 +225,25 @@ func (b *mapBudgetBody) Read(dst []byte) (int, error) {
 	}
 	n := min(len(dst), 32768)
 	if b.remaining > 0 {
-		n = min(n, int(b.remaining))
+		n = int(min(int64(n), b.remaining))
 	}
 	_, err := b.budget.s.changeTransfer(b.budget.id, func(s *mapTransfer) error {
-		n = min(n, int(s.Allowance-s.Charged))
+		n = int(min(int64(n), s.remaining()))
 		if n <= 0 {
 			if b.budget.fixed {
 				s.Required = 0
 				return errors.New("approved map transfer limit reached; existing assets retained")
 			}
-			if s.Allowance >= mapTransferLimit {
+			if s.Charged == math.MaxInt64 {
 				s.Required = 0
-				return errors.New("cumulative 1 GB transfer limit reached; existing assets retained")
+				return errors.New("map transfer counter exhausted")
 			}
-			s.Required = min(mapTransferLimit, max(s.Required, s.Allowance+mapConsentBytes))
+			s.Required = max(s.Required, addMapBytes(s.Allowance, mapConsentBytes))
 			return errMapConsent
 		}
 		s.Charged += int64(n)
 		if s.Required > 0 {
-			s.Required += int64(n)
+			s.Required = addMapBytes(s.Required, int64(n))
 		}
 		return nil
 	})

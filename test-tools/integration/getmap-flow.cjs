@@ -221,8 +221,8 @@ async function legacy(context) {
     route.fulfill({ json: { id: "fixture-legacy" } });
   });
   await page.route("**/local/maps/fixture-legacy/approve-transfer", (route) => {
-    s.approvals.push(route.request().postDataJSON().approved_bytes);
-    s.manifest.transfer.approved_bytes = s.approvals.at(-1);
+    s.approvals.push(route.request().postDataJSON());
+    s.manifest.transfer.full_map_approved = s.approvals.at(-1).approve_full_map;
     route.fulfill({ json: { approved: true } });
   });
   await page.route("**/local/maps/fixture-legacy/manifest", (route) => route.fulfill({ json: s.manifest }));
@@ -262,9 +262,9 @@ async function legacy(context) {
   assert.match(card, /Estimated download\s+about 94 MB/);
   assert.match(card, /Map data via Overpass\s*2 areas · at most 21 MB read per area\s*42 MB/);
   assert.match(card, /Regional extract if Overpass fails\s*Fixture Zone\s*40 MB/);
-  assert.match(card, /estimate, not a limit/);
+  assert.match(card, /estimate includes the regional fallback/);
   assert.doesNotMatch(card, /up to \d/, "a non-guaranteed estimate is never called an upper bound");
-  assert.match(card, /approves this once.*never asks again.*1 GB limit/s);
+  assert.match(card, /approves the full transfer without a byte cap.*stop it at any time/s);
   await page.screenshot({ path: path.join(shots, "getmap-legacy-preview-estimate.png") });
   await offlinePreview(page, "legacy");
   await page.locator("#download-map").click();
@@ -277,7 +277,7 @@ async function legacy(context) {
   const failed = await page.locator("#getmap-status").innerText();
   assert.match(failed, /Map download did not finish/);
   assert.match(failed, /connection to the map data provider was lost/);
-  assert.match(failed, /with the original approval/);
+  assert.match(failed, /Retry approves the full map without a byte cap/);
   assert.match(failed, /30 MB transferred this attempt/);
   assert.equal(await page.locator(".getmap-seg.failed").count(), 1);
   assert.equal(await page.evaluate(() => activeMapID), activeID);
@@ -290,7 +290,7 @@ async function legacy(context) {
   assert.doesNotMatch(resumed, /30 MB kept/, "transferred bytes alone do not establish a retained source");
   await finishedInMyMaps(page, activeID, "legacy");
   assert.equal(s.jobs, 1, "Retry continues the same map job");
-  assert.deepEqual(s.approvals, [1e9], "the one approval is the per-map ceiling; Retry reuses it without writing it again");
+  assert.deepEqual(s.approvals, [{ approve_full_map: true }], "Retry reuses the full-map approval without writing it again");
   assert.deepEqual(s.chunks, ["0:vector:a", "0:vector:b", "0:terrain:a", "0:terrain:b", "1:vector:b", "1:vector:b"], "Retry acquires only the missing area, waiting out the provider spacing once instead of failing");
   assert.deepEqual(dialogs, [], "no approval prompt at any point");
   assert.deepEqual(errors, []);
@@ -352,10 +352,17 @@ async function restoreAcrossModes(base) {
   assert.equal(await page.evaluate(() => GetMap.runId), legacy.id);
   assert.equal(await button.textContent(), "Resume");
   await page.route("**/local/maps/radius-current/manifest", r => r.fulfill({ json: { transfer: { approved_bytes: 1e9 } } }));
+  const upgrades = [];
+  await page.route("**/local/maps/radius-current/approve-transfer", r => {
+    upgrades.push(r.request().postDataJSON());
+    return r.fulfill({ json: { approved: true } });
+  });
   await page.route("**/local/maps/radius-current/acquire", r => r.fulfill({ json: { started: true } }));
   await menuAction(page, "open-map");
   await page.locator("#tab-map-preparation").click();
+  assert.match(await page.locator("#getmap-status").innerText(), /Resume approves the full map without a byte cap/);
   await Promise.all([page.waitForResponse("**/maps/radius-current/acquire"), button.click()]);
+  assert.deepEqual(upgrades, [{ approve_full_map: true }], "Resume updates an older numeric approval once");
   assert.equal(await button.innerText(), "Stop download");
   await page.close();
 
@@ -392,7 +399,7 @@ async function restoreAcrossModes(base) {
   // A failed boundary probe is not proof of a transfer-limit violation.
   for (const [error, expected] of [
     ["regional source size unavailable — cannot verify a boundary plan within 1 GB", /could not verify the size/],
-    ["regional sources need more bytes than remain under the approved map transfer limit", /would need more than its approved transfer limit/],
+    ["regional sources need more bytes than remain under the approved map transfer limit", /exceeds the allowance set by the requesting client/],
     ["no bounded regional source plan covers this area within the combined 1 GB source limit", /could not find regional sources/],
   ]) {
     current = { mode: "enhanced", active: false, state: { ...enhanced, stage: "failed", error, recoverable: true,
@@ -425,6 +432,7 @@ async function enhanced(context) {
     route.fulfill({ json: { region: "Northern Zone", region_bytes: 226e6, region_download_bytes: 226e6, dem_tiles: 1, dem_cached: 0, dem_download_bytes: 12.6e6, landcover_tiles: 1, landcover_cached: 0, landcover_download_bytes: 125.8e6, tools_required: !s.packInstalled, tools_download_bytes: s.packInstalled ? 0 : 47.7e6, estimated_download_bytes: (s.packInstalled ? 0 : 47.7e6) + 364.4e6, estimated_storage_bytes: 503e6, free_disk_bytes: 212e9 } }),
   );
   await page.route("**/local/preparation-pack-download", (route) => {
+    assert.equal(route.request().postDataJSON().approve_full_map, true);
     s.packStarts++;
     route.fulfill({ json: { started: true } });
   });
@@ -466,7 +474,7 @@ async function enhanced(context) {
   const card = await page.locator("#getmap-status").innerText();
   assert.match(card, /Preparation tools\s*one-time\s*48 MB/);
   assert.match(card, /Map data\s*Northern Zone region extract\s*226 MB/);
-  assert.match(card, /approves this once/);
+  assert.match(card, /approves the full transfer without a byte cap/);
   await page.screenshot({ path: path.join(shots, "getmap-enhanced-preview-estimate.png") });
   await offlinePreview(page, "enhanced");
   await page.locator("#download-map").click();
@@ -499,7 +507,7 @@ async function enhanced(context) {
   await page.screenshot({ path: path.join(shots, "getmap-enhanced-over-estimate.png") });
   await finishedInMyMaps(page, activeID, "enhanced");
   assert.equal(s.starts.length, 2);
-  for (const b of s.starts) assert.equal(b.approved_bytes, 1e9, "approval covers the per-map ceiling");
+  for (const b of s.starts) assert.equal(b.approve_full_map, true, "the complete map is approved");
   assert.deepEqual(s.starts[0], s.starts[1], "Retry repeats the unchanged acquisition");
   assert.equal(s.packStarts, 1, "installed tools are not downloaded again");
   // Download pressed straight after a radius change: the button no longer
@@ -522,6 +530,17 @@ async function enhanced(context) {
   await page.locator("#getmap-library-banner").waitFor({ timeout: 30000 });
   await page.waitForTimeout(1200);
   assert.equal(s.starts.length, 3, "nothing else starts");
+  // Size alone never blocks approval. Use a response fixture, never a large body.
+  await page.route("**/local/map-prepare-estimate", route => route.fulfill({ json: {
+    region: "Large region", estimated_download_bytes: 1_725_209_808, region_download_bytes: 1_725_209_808,
+    dem_tiles: 0, dem_cached: 0, landcover_tiles: 0, landcover_cached: 0, estimated_storage_bytes: 2e9,
+  } }));
+  await page.locator("#tab-map-preparation").click();
+  await page.locator(unpressed).first().click();
+  await page.getByRole("button", {name: "Download map · about 1.7 GB", exact: true}).waitFor();
+  assert.equal(await page.locator("#download-map").isEnabled(), true);
+  assert.match(await page.locator("#getmap-status").innerText(), /without a byte cap/);
+  await page.screenshot({ path: path.join(shots, "getmap-enhanced-large-estimate.png") });
   const unsupported = "The requested region needs more than three extracts.";
   await page.route("**/local/map-prepare-estimate", route => route.fulfill({ json: { unsupported } }));
   await page.locator("#tab-map-preparation").click();

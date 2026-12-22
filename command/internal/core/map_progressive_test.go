@@ -219,7 +219,7 @@ func TestMapProgressiveCheckpointFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	attempt := func(plan mapPlan) (prepJobState, error) {
-		id, _, err := s.beginPreparationTransfer(preparationRequest{Lat: plan.Request.Lat, Lon: plan.Request.Lon, RadiusM: plan.Request.Radius, ApprovedBytes: mapTransferLimit})
+		id, _, err := s.beginPreparationTransfer(preparationRequest{Lat: plan.Request.Lat, Lon: plan.Request.Lon, RadiusM: plan.Request.Radius, ApprovedBytes: testMapAllowance})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -265,7 +265,7 @@ func TestEnhancedPreviewCapacity(t *testing.T) {
 	for _, fatal := range []bool{false, true} {
 		t.Run(fmt.Sprintf("fatal=%t", fatal), func(t *testing.T) {
 			s, _, _ := open(t)
-			req := preparationRequest{Lat: 27.37681, Lon: 88.77247, RadiusM: 5000, ApprovedBytes: mapTransferLimit}
+			req := preparationRequest{Lat: 27.37681, Lon: 88.77247, RadiusM: 5000, ApprovedBytes: testMapAllowance}
 			plan, err := planCircle(req.circle())
 			if err != nil {
 				t.Fatal(err)
@@ -320,7 +320,7 @@ func TestEnhancedPreviewCapacity(t *testing.T) {
 			}
 			t.Logf("preview requests=%d, regional requests=%d, saved=%d/%d, optional failure=%q", chunks.Load(), regions.Load(), saved.BasicChunksReady, saved.BasicChunksTotal, saved.BasicPreviewError)
 			transfer, err := s.transferState(id)
-			if err != nil || transfer.Received < 65536 || transfer.Allowance != mapTransferLimit {
+			if err != nil || transfer.Received < 65536 || transfer.Allowance != testMapAllowance {
 				t.Fatalf("ledger: %+v %v", transfer, err)
 			}
 		})

@@ -160,11 +160,11 @@ func TestDEMReportedFieldAreaResumeAcrossModesAndRestart(t *testing.T) {
 					t.Fatal(err)
 				}
 				id = m.ID
-				if err := s.approveMapTransfer(id, mapTransferLimit); err != nil {
+				if err := s.approveMapTransfer(id, testMapAllowance); err != nil {
 					t.Fatal(err)
 				}
 			} else {
-				id, _, err = s.beginPreparationTransfer(preparationRequest{Lat: c.Lat, Lon: c.Lon, RadiusM: c.Radius, ApprovedBytes: mapTransferLimit})
+				id, _, err = s.beginPreparationTransfer(preparationRequest{Lat: c.Lat, Lon: c.Lon, RadiusM: c.Radius, ApprovedBytes: testMapAllowance})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -213,7 +213,7 @@ func TestDEMReportedFieldAreaResumeAcrossModesAndRestart(t *testing.T) {
 				t.Fatalf("retained prefix estimate=%d/%d/%d", cached, remaining, retained)
 			}
 			before, err := s.transferState(id)
-			if err != nil || before.Received != prefix || before.Allowance != mapTransferLimit {
+			if err != nil || before.Received != prefix || before.Allowance != testMapAllowance {
 				t.Fatalf("lost original ledger: %+v %v", before, err)
 			}
 			if err := acquire(context.Background(), p, nil, true); err != nil {

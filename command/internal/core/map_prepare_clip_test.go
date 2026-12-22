@@ -283,7 +283,7 @@ func TestRelativeDatabasePathIsResolvedForNativeTools(t *testing.T) {
 }
 
 // The live Sikkim boundary: North-Eastern Zone (110 MB) and Tibet (51 MB)
-// together cover the request; India and China exceed the source limit.
+// together cover the request; the larger parent would waste bandwidth.
 func TestBoundaryPairOfRealisticRegionsIsPlanned(t *testing.T) {
 	south := []byte(`{"type":"Polygon","coordinates":[[[88,26],[90,26],[90,27.4],[88,27.4],[88,26]]]}`)
 	north := []byte(`{"type":"Polygon","coordinates":[[[88,27.4],[90,27.4],[90,29],[88,29],[88,27.4]]]}`)
@@ -297,9 +297,13 @@ func TestBoundaryPairOfRealisticRegionsIsPlanned(t *testing.T) {
 	if err != nil || len(picked) != 2 {
 		t.Fatalf("realistic boundary pair rejected: %v %v", picked, err)
 	}
-	regions[0].bytes = pbfFileLimit
-	if _, err := selectPreparationRegions(regions, envelope); err == nil {
-		t.Fatal("pair above the single-source transfer limit admitted")
+	regions[0].bytes = 1_100_000_000
+	if picked, err := selectPreparationRegions(regions, envelope); err != nil || len(picked) != 2 {
+		t.Fatal("valid pair over 1 GB rejected", err)
+	}
+	regions[0].bytes = maxRegionalBytes
+	if picked, err := selectPreparationRegions(regions, envelope); err != nil || len(picked) != 1 || picked[0].address != "india" {
+		t.Fatal("overflowing pair displaced the covering parent", err)
 	}
 }
 
@@ -394,7 +398,7 @@ func TestBasicVectorProviderFailureIsReported(t *testing.T) {
 	p := newMapProvider()
 	p.areaTestInterval = time.Millisecond
 	p.overpass = server.URL
-	id, _, err := s.beginPreparationTransfer(preparationRequest{Lat: plan.Request.Lat, Lon: plan.Request.Lon, RadiusM: plan.Request.Radius, ApprovedBytes: mapTransferLimit})
+	id, _, err := s.beginPreparationTransfer(preparationRequest{Lat: plan.Request.Lat, Lon: plan.Request.Lon, RadiusM: plan.Request.Radius, ApprovedBytes: testMapAllowance})
 	if err != nil {
 		t.Fatal(err)
 	}

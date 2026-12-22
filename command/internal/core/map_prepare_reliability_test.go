@@ -69,13 +69,13 @@ func TestPreparationRegionalConditionalRefreshAndRecovery(t *testing.T) {
 	p := newMapProvider()
 	p.client = server.Client()
 	r := preparedRegion{address: server.URL + "/delaware-latest.osm.pbf", file: filepath.Join(s.path+".map-cache", "pbf", "delaware-latest.osm.pbf")}
-	id, _, err := s.beginPreparationTransfer(preparationRequest{Lat: 39.745, Lon: -75.548, RadiusM: 10000, ApprovedBytes: mapTransferLimit})
+	id, _, err := s.beginPreparationTransfer(preparationRequest{Lat: 39.745, Lon: -75.548, RadiusM: 10000, ApprovedBytes: testMapAllowance})
 	if err != nil {
 		t.Fatal(err)
 	}
 	job := &prepJob{state: prepJobState{ID: id}}
 	ctx := context.WithValue(context.Background(), mapBudgetKey{}, &mapBudget{s: s, id: id, fixed: true})
-	entry, err := s.acquirePreparationRegion(ctx, p, job, r, pbfFileLimit)
+	entry, err := s.acquirePreparationRegion(ctx, p, job, r, maxRegionalBytes)
 	if err != nil || entry.ETag != `"first"` || entry.SHA256 != shaMap(first) {
 		t.Fatalf("first verified snapshot: %+v, %v", entry, err)
 	}
@@ -112,14 +112,14 @@ func TestPreparationRegionalConditionalRefreshAndRecovery(t *testing.T) {
 		t.Fatal("forced publisher check missed the newer extract")
 	}
 	broken.Store(true)
-	if _, err := s.acquirePreparationRegion(ctx, p, job, r, pbfFileLimit); err == nil {
+	if _, err := s.acquirePreparationRegion(ctx, p, job, r, maxRegionalBytes); err == nil {
 		t.Fatal("truncated PBF published")
 	}
 	if current := verifiedRegionalCache(r); current == nil || current.SHA256 != initial.SHA256 {
 		t.Fatal("corrupt refresh disturbed prior verified input")
 	}
 	broken.Store(false)
-	entry, err = s.acquirePreparationRegion(ctx, p, job, r, pbfFileLimit)
+	entry, err = s.acquirePreparationRegion(ctx, p, job, r, maxRegionalBytes)
 	if err != nil || entry.SHA256 != shaMap(data[1]) || entry.Acquired == initial.Acquired {
 		t.Fatalf("retry did not publish new snapshot: %+v, %v", entry, err)
 	}
@@ -153,7 +153,7 @@ func TestPreparationSourceRetentionAndPins(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO offline_map_pins(map_id,revision,kind,created) VALUES(?,?,?,?)`, saved.ID, "fixture-revision", "rec:fixture", time.Now().Format(time.RFC3339)); err != nil {
 		t.Fatal(err)
 	}
-	id, _, err := s.beginPreparationTransfer(preparationRequest{Lat: 39.745, Lon: -75.548, RadiusM: 10000, ApprovedBytes: mapTransferLimit})
+	id, _, err := s.beginPreparationTransfer(preparationRequest{Lat: 39.745, Lon: -75.548, RadiusM: 10000, ApprovedBytes: testMapAllowance})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestPreparationEquivalentPublicationAcrossRestart(t *testing.T) {
 	if err := os.WriteFile(native, make([]byte, demRawSize), 0600); err != nil {
 		t.Fatal(err)
 	}
-	request := preparationRequest{Lat: 39.745, Lon: -75.548, RadiusM: 1000, ApprovedBytes: mapTransferLimit}
+	request := preparationRequest{Lat: 39.745, Lon: -75.548, RadiusM: 1000, ApprovedBytes: testMapAllowance}
 	plan, err := planCircle(request.circle())
 	if err != nil {
 		t.Fatal(err)

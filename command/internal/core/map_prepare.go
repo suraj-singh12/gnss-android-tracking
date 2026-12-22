@@ -371,7 +371,7 @@ func hashFile(path string) (string, error) {
 	}
 	defer f.Close()
 	h := sha256.New()
-	if _, e := io.Copy(h, io.LimitReader(f, pbfFileLimit+1)); e != nil {
+	if _, e := io.Copy(h, f); e != nil {
 		return "", e
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
@@ -1356,7 +1356,7 @@ func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleI
 // publishPreparedMapRevision atomically publishes a compatible immutable Format 2
 // revision. When finalize is false (intermediate vector-first or partial
 // enrichment publication), the job's transfer ledger and hidden prep-* marker
-// remain intact so remaining layers or Retry share the same cumulative 1 GB
+// remain intact so remaining layers or Retry share the same cumulative
 // ledger. Previously published revisions remain immutable so an active map
 // opened via Open map or pinned by a recording is never deleted out from under
 // the operator.
@@ -1776,10 +1776,11 @@ func (s *Store) SweepPrepJobRows() {
 }
 
 type preparationRequest struct {
-	Lat           float64 `json:"lat"`
-	Lon           float64 `json:"lon"`
-	RadiusM       float64 `json:"radius_m"`
-	ApprovedBytes int64   `json:"approved_bytes"`
+	Lat            float64 `json:"lat"`
+	Lon            float64 `json:"lon"`
+	RadiusM        float64 `json:"radius_m"`
+	ApprovedBytes  int64   `json:"approved_bytes"`
+	ApproveFullMap bool    `json:"approve_full_map,omitempty"`
 }
 
 func (in preparationRequest) circle() mapCircle {
@@ -1787,8 +1788,8 @@ func (in preparationRequest) circle() mapCircle {
 }
 
 func (in preparationRequest) validate() error {
-	if in.ApprovedBytes <= 0 || in.ApprovedBytes > mapTransferLimit {
-		return errors.New("approved bytes outside supported limit")
+	if in.ApprovedBytes < 0 || (in.ApprovedBytes == 0) != in.ApproveFullMap {
+		return errors.New("approve the full map or specify a positive transfer allowance")
 	}
 	p, err := planCircle(mapCircle{Lat: in.Lat, Lon: in.Lon, Radius: in.RadiusM})
 	if err != nil {
@@ -1819,6 +1820,22 @@ func (s *Store) beginPreparationTransfer(in preparationRequest) (string, mapTran
 	initial := mustJSON(mapTransfer{Allowance: in.ApprovedBytes})
 	if _, err = tx.Exec(`INSERT OR IGNORE INTO offline_map_transfers(map_id,data) VALUES(?,?)`, jobID, string(initial)); err != nil {
 		return jobID, mapTransfer{}, err
+	}
+	// A new explicit full-map approval can upgrade a paused numeric job.
+	// Keep its counters and source across pack installation, retries and restarts.
+	if in.ApproveFullMap {
+		var raw string
+		if err = tx.QueryRow("SELECT data FROM offline_map_transfers WHERE map_id=?", jobID).Scan(&raw); err != nil {
+			return jobID, mapTransfer{}, err
+		}
+		var tr mapTransfer
+		if err = json.Unmarshal([]byte(raw), &tr); err != nil {
+			return jobID, mapTransfer{}, err
+		}
+		tr.approveFullMap()
+		if _, err = tx.Exec("UPDATE offline_map_transfers SET data=? WHERE map_id=?", string(mustJSON(tr)), jobID); err != nil {
+			return jobID, mapTransfer{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return jobID, mapTransfer{}, err
@@ -2099,15 +2116,12 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 			for _, r := range regions {
 				need += r.remaining()
 			}
-			if need > tr.Allowance-tr.Charged {
-				return fmt.Errorf("regional sources need %d more bytes but only %d remain under the approved map transfer limit", need, tr.Allowance-tr.Charged)
+			if need > tr.remaining() {
+				return fmt.Errorf("regional sources need %d more bytes but only %d remain under the approved map transfer limit", need, tr.remaining())
 			}
 		}
 		entries = make([]pbfCacheEntry, 0, len(regions))
-		regionalRemaining := pbfFileLimit
-		if len(regions) > 1 {
-			regionalRemaining = maxRegionalPairBytes
-		}
+		regionalRemaining := int64(maxRegionalBytes)
 		for i, r := range regions {
 			if r.bytes > regionalRemaining && r.cached == nil {
 				return errors.New("regional sources exceed the supported processing limit")
@@ -2542,10 +2556,10 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	if err != nil {
 		return nil, err
 	}
-	download := regionRemaining + demRemaining + landcoverBytes
+	download := addMapBytes(regionRemaining, demRemaining+landcoverBytes)
 	// storage: compressed source retained in cache plus finished map products;
 	// the products scale with density — conservative fixed class estimates
-	storage := cacheBytes + regionBytes + int64(demTiles)*demRawSize + 240<<20
+	storage := addMapBytes(cacheBytes+regionBytes, int64(demTiles)*demRawSize+240<<20)
 	out["region"] = strings.Join(names, " / ")
 	out["region_cached"] = cached
 	out["estimated_download_bytes"] = download
@@ -2562,7 +2576,7 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	out["dem_download_bytes"] = demRemaining
 	out["dem_retained_bytes"] = demRetained
 	out["landcover_download_bytes"] = landcoverBytes
-	out["transfer_limit_bytes"] = mapTransferLimit
+	out["full_map_approval_supported"] = true
 	// one approval covers the one-time preparation tools too
 	tools := int64(0)
 	if pack == nil {
@@ -2576,7 +2590,7 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 		out["tools_required"] = true
 	}
 	out["tools_download_bytes"] = tools
-	out["estimated_download_bytes"] = download + tools
+	out["estimated_download_bytes"] = addMapBytes(download, tools)
 	if free, e := mapDiskFree(s.path); e == nil {
 		out["free_disk_bytes"] = free
 	}

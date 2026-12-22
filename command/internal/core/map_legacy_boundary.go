@@ -34,8 +34,9 @@ func cachedLegacyPair(sources []osmSource, bounds [4]float64) (osmSource, bool) 
 	return osmSource{}, false
 }
 
-// Use one planner for estimates and acquisition. Keep the smallest covering
-// publisher polygon unless its archive is known to exceed the source limit.
+// Use one planner for estimates and acquisition. Prefer a pair of
+// local extracts to a much wider parent, including when HEAD is unavailable.
+// Actual source sizes and publication compatibility are checked on acquisition.
 func legacyRegions(ctx context.Context, p *mapProvider, features []regionFeature, bounds [4]float64, catalog string) ([]regionFeature, error) {
 	var single *regionFeature
 	for _, f := range features {
@@ -43,7 +44,7 @@ func legacyRegions(ctx context.Context, p *mapProvider, features []regionFeature
 			single = &f
 		}
 	}
-	if pair, ok := legacyBoundaryCandidates(features, bounds, catalog); ok && (single == nil || preparationRegionSize(ctx, p, single.Properties.URLs["pbf"]) > pbfFileLimit) {
+	if pair, ok := legacyBoundaryCandidates(features, bounds, catalog); ok && (single == nil || areaOfRegion(pair[0])+areaOfRegion(pair[1]) < areaOfRegion(*single)) {
 		return pair[:], nil
 	}
 	if single == nil {
@@ -77,9 +78,9 @@ func (s *Store) acquireLegacyPair(ctx context.Context, p *mapProvider, pair [2]r
 		return osmSource{}, err
 	}
 	var picked [2]osmSource
-	remaining := int64(pbfFileLimit)
-	for _, src := range sources {
-		remaining -= src.Bytes
+	remaining, err := regionalFileSpace(s.path, "")
+	if err != nil {
+		return osmSource{}, err
 	}
 	slots := 8 - len(sources)
 	for i, f := range pair {
@@ -96,7 +97,7 @@ func (s *Store) acquireLegacyPair(ctx context.Context, p *mapProvider, pair [2]r
 		slots--
 		size := preparationRegionSize(ctx, p, address)
 		if size <= 0 || size > remaining || slots < 0 {
-			return osmSource{}, errors.New("boundary requires two known regional sources within the remaining 1 GB source cache and eight datasets")
+			return osmSource{}, errors.New("boundary requires two known regional sizes, sufficient disk space and available source slots")
 		}
 		remaining -= size
 	}

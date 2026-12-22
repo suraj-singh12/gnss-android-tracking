@@ -109,7 +109,15 @@ func cleanupPartials(dir string) {
 // a transfer that receives nothing for that long; the caller's context still
 // bounds the whole operation and carries operator cancellation.
 func resumableFetch(ctx context.Context, client *http.Client, address, partial string, limit int64, stall time.Duration, userAgent string, redirect func(from, location string) (string, error), onResponse func(*http.Response), progress func(received, total int64)) (string, int64, error) {
-	return fetchSourcePartial(ctx, client, address, partial, sourceTransfer{limit: limit, stall: stall, userAgent: userAgent, redirect: redirect, name: "regional source", sizeLimit: "1 GB"}, onResponse, nil, progress)
+	// Reject an announced file that cannot fit before requesting any
+	// additional client consent. The streaming check also covers chunked bodies.
+	ctx = context.WithValue(ctx, mapAdmissionKey{}, func(resp *http.Response) error {
+		if resp.ContentLength > limit {
+			return errors.New("insufficient disk space for the regional source")
+		}
+		return nil
+	})
+	return fetchSourcePartial(ctx, client, address, partial, sourceTransfer{limit: limit, stall: stall, userAgent: userAgent, redirect: redirect, name: "regional source", sizeLimit: "available disk space"}, onResponse, nil, progress)
 }
 
 type sourceTransfer struct {
@@ -129,6 +137,9 @@ func fetchSourcePartial(ctx context.Context, client *http.Client, address, parti
 		if final, err := policy.redirect(address, rec.URL); err != nil || final != rec.URL {
 			existing = 0
 		}
+	}
+	if policy.redirect != nil && existing > 0 && rec.ifRange() != "" && rec.Total > policy.limit {
+		return "", 0, errors.New("insufficient disk space for the retained regional source")
 	}
 	if rec.ifRange() == "" || rec.Total > policy.limit || (policy.redirect == nil && rec.URL != address) {
 		existing = 0
@@ -284,7 +295,7 @@ func fetchSourcePartial(ctx context.Context, client *http.Client, address, parti
 			if onRead != nil {
 				onRead(n)
 			}
-			if received+int64(n) > policy.limit || (total >= 0 && received+int64(n) > total) {
+			if int64(n) > policy.limit-received || (total >= 0 && int64(n) > total-received) {
 				copyErr = tooLarge
 				break
 			}

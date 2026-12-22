@@ -206,7 +206,7 @@ func TestPreparationRegionUnion(t *testing.T) {
 	if footprintsCoverPair(left, json.RawMessage(`{"type":"LineString","coordinates":[[0,0],[1,1]]}`), b) {
 		t.Fatal("accepted unsupported geometry")
 	}
-	regions := []preparedRegion{{feature: regionFeature{Geometry: left}, address: "left", bytes: 8}, {feature: regionFeature{Geometry: right}, address: "right", bytes: 10}, {covers: true, address: "parent", bytes: pbfFileLimit + 1}}
+	regions := []preparedRegion{{feature: regionFeature{Geometry: left}, address: "left", bytes: 8}, {feature: regionFeature{Geometry: right}, address: "right", bytes: 10}, {covers: true, address: "parent", bytes: maxRegionalBytes + 1}}
 	picked, err := selectPreparationRegions(regions, b)
 	if err != nil || len(picked) != 2 || picked[0].address != "left" {
 		t.Fatalf("pair selection %v %v", picked, err)
@@ -452,7 +452,7 @@ func TestPreparationCoverWindowPack(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	job, _, err := store.beginPreparationTransfer(preparationRequest{Lat: 29.3, Lon: 87.7, RadiusM: 1000, ApprovedBytes: mapTransferLimit})
+	job, _, err := store.beginPreparationTransfer(preparationRequest{Lat: 29.3, Lon: 87.7, RadiusM: 1000, ApprovedBytes: testMapAllowance})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -683,7 +683,7 @@ func TestPreparationApprovalPersistsAcrossRestart(t *testing.T) {
 	}
 	defer s.Close()
 	s.SweepPrepJobRows()
-	in.ApprovedBytes = mapTransferLimit
+	in.ApprovedBytes = testMapAllowance
 	again, state, err := s.beginPreparationTransfer(in)
 	if err != nil || again != id || state.Received != 700 || state.Charged != 700 || state.Allowance != 1000 {
 		t.Fatalf("Retry replaced the ledger: %s %+v %v", again, state, err)

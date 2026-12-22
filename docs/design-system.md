@@ -505,7 +505,7 @@ two pipelines (`command/web/getmap.js` presents both; formats and engines stay a
   the primary button carries the size (`Download map · about 412 MB`). Legacy is titled
   *Estimated download* and lists Overpass and the regional fallback separately; an
   estimate is never called an upper bound.
-  That press is the only approval; the allowance is the 1 GB per-map ceiling.
+  That press approves the full map without a byte cap. The card explains that usage may exceed the estimate and the operator can stop the transfer.
 - **Progress card:** one segmented bar (green done, orange active filled by real bytes,
   grey waiting; striped step for processing without a byte count) and a legend row per
   part. Over-estimate says so without prompting. Footer primary becomes *Stop download*.

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -795,19 +796,32 @@ func (s *Store) legacyAcquireHTTP(w http.ResponseWriter, r *http.Request, p *map
 			return true
 		}
 		var in struct {
-			ApprovedBytes int64 `json:"approved_bytes"`
+			ApprovedBytes  int64 `json:"approved_bytes"`
+			ApproveFullMap bool  `json:"approve_full_map"`
 		}
 		if r.Body != nil {
-			_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
+			if e := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); e != nil && e != io.EOF {
+				failure(w, 400, "invalid_approval", e)
+				return true
+			}
 		}
 		j, err := s.readMapJob(id)
 		if err != nil {
 			failure(w, 404, "map_unavailable", err)
 			return true
 		}
-		if in.ApprovedBytes > 0 {
-			if tr, terr := s.transferState(id); terr == nil && tr.Allowance < in.ApprovedBytes {
-				if aerr := s.approveMapTransfer(id, min(in.ApprovedBytes, mapTransferLimit)); aerr != nil {
+		if in.ApprovedBytes < 0 || (in.ApproveFullMap && in.ApprovedBytes != 0) {
+			failure(w, 400, "invalid_approval", errors.New("choose one transfer approval"))
+			return true
+		}
+		if in.ApproveFullMap {
+			if aerr := s.approveFullMap(id); aerr != nil {
+				failure(w, 400, "invalid_approval", aerr)
+				return true
+			}
+		} else if in.ApprovedBytes > 0 {
+			if tr, terr := s.transferState(id); terr == nil && !tr.FullMap && tr.Allowance < in.ApprovedBytes {
+				if aerr := s.approveMapTransfer(id, in.ApprovedBytes); aerr != nil {
 					failure(w, 400, "invalid_approval", aerr)
 					return true
 				}

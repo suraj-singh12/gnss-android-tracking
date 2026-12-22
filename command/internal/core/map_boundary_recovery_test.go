@@ -62,9 +62,9 @@ func TestMapThreeRegionPlanningAndIntegrity(t *testing.T) {
 			t.Fatal("gap in third extract ignored")
 		}
 		expensive := append([]preparedRegion(nil), r...)
-		expensive[2].bytes = pbfFileLimit - r[0].bytes - r[1].bytes + 1
+		expensive[2].bytes = maxRegionalBytes - r[0].bytes - r[1].bytes + 1
 		if _, err = selectPreparationRegions(expensive, b); err == nil {
-			t.Fatal("admitted over-budget third extract")
+			t.Fatal("admitted a three-source plan with overflowing byte counters")
 		}
 	}
 	r[2].file = boundaryFixture(t, 2, 1797800001)
@@ -175,7 +175,7 @@ func TestMapLegacyBoundaryOfflineOverpass(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = s.approveMapTransfer(m.ID, mapTransferLimit); err != nil {
+			if err = s.approveMapTransfer(m.ID, testMapAllowance); err != nil {
 				t.Fatal(err)
 			}
 			run := func() legacyJobState {
@@ -213,7 +213,7 @@ func TestMapPublicationOwnership(t *testing.T) {
 	s := extensionStore(t)
 	s.SetEnhancedMapEnabled(true)
 	ctx := context.Background()
-	req := preparationRequest{Lat: 27.383, Lon: 88.817, RadiusM: 1000, ApprovedBytes: mapTransferLimit}
+	req := preparationRequest{Lat: 27.383, Lon: 88.817, RadiusM: 1000, ApprovedBytes: testMapAllowance}
 	legacy, err := s.createMapJob(req.circle(), nil, true)
 	if err != nil {
 		t.Fatal(err)
@@ -279,7 +279,7 @@ func TestMapPreviewOwnershipAndLegacyAdoption(t *testing.T) {
 	s := extensionStore(t)
 	s.SetEnhancedMapEnabled(true)
 	ctx := context.Background()
-	req := preparationRequest{Lat: 27.383, Lon: 88.817, RadiusM: 1000, ApprovedBytes: mapTransferLimit}
+	req := preparationRequest{Lat: 27.383, Lon: 88.817, RadiusM: 1000, ApprovedBytes: testMapAllowance}
 	plan, err := planCircle(req.circle())
 	if err != nil {
 		t.Fatal(err)
@@ -345,8 +345,9 @@ func TestMapBoundaryPartialSizeOnRetry(t *testing.T) {
 		{"changed", `"same"`, "east", 100, 120, 120, 120},
 		{"weak", `W/"weak"`, "east", 100, 0, 0, 0},
 		{"foreign", `"same"`, "other", 100, 0, 0, 0},
-		{"oversize", `"same"`, "east", pbfFileLimit + 1, 0, 0, 0},
-		{"overCombinedLimit", `"same"`, "east", pbfFileLimit, 0, 0, 0},
+		{"large", `"same"`, "east", 1_725_209_808, 0, 1_725_209_808, 1_725_209_768},
+		{"oversize", `"same"`, "east", maxRegionalBytes + 1, 0, 0, 0},
+		{"overCombinedLimit", `"same"`, "east", maxRegionalBytes, 0, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := extensionStore(t)

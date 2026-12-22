@@ -164,7 +164,7 @@ Command: POST /api/v1/messages (individual) or negotiated history batch (/api/v1
   1. exact verified chunks
   2. Overpass
   3. Geofabrik regional PBF crop (bounded disk-partitioned node index)
-  - Transfer ledger: a 5 MB initial allowance; anything larger needs explicit consent (HTTP 409 `transfer_approval_required`); 1 GB hard ceiling.
+  - The dashboard approves the full map without a byte cap. API clients can retain the 5 MB initial allowance and approve additional bytes explicitly (HTTP 409 `transfer_approval_required`).
   - `.gmap.zip` standalone import/export.
   - The renderer has a shared 100k-coordinate budget.
 - **Terrain/DEM:** AWS Skadi HGT tiles → `GTERR001` binary crops → hillshade, contours and elevation. Bounded budgets. Local HGT import.

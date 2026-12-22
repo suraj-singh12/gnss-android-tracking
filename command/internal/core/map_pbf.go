@@ -23,7 +23,27 @@ import (
 	"time"
 )
 
-const pbfFileLimit int64 = 1_000_000_000
+// Leave scratch space for the index, cropped products and SQLite. The
+// source itself can use the rest of the volume, including a retained prefix.
+const regionalScratchBytes = 3_000_000_000
+
+func regionalFileSpace(db, partial string) (int64, error) {
+	free, err := mapDiskFree(db)
+	if err != nil {
+		return 0, err
+	}
+	if free <= regionalScratchBytes {
+		return 0, errors.New("insufficient disk space for regional processing")
+	}
+	available := int64(min(free-regionalScratchBytes, uint64(math.MaxInt64-1)))
+	if partial != "" {
+		if st, e := os.Lstat(partial); e == nil && st.Mode().IsRegular() {
+			available = min(addMapBytes(available, st.Size()), math.MaxInt64-1)
+		}
+	}
+	return available, nil
+}
+
 const pbfIndexLimit = 512 * 1024 * 1024
 const pbfNodeLimit = 5_000_000
 
@@ -220,9 +240,6 @@ func (s *Store) indexPBF(ctx context.Context, path string, supplied osmSource, e
 	if err != nil {
 		return src, err
 	}
-	if stat.Size() > pbfFileLimit {
-		return src, errors.New("PBF exceeds 1 GB source limit")
-	}
 	src, err = pbfHeader(path)
 	if err != nil {
 		return src, err
@@ -278,16 +295,11 @@ func (s *Store) indexPBF(ctx context.Context, path string, supplied osmSource, e
 	if len(sources) >= 8 {
 		return src, errors.New("source cache full (8 datasets); existing maps retained")
 	}
-	var cached int64
 	priorNodes := 0
 	for _, v := range sources {
-		cached += v.Bytes
 		if !v.Cropped {
 			priorNodes += v.Nodes
 		}
-	}
-	if cached+src.Bytes > pbfFileLimit {
-		return src, errors.New("source cache exceeds 1 GB")
 	}
 	defer func() {
 		if err != nil {

@@ -85,7 +85,7 @@ async function waitForAcquisition(page, local, evidence) {
           (Object.values(manifest.components).some(Boolean) && c.terrain.status !== "complete"));
         if (missing.length) throw Error(`False completion: ${JSON.stringify(evidence.diagnostics)}`);
         if ((await page.evaluate(() => activeMapID || "")) !== activeBefore) throw Error("Completion changed the active map");
-        if (manifest.transfer?.approved_bytes !== 1000000000) throw Error(`Unexpected approval ${JSON.stringify(manifest.transfer)}`);
+        if (manifest.transfer?.full_map_approved !== true) throw Error(`Unexpected approval ${JSON.stringify(manifest.transfer)}`);
         // the operator selects the new map, as the completion banner says
         await page.locator(`.saved-map-row[data-map-id="${state.id}"] .map-row-main`).click();
         await page.waitForFunction((id) => activeMapID === id && !!radiusManifest, state.id, { timeout: 30000 });

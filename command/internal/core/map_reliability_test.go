@@ -181,7 +181,7 @@ func TestEnhancedVectorFirstRevisionAndPinSafety(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 
-	req := preparationRequest{Lat: 27.383, Lon: 88.817, RadiusM: 1000, ApprovedBytes: mapTransferLimit}
+	req := preparationRequest{Lat: 27.383, Lon: 88.817, RadiusM: 1000, ApprovedBytes: testMapAllowance}
 	jobID, _, err := s.beginPreparationTransfer(req)
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +230,7 @@ func TestEnhancedVectorFirstRevisionAndPinSafety(t *testing.T) {
 	}
 
 	// Step 3: Repeat with a PINNED intermediate revision -> pinned revision MUST survive untouched!
-	jobID2, _, err := s.beginPreparationTransfer(preparationRequest{Lat: 27.39, Lon: 88.82, RadiusM: 1000, ApprovedBytes: mapTransferLimit})
+	jobID2, _, err := s.beginPreparationTransfer(preparationRequest{Lat: 27.39, Lon: 88.82, RadiusM: 1000, ApprovedBytes: testMapAllowance})
 	if err != nil {
 		t.Fatal(err)
 	}

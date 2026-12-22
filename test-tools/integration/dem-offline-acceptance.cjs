@@ -175,7 +175,7 @@ async function wait(f) {
     await page.waitForFunction(() => document.querySelector("#download-map").textContent === "Retry", null, { timeout: 60000 });
     const id = await page.evaluate(() => GetMap.runId);
     const committed = await json(local, `maps/${id}/manifest`);
-    assert.equal(committed.transfer.approved_bytes, 1000000000, "the single approval is the per-map ceiling");
+    assert.equal(committed.transfer.full_map_approved, true, "the single approval covers the full map");
     assert.equal(committed.transfer.approval_required_bytes || 0, 0);
     assert.equal(committed.transfer.received_bytes || 0, 0, "nothing transferred before the approval was confirmed");
     report.ui_lost_approval_response_committed_once = true;

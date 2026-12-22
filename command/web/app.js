@@ -3101,7 +3101,7 @@ function radiusDescription(manifest) {
     (manifest.plan.full_extent
       ? "Imported declared full source extent.\n"
       : `Requested centre ${manifest.plan.request.lat}, ${manifest.plan.request.lon}; radius ${manifest.plan.request.radius_m} m.\n`) +
-    `Actual cumulative received bytes: ${manifest.transfer?.received_bytes || 0}; reserved ${manifest.transfer?.reserved_bytes || 0}; allowance ${manifest.transfer?.approved_bytes || 5000000} bytes; additional approval requires cumulative ${manifest.transfer?.approval_required_bytes || 0} bytes.\nCurrent/last source: ${manifest.transfer?.current_source || "local verified data / not contacted"}.\n` +
+    `Actual cumulative received bytes: ${manifest.transfer?.received_bytes || 0}; reserved ${manifest.transfer?.reserved_bytes || 0}; ${manifest.transfer?.full_map_approved ? "full map approved without a byte cap" : `allowance ${manifest.transfer?.approved_bytes || 5000000} bytes`}; additional approval requires cumulative ${manifest.transfer?.approval_required_bytes || 0} bytes.\nCurrent/last source: ${manifest.transfer?.current_source || "local verified data / not contacted"}.\n` +
     `Vector acquired ${complete("vector")}/${chunks.length} chunk envelopes (empty features are valid). DEM grids saved ${complete("terrain")}/${chunks.length}.\n` +
     `DEM cells with four valid corners: ${chunks.reduce((n, c) => n + (c.terrain.valid_dem_cells || 0), 0)}; cells with void corners: ${chunks.reduce((n, c) => n + (c.terrain.void_dem_cells || 0), 0)}.\n` +
     `${manifest.plan.dem_unsupported || ""}\n` +
@@ -3163,7 +3163,7 @@ async function previewRadius() {
     );
     if (!enhanced) preparedMap = { plan, components };
     $("map-plan-details").textContent =
-      `One approval covers this map up to the 1 GB per-map transfer limit; Command never asks again for the same map. Disk: ≤256 MiB saved chunks, ≤1 GB source cache plus bounded on-disk index and 3 GB free-space admission for regional processing. WGS84 centre ${request.lat}, ${request.lon}; radius ${request.radius_m} m; approximate ellipsoidal area ${(plan.approximate_ellipsoidal_area_m2 / 1000000).toFixed(6)} km² (sampled boundary). Ellipsoidal geodesic circle. Envelope W/S/E/N ${plan.bounds.map((v) => v.toFixed(7)).join(", ")}. ${plan.chunks.length} chunks; ${plan.source_tiles.length} possible native source tiles including sampling halo; ${plan.maximum_source_requests_before_retries} maximum source requests before cache/retries. Vector sizes ≤20 MiB/chunk via Overpass; regional extract only when Overpass is unavailable. Provider cooldown 10 s/vector request. ${plan.dem_unsupported || "DEM adapter: 56°S–60°N, WGS84/EGM96, native 1 arc sec; source accuracy varies."} ${plan.unsupported || "Coverage gaps remain explicit."}`;
+      `One approval covers the complete map transfer without a byte cap. Regional processing needs space for the source and 3 GB of workspace. Saved chunks may use up to 256 MiB. WGS84 centre ${request.lat}, ${request.lon}; radius ${request.radius_m} m; approximate ellipsoidal area ${(plan.approximate_ellipsoidal_area_m2 / 1000000).toFixed(6)} km² (sampled boundary). Ellipsoidal geodesic circle. Envelope W/S/E/N ${plan.bounds.map((v) => v.toFixed(7)).join(", ")}. ${plan.chunks.length} chunks; ${plan.source_tiles.length} possible native source tiles including sampling halo; ${plan.maximum_source_requests_before_retries} maximum source requests before cache/retries. Vector sizes ≤20 MiB/chunk via Overpass; regional extract only when Overpass is unavailable. Provider cooldown 10 s/vector request. ${plan.dem_unsupported || "DEM adapter: 56°S–60°N, WGS84/EGM96, native 1 arc sec; source accuracy varies."} ${plan.unsupported || "Coverage gaps remain explicit."}`;
     $("map-preparation-status").textContent =
       plan.unsupported ||
       `${request.radius_m} m radius · ${plan.chunks.length} ${plan.chunks.length === 1 ? "area" : "areas"}`;
@@ -3636,7 +3636,7 @@ $("approve-transfer").onclick = async () => {
     }
     if (
       !confirm(
-        `Source: ${radiusManifest.transfer.current_source || "unknown"}. Already received ${(radiusManifest.transfer.received_bytes / 1000000).toFixed(2)} MB. Approve cumulative network transfer up to ${(n / 1000000).toFixed(2)} MB (${n} bytes) for this map job, including bytes already received? Regional sources may require up to 3 GB free disk space. Further escalation will require approval.`,
+        `Source: ${radiusManifest.transfer.current_source || "unknown"}. Already received ${(radiusManifest.transfer.received_bytes / 1000000).toFixed(2)} MB. Approve cumulative network transfer up to ${(n / 1000000).toFixed(2)} MB (${n} bytes) for this map job, including bytes already received? Regional processing needs 3 GB of workspace in addition to the source. Further escalation will require approval.`,
       )
     )
       return;
@@ -3675,7 +3675,7 @@ $("import-map-source").onclick = async () => {
       );
     } else {
       const zip = /\.zip$/i.test(file.name);
-      if (file.size > (zip ? 256 * 1024 * 1024 : 1000000000))
+      if (zip && file.size > 256 * 1024 * 1024)
         throw Error("Input exceeds supported resource limit");
       const query = new URLSearchParams({
         mode: $("source-map-mode").value,
@@ -4238,7 +4238,7 @@ function initializeMapModal() {
     taskSource.textContent = mapImportPending
       ? `Local import: ${importFile?.name || "selected file"}. No provider transfer.`
       : transfer
-        ? `Source: ${transfer.current_source || "not contacted yet / local checks"} · ${transfer.received_bytes.toLocaleString()} bytes received · approved ceiling ${transfer.approved_bytes.toLocaleString()} bytes${approval ? ` · additional ${Math.max(0, transfer.approval_required_bytes - transfer.approved_bytes).toLocaleString()} bytes requested · new cumulative ceiling ${transfer.approval_required_bytes.toLocaleString()} bytes` : ""}`
+        ? `Source: ${transfer.current_source || "not contacted yet / local checks"} · ${transfer.received_bytes.toLocaleString()} bytes received · ${transfer.full_map_approved ? "full map approved without a byte cap" : `approved ceiling ${transfer.approved_bytes.toLocaleString()} bytes`}${approval ? ` · additional ${Math.max(0, transfer.approval_required_bytes - transfer.approved_bytes).toLocaleString()} bytes requested · new cumulative ceiling ${transfer.approval_required_bytes.toLocaleString()} bytes` : ""}`
         : "";
     const cause = radiusManifest?.chunks
       ?.flatMap((c) => [c.vector.error, c.terrain.error])

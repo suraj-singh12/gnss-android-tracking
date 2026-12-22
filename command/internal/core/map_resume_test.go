@@ -191,7 +191,7 @@ func TestLegacyRegionalFallbackResumesInterruptedExtract(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e := s.approveMapTransfer(m.ID, mapTransferLimit); e != nil {
+	if e := s.approveMapTransfer(m.ID, testMapAllowance); e != nil {
 		t.Fatal(e)
 	}
 	j, _ := s.readMapJob(m.ID)
@@ -250,11 +250,11 @@ func TestLegacyEstimateSumsOverpassAttemptsAndRegionalFallback(t *testing.T) {
 	want := int64(mapLimit) + int64(len(data)) + demTileEstimateBytes
 	if est["region"] != "fixture region" || est["overpass_areas"].(int64) != 1 || est["overpass_bytes"].(int64) != mapLimit ||
 		est["region_download_bytes"].(int64) != int64(len(data)) || est["terrain_bytes"].(int64) != demTileEstimateBytes ||
-		est["estimated_download_bytes"].(int64) != want || est["estimate_kind"] != "estimate" || est["may_exceed_limit"] != false {
+		est["estimated_download_bytes"].(int64) != want || est["estimate_kind"] != "estimate" || est["full_map_approval_supported"] != true || est["transfer_limit_bytes"] != nil {
 		t.Fatalf("estimate %+v", est)
 	}
 	m, _ := s.createMapJob(c, nil, true)
-	s.approveMapTransfer(m.ID, mapTransferLimit)
+	s.approveMapTransfer(m.ID, testMapAllowance)
 	j, _ := s.readMapJob(m.ID)
 	if e := s.acquireMapChunk(context.Background(), p, m.ID, j.Plan.Chunks[0].Key, "vector", nil); e != nil {
 		t.Fatal(e)
@@ -595,7 +595,7 @@ func TestLegacyRegionalFallbackRecoversFromInconsistentRange(t *testing.T) {
 	p.catalog = address + "/index"
 	p.client = server.Client()
 	m, _ := s.createMapJob(mapCircle{.1, .1, 373}, nil, true)
-	s.approveMapTransfer(m.ID, mapTransferLimit)
+	s.approveMapTransfer(m.ID, testMapAllowance)
 	j, _ := s.readMapJob(m.ID)
 	key := j.Plan.Chunks[0].Key
 	for attempt := 1; attempt <= 2; attempt++ {

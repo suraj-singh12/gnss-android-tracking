@@ -10,7 +10,6 @@
 "use strict";
 
 const GetMap = (() => {
-  const LIMIT = 1_000_000_000; // the per-map transfer ceiling enforced by Command
   const state = {
     config: null, // preview tile configuration
     estimate: null, // {mode, key, request, components, data}
@@ -217,7 +216,7 @@ const GetMap = (() => {
       state.estimate.data = { unknown: true, error: e.message };
       const u = card();
       u.append(head("Download size", "unknown"));
-      u.append(node("p", "getmap-note", `The size could not be estimated: ${e.message}. Download map still approves at most the ${mb(LIMIT)} limit for this map.`));
+      u.append(node("p", "getmap-note", `The size could not be estimated: ${e.message}. Download map approves the full transfer without a byte cap. You can stop it at any time.`));
       primary("Download map");
       return;
     }
@@ -282,7 +281,7 @@ const GetMap = (() => {
         data.dem_cached ? `${data.dem_cached} terrain tile${data.dem_cached === 1 ? "" : "s"}` : "",
       ].filter(Boolean);
       if (reused.length) list.push(["Already on this Command", reused.join(", "), "reused"]);
-      disk = `Regional processing requires 3 GB of free disk${data.free_disk_bytes ? `; ${mb(data.free_disk_bytes)} free` : ""}.`;
+      disk = `Regional processing needs 3 GB of workspace plus the source file${data.free_disk_bytes ? `; ${mb(data.free_disk_bytes)} free` : ""}.`;
       c.append(head("Estimated download", "about " + mb(total)));
     }
     if (data.dem_retained_bytes)
@@ -294,22 +293,10 @@ const GetMap = (() => {
         "p",
         "getmap-note",
         legacy
-          ? `This is an estimate, not a limit. Overpass usually sends much less; the regional extract is downloaded only if Overpass fails, and a Retry tries Overpass again. ${disk} Download map approves this once: Command never asks again and stops at the ${mb(LIMIT)} limit per map, keeping every verified area.`
-          : `${disk} Download map approves this once: if the area needs more than estimated, Command continues without asking again, up to the ${mb(LIMIT)} limit per map.`,
+          ? `This estimate includes the regional fallback if Overpass fails. Actual usage may vary by area and retry. ${disk} Download map approves the full transfer without a byte cap. You can stop it at any time.`
+          : `${disk} Download map approves the full transfer without a byte cap. Actual usage may exceed the estimate. You can stop it at any time.`,
       ),
     );
-    if (legacy && data.region_exceeds_source_limit) {
-      c.append(node("p", "getmap-note getmap-strong", `The regional extract for this area is larger than the ${mb(LIMIT)} source limit, so this map can only be completed while Overpass is available.`));
-    } else if (legacy && total > LIMIT) {
-      // not refused: Overpass normally needs far less than this estimate
-      c.append(node("p", "getmap-note getmap-strong", `If Overpass fails for many of these areas, the download would reach the ${mb(LIMIT)} limit and stop, keeping the verified areas. A smaller radius avoids this.`));
-    }
-    if (!legacy && total > LIMIT) {
-      c.classList.add("error");
-      c.append(node("p", "getmap-note getmap-error", `This area needs more than the ${mb(LIMIT)} limit for one map. Choose a smaller radius or a centre away from the region boundary.`));
-      primary("Download map", { disabled: true });
-      return;
-    }
     primary(`Download map · about ${mb(total)}`);
   }
   // reset follows an area change. A failed acquisition stays retryable only
@@ -394,7 +381,7 @@ const GetMap = (() => {
     c.append(head(title, right), bar, legend);
     const over = parts.find((p) => p.state === "active" && p.expected && got(p) > p.expected);
     if (over && !opts.failed)
-      c.append(node("p", "getmap-note getmap-strong", `This area needs more than estimated. Command continues without asking again; the map stays within the ${mb(LIMIT)} limit.`));
+      c.append(node("p", "getmap-note getmap-strong", `This area needs more than estimated. Command continues without asking again. You can stop the download at any time.`));
     if (opts.total > received) c.append(node("p", "getmap-note", `Transferred for this map across attempts: ${mb(opts.total)}.`));
     if (opts.detail) c.append(node("p", "getmap-note", opts.detail));
     if (opts.usableMapId) {
@@ -566,7 +553,7 @@ const GetMap = (() => {
       node(
         "p",
         "getmap-note",
-        "Your saved maps are unchanged. Retry uses verified areas and any partial source the provider can safely continue, with the original approval." +
+        `Your saved maps are unchanged. ${f.pausedOnRestart ? "Resume" : "Retry"} approves the full map without a byte cap and reuses verified data and any safe partial download.` +
           (f.usableMapId ? " Your verified map is ready in My Maps and can be opened now." : f.mode === "legacy" && f.id ? " The partly downloaded map stays in My Maps marked as partial until Retry completes it." : ""),
       ),
     );
@@ -599,8 +586,8 @@ const GetMap = (() => {
     if (/regional source size unavailable/i.test(m))
       return "Command could not verify the size of the regional map data. Retry when the provider responds.";
     if (/no bounded regional source plan/i.test(m))
-      return "Command could not find regional sources covering this area within the map limits. Try a smaller area.";
-    if (/1 GB|approved map transfer limit/i.test(m)) return `This map would need more than its approved transfer limit of ${mb(LIMIT)}. Choose a smaller area.`;
+      return "Command could not find regional sources covering the full area. Try a smaller area.";
+    if (/approved map transfer limit/i.test(m)) return "This transfer exceeds the allowance set by the requesting client.";
     if (/interrupted|EOF|reset|timeout|deadline|dial|lookup|connection|unreachable|no data for/i.test(m))
       return "The connection to the map data provider was lost.";
     if (/HTTP 5\d\d|returned HTTP/i.test(m)) return "A map data provider is not responding properly right now.";
@@ -619,8 +606,8 @@ const GetMap = (() => {
     const manifest = await (await fetch(`/local/maps/${encodeURIComponent(run.id)}/manifest`)).json();
     // Persist the single approval once. A restarted or retried job already
     // has the approval and continues charging the same durable ledger.
-    if ((manifest.transfer?.approved_bytes || 0) < LIMIT)
-      await mapPost(`maps/${encodeURIComponent(run.id)}/approve-transfer`, { approved_bytes: LIMIT });
+    if (!manifest.transfer?.full_map_approved)
+      await mapPost(`maps/${encodeURIComponent(run.id)}/approve-transfer`, { approve_full_map: true });
     const terrainWanted = Object.values(manifest.components || {}).some(Boolean);
     const est = run.estimate || {};
     const parts = [{ key: "vector", label: "Map data", expected: est.vector_bytes || 0, received: 0, state: "waiting" }];
@@ -646,7 +633,7 @@ const GetMap = (() => {
     const bgStart = await fetch(`/local/maps/${encodeURIComponent(run.id)}/acquire`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ approved_bytes: LIMIT }),
+      body: JSON.stringify({ approve_full_map: true }),
     });
     if (bgStart.ok || bgStart.status === 409) {
       return followLegacy(run, parts, terrainWanted, draw);
@@ -870,7 +857,7 @@ const GetMap = (() => {
       const r = await fetch("/local/preparation-pack-download", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...run.request, approved_bytes: LIMIT }),
+        body: JSON.stringify({ ...run.request, approve_full_map: true }),
       });
       if (!r.ok && r.status !== 409) throw Error((await r.json().catch(() => ({}))).message || "tool download failed to start");
       for (;;) {
@@ -890,7 +877,7 @@ const GetMap = (() => {
     const started = await fetch("/local/map-prepare", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...run.request, approved_bytes: LIMIT }),
+      body: JSON.stringify({ ...run.request, approve_full_map: true }),
     });
     const sbody = await started.json().catch(() => ({}));
     if (!started.ok) throw Error(sbody.message || `HTTP ${started.status}`);

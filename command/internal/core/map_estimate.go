@@ -25,9 +25,8 @@ import (
 // The figure is the sum of these parts, because a failing Overpass attempt can
 // be followed by the regional fallback in the same acquisition. It is an
 // estimate, not a bound: Overpass usually sends far less, DEM tile sizes vary
-// and a Retry tries Overpass again. The hard limits stay where they are: the
-// 1 GB per-map ledger (across all retries), the 1 GB source limit and disk
-// admission. Nothing is downloaded here except the publisher catalog, which is
+// and a Retry tries Overpass again. Explicit client allowances and disk checks still apply.
+// Nothing is downloaded here except the publisher catalog, which is
 // cached for 24 hours; the extract size comes from bounded HEAD requests.
 
 const demTileEstimateBytes = 12 << 20 // observed compressed Skadi average, conservative
@@ -68,7 +67,7 @@ func (s *Store) regionFor(ctx context.Context, p *mapProvider, bounds [4]float64
 				g.Bytes = 0
 				return g, nil
 			}
-			g.Bytes += min(size, pbfFileLimit+1)
+			g.Bytes = addMapBytes(g.Bytes, size)
 		}
 		return g, nil
 	}
@@ -150,11 +149,11 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 	}
 	uncached := int64(len(plan.Chunks) - covered)
 	out := map[string]any{
-		"chunks":               len(plan.Chunks),
-		"chunks_cached":        covered,
-		"transfer_limit_bytes": mapTransferLimit,
-		"estimate_kind":        "estimate",
-		"estimate_note":        "estimate, not a limit: Overpass usually sends far less, the regional extract is only downloaded if Overpass fails, and a Retry tries Overpass again",
+		"chunks":                      len(plan.Chunks),
+		"chunks_cached":               covered,
+		"full_map_approval_supported": true,
+		"estimate_kind":               "estimate",
+		"estimate_note":               "estimate, not a limit: Overpass usually sends far less, the regional extract is only downloaded if Overpass fails, and a Retry tries Overpass again",
 	}
 	overpass, region := int64(0), int64(0)
 	if uncached > 0 {
@@ -172,9 +171,6 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 			} else {
 				out["region_size_unknown"] = true
 			}
-			if g.Bytes > pbfFileLimit {
-				out["region_exceeds_source_limit"] = true
-			}
 		} else {
 			out["region_error"] = e.Error()
 		}
@@ -182,7 +178,7 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 	out["overpass_areas"] = uncached
 	out["overpass_bytes"] = overpass
 	out["region_download_bytes"] = region
-	out["vector_bytes"] = overpass + region
+	out["vector_bytes"] = addMapBytes(overpass, region)
 	terrain := int64(0)
 	if components["hillshade"] || components["contours"] || components["elevation"] {
 		cached, remaining, retained := demTransferEstimate(p, s.path+".map-cache", plan.SourceTiles)
@@ -192,11 +188,8 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 		terrain = remaining
 	}
 	out["terrain_bytes"] = terrain
-	total := overpass + region + terrain
+	total := addMapBytes(overpass+terrain, region)
 	out["estimated_download_bytes"] = total
-	// an estimate above the ledger limit is not refused (Overpass usually needs
-	// far less); the dashboard says the download would stop at the limit
-	out["may_exceed_limit"] = total > mapTransferLimit
 	if free, e := mapDiskFree(s.path); e == nil {
 		out["free_disk_bytes"] = free
 	}

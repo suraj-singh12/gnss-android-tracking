@@ -43,15 +43,11 @@ The same Get a Map flow serves the default (legacy, Format 1) launch and the
    sources at their observed average or the remaining bytes of a validator-bound
    partial. Because an Overpass attempt can be followed by the
    regional fallback in the same download, the figure is their sum. It is labelled an
-   estimate, not a limit: Overpass usually sends far less and a Retry tries Overpass
-   again. An estimate above 1 GB is not refused in legacy mode; the card says the
-   download would stop at the limit. Enhanced (`/local/map-prepare-estimate`) shows
-   the one-time preparation tools, regional extract, terrain and land cover not yet
-   cached. **Download map · N MB** is the only
-   approval: the dashboard sets the map's transfer allowance to the 1 GB per-map
-   ceiling, so a download that needs more than estimated continues without another
-   prompt and stops only at the hard limit. Disk admission, integrity checks and
-   cancellation are unchanged.
+   estimate. Actual usage depends on the provider, source selection and retries.
+   Enhanced includes the preparation tools, regional data, terrain and land cover
+   still needed. Pressing **Download map** approves the complete transfer for
+   this map without a byte cap. Usage may exceed the estimate. **Stop download**
+   keeps verified data. Free space, source integrity and processing checks apply.
 4. **Progress.** One segmented bar from bytes the job ledger actually received:
    green done, orange active, grey waiting. Processing steps without byte counts show
    no percentage. Prior attempts stay in the cumulative total. A retained compressed
@@ -90,7 +86,7 @@ vector map before optional elevation, land cover or richer enrichment gates avai
 - **Durable restart recovery:** Active and failed job states are persisted in
   `offline_map_jobs`. On Command restart (`SweepPrepJobRows`), interrupted jobs are
   marked `paused` (`paused_on_restart: true`) with all verified outputs preserved; the
-  dashboard reattaches and offers **Resume** / **Retry** under the same 1 GB cumulative
+  dashboard reattaches and offers **Resume** / **Retry** under the same cumulative
   transfer ledger.
 - **Vector-first readiness & independent basic fallback:** In both modes, the first
   verified basic chunk makes **Open map** available. Partial readiness shows
@@ -102,7 +98,7 @@ vector map before optional elevation, land cover or richer enrichment gates avai
   extraction or Enhanced preparation fails, Command runs a bounded, sequential (concurrency 1),
   spacing-compliant (10 s) Overpass basic-vector route (up to 25 chunks covering representative
   1, 5 and 10 km circles, 25 s per-chunk timeout, 6 min total cap) under the same cumulative
-  1 GB transfer ledger. Partial chunk completion is labelled truthfully as partial basic
+  transfer ledger. Partial chunk completion is labelled truthfully as partial basic
   coverage (`basic_coverage: "partial"` with ready/total counts) and kept distinct from
   Enhanced readiness (`enhanced_ready`). A larger plan such as the 49-chunk
   20 km Sikkim case remains outside the 25-chunk quick route. If the optional
@@ -120,8 +116,8 @@ vector map before optional elevation, land cover or richer enrichment gates avai
   termination reason, elapsed time, pack version, source SHA-256 and bounded stderr tail
   in expandable **Technical details**. Streaming crops compact large identifiers before
   native processing. Enhanced can combine up to three compatible regional extracts
-  covering the full processing envelope within the shared 1 GB limit. A known gap or
-  oversized plan is shown during estimation. Conflicting objects or snapshots stop
+  covering the full processing envelope. The planner compares remaining bytes
+  so smaller clips can beat a large parent. Coverage gaps still block publication. Conflicting objects or snapshots stop
   publication and leave earlier verified coverage available.
 
 Legacy reuses verified chunks and indexed sources, then tries bounded Overpass (OSM
@@ -213,9 +209,12 @@ remain part of field acceptance. Unverified redirects are refused. Regional late
 two authenticated publisher download hosts with the same dataset path/identity
 (or its dated snapshot); the same cumulative gate applies on every hop. No response
 is drained past consent. The API still announces a **cumulative** required allowance
-(HTTP 409) when a job's allowance is too small; the dashboard approves the 1 GB ceiling
-once when the operator presses Download map, so it never needs to escalate. Unknown
-lengths stop at the approved cap. Progress percentages weigh only parts with an
+(HTTP 409) for clients using a finite allowance. The dashboard sends
+`approve_full_map: true` for the selected map and its preparation tools.
+The ledger reports `full_map_approved: true` and continues counting bytes.
+An explicit full-map approval can upgrade an older finite job without clearing
+prior charges. Numeric `approved_bytes` remains available to API clients.
+A request must not combine both forms. Progress percentages weigh only parts with an
 estimate and say when actual bytes exceed it; there is no ETA. Legacy online previews are limited to 5 MB; use the primary radius path for
 larger approved acquisition. Subsequent legacy DEM uses the same saved-map ledger,
 including its recorded vector source bytes. Source-attempt history retains the latest
@@ -243,7 +242,7 @@ three bounded attempts and its independent six-minute/processing limits. Chunk
 requests have a 60-minute deadline (to fit a slow regional transfer; Stop cancels at
 any time) and import indexing a ten-minute deadline. These extensions apply only
 to local preparation routes, not GNSS ingestion. Regional transfer/indexing requires
-3 GB free-space admission, at most 1 GB total source input, eight verified source
+space for the source plus 3 GB of workspace. Command admits up to eight verified source
 revisions and 512 MiB supported-way geometry. Full-source indexing retains its
 five-million-node limit. Selected-area extraction instead uses bounded compact disk
 partitions: 24 bytes/node, 512 MiB aggregate disk, 8 MiB/partition, at most 32 open
@@ -1357,7 +1356,7 @@ Tests use `GNSS_CI_TRANSFER_BUDGET_BYTES` (default **5,000,000**, explicitly
 **30,000,000 per logical map in CI**). This is an acceptance-driver ceiling, not a
 production setting or bypass. Requests above it fail with the exact requested
 bytes; the observed 50–228 MB regional fallbacks cannot be auto-approved. At most
-eight additional approvals are attempted. Existing 1 GB source, local storage,
+eight additional approvals are attempted. Local storage,
 redirect/provider validation, processing and resource limits remain enforced.
 
 `map-acquisition-deterministic.cjs` runs production handlers/providers/SQLite and
@@ -1386,10 +1385,9 @@ a scrolling body and persistent primary actions. Coordinates/legacy rectangle,
 HGT/.gterrain, source manifests, diagnostics, export/delete, opacity, observations
 and dot interval remain contextual controls. Preview is requested geometry, never
 invented downloaded roads or terrain. Progress uses observed bytes/committed coverage,
-not a fictitious overall percentage. An approval identifies the source, additional
-bytes and cumulative ceiling, and still requires the existing affirmative native
-confirmation. Impossible cumulative transfers above 1 GB are errors, not approval
-prompts. Terrain failure leaves verified vectors usable.
+not a fictitious overall percentage. The dashboard grants full-map approval on Download.
+Clients with a finite budget must authorize a larger cumulative amount explicitly.
+Terrain failure leaves verified vectors usable.
 
 Real public-provider acceptance runs on GitHub-hosted Actions runners under the
 existing matched-assets workflow, separately from deterministic software acceptance.
