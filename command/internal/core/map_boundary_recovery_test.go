@@ -334,3 +334,125 @@ func TestMapPreviewOwnershipAndLegacyAdoption(t *testing.T) {
 		t.Fatal("damaged product still missing after verified republication", err)
 	}
 }
+
+func TestMapBoundaryPartialSizeOnRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name, tag, object                     string
+		total, probe, wantSize, wantRemaining int64
+	}{
+		{"retained", `"same"`, "east", 100, 0, 100, 60},
+		{"matched", `"same"`, "east", 100, 100, 100, 60},
+		{"changed", `"same"`, "east", 100, 120, 120, 120},
+		{"weak", `W/"weak"`, "east", 100, 0, 0, 0},
+		{"foreign", `"same"`, "other", 100, 0, 0, 0},
+		{"oversize", `"same"`, "east", pbfFileLimit + 1, 0, 0, 0},
+		{"overCombinedLimit", `"same"`, "east", pbfFileLimit, 0, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := extensionStore(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/index" {
+					var features []regionFeature
+					for i, name := range []string{"east", "west"} {
+						f := regionFeature{Geometry: boundaryBox(88+float64(i), 26, 89+float64(i), 29)}
+						f.Properties.URLs = map[string]string{"pbf": fmt.Sprintf("http://%s/%s-latest.osm.pbf", r.Host, name)}
+						features = append(features, f)
+					}
+					json.NewEncoder(w).Encode(map[string]any{"features": features})
+					return
+				}
+				if r.Method != "HEAD" {
+					t.Error("planning transferred an archive")
+					return
+				}
+				if r.URL.Path == "/east-latest.osm.pbf" {
+					if tc.probe == 0 {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						return
+					}
+					w.Header().Set("Content-Length", fmt.Sprint(tc.probe))
+				} else {
+					w.Header().Set("Content-Length", "150")
+				}
+			}))
+			defer srv.Close()
+			p := newMapProvider()
+			p.catalog, p.client = srv.URL+"/index", srv.Client()
+			dir := filepath.Join(s.path+".map-cache", "pbf")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(dir, "east-latest.osm.pbf.partial")
+			rec := partialRecord{URL: srv.URL + "/" + tc.object + "-261221.osm.pbf", ETag: tc.tag, Total: tc.total}
+			if err := os.WriteFile(file, make([]byte, 40), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file+".json", mustJSON(rec), 0600); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := s.planPreparationRegions(context.Background(), p, [4]float64{88.95, 27.3, 89.05, 27.4})
+			if tc.wantSize == 0 {
+				if err == nil || len(plan) != 0 {
+					t.Fatalf("unsafe plan admitted: %+v", plan)
+				}
+				return
+			}
+			if err != nil || len(plan) != 2 {
+				t.Fatalf("expected both regions: %v %+v", err, plan)
+			}
+			for _, r := range plan {
+				if strings.HasSuffix(r.address, "/east-latest.osm.pbf") {
+					if r.bytes != tc.wantSize || r.remaining() != tc.wantRemaining {
+						t.Fatalf("size %d, remaining %d", r.bytes, r.remaining())
+					}
+					return
+				}
+			}
+			t.Fatal("retained region missing")
+		})
+	}
+}
+
+func TestMapBoundaryRedirectProbeBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		approved      bool
+		parent, limit time.Duration
+	}{
+		{"preview", false, time.Minute, 2500 * time.Millisecond},
+		{"acquisition", true, time.Minute, 10 * time.Second},
+		{"earlier cancellation", true, time.Second, time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), tc.parent)
+			defer cancel()
+			if tc.approved {
+				ctx = context.WithValue(ctx, mapBudgetKey{}, &mapBudget{})
+			}
+			var calls int
+			var first time.Time
+			p := newMapProvider()
+			p.client = &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				end, ok := r.Context().Deadline()
+				if !ok || r.Method != http.MethodHead {
+					t.Fatal("unbounded or non-HEAD probe")
+				}
+				if calls == 1 {
+					first = end
+					if d := time.Until(end); d > tc.limit || d < tc.limit-500*time.Millisecond {
+						t.Fatalf("got %s probe, want %s", d, tc.limit)
+					}
+					return &http.Response{StatusCode: http.StatusTemporaryRedirect, Header: http.Header{"Location": []string{"https://download.geofabrik.de/asia/bhutan/bhutan-261221.osm.pbf"}}, Body: http.NoBody}, nil
+				}
+				if !first.Equal(end) {
+					t.Fatal("redirect renewed the probe deadline")
+				}
+				return &http.Response{StatusCode: http.StatusOK, ContentLength: 23651552, Body: http.NoBody}, nil
+			})}
+			if n := preparationRegionSize(ctx, p, "https://download.geofabrik.de/asia/bhutan/bhutan-latest.osm.pbf"); n != 23651552 || calls != 2 {
+				t.Fatalf("got %d bytes from %d probes", n, calls)
+			}
+		})
+	}
+}

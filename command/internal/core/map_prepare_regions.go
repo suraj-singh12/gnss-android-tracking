@@ -172,8 +172,11 @@ func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, boun
 			r.bytes = r.cached.Bytes
 		} else {
 			rec, size := readSourcePartial(r.file + ".partial")
-			if final, err := regionalRedirect(address, rec.URL); err == nil && final == rec.URL && rec.ifRange() != "" {
-				r.partial = size
+			if final, err := regionalRedirect(address, rec.URL); err == nil && final == rec.URL && rec.ifRange() != "" && size > 0 && rec.Total <= pbfFileLimit {
+				// A validated prefix records the size of the representation it
+				// belongs to. Keep it for planning if the short HEAD probe fails.
+				// If-Range and actual response limits still govern the transfer.
+				r.bytes, r.partial = rec.Total, size
 			}
 		}
 		candidates = append(candidates, r)
@@ -190,7 +193,12 @@ func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, boun
 			sizes.Add(1)
 			go func() {
 				defer sizes.Done()
-				r.bytes = preparationRegionSize(ctx, p, r.address)
+				if n := preparationRegionSize(ctx, p, r.address); n > 0 {
+					if n != r.bytes {
+						r.partial = 0
+					}
+					r.bytes = n
+				}
 			}()
 		}
 	}
@@ -303,7 +311,14 @@ func (s *Store) refreshPreparationRegion(ctx context.Context, p *mapProvider, r 
 }
 
 func preparationRegionSize(ctx context.Context, p *mapProvider, address string) int64 {
-	ctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	// Keep previews quick. During an approved acquisition the publisher's
+	// redirect and the dated object can require separate TLS connections.
+	// Share one bounded deadline across the chain, without retrying a probe.
+	timeout := 2500 * time.Millisecond
+	if budget, _ := ctx.Value(mapBudgetKey{}).(*mapBudget); budget != nil {
+		timeout = 10 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	client := mapHTTPClient(ctx, p.client)
 	for i := 0; i < 3; i++ {

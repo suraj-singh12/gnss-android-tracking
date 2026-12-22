@@ -596,6 +596,10 @@ const GetMap = (() => {
       return "The map data provider could not continue the part already downloaded, so that part was discarded. Retry downloads it again from the start.";
     if (/cooldown/i.test(m)) return "A map data provider asked Command to wait before the next request. Retry in a minute.";
     if (/insufficient disk|disk space/i.test(m)) return "There is not enough free disk space on this computer for this map.";
+    if (/regional source size unavailable/i.test(m))
+      return "Command could not verify the size of the regional map data. Retry when the provider responds.";
+    if (/no bounded regional source plan/i.test(m))
+      return "Command could not find regional sources covering this area within the map limits. Try a smaller area.";
     if (/1 GB|approved map transfer limit/i.test(m)) return `This map would need more than its approved transfer limit of ${mb(LIMIT)}. Choose a smaller area.`;
     if (/interrupted|EOF|reset|timeout|deadline|dial|lookup|connection|unreachable|no data for/i.test(m))
       return "The connection to the map data provider was lost.";
@@ -1037,6 +1041,10 @@ const GetMap = (() => {
       $("map-radius").value = request.radius_m;
       $("radius-unit").value = "1";
       if (!$("map-search").value) $("map-search").value = `${request.lat}, ${request.lon}`;
+      // Discard the startup plan for the default coordinates. A recovered
+      // selection must never show that plan's area count or preview.
+      invalidatePreparation(false);
+      $("map-preparation-status").textContent = `${request.radius_m} m radius`;
       // Reflect the worker's selection without firing a new estimate.
       const presets = document.querySelectorAll("#map-settings .map-radius-presets button");
       const preset = [...presets].find(b => b.dataset.radiusM === String(request.radius_m));
@@ -1093,7 +1101,7 @@ const GetMap = (() => {
           return;
         }
         if (st.paused_on_restart || st.stage === "paused" || st.stage === "cancelled" || (st.stage === "failed" && st.recoverable)) {
-          state.failed = { mode: "enhanced", key: job?.key || keyOf("enhanced", req, {}), request: req, components: {}, id: st.id, message: st.error || "Command restarted while this map was in progress.", diagnostic: preparationDiagnostic(st), usableMapId: st.usable_map_id || null, enhancedReady: !!st.enhanced_ready, basicCoverage: st.basic_coverage || null, basicChunksReady: st.basic_chunks_ready || 0, basicChunksTotal: st.basic_chunks_total || 0, pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps, total: st.received_bytes || 0 };
+          state.failed = { mode: "enhanced", key: job?.key || keyOf("enhanced", req, {}), request: req, components: {}, id: st.id, stopped: st.stage === "cancelled", message: st.error || "Command restarted while this map was in progress.", diagnostic: preparationDiagnostic(st), usableMapId: st.usable_map_id || null, enhancedReady: !!st.enhanced_ready, basicCoverage: st.basic_coverage || null, basicChunksReady: st.basic_chunks_ready || 0, basicChunksTotal: st.basic_chunks_total || 0, pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps, total: st.received_bytes || 0 };
           persist();
           showFailure();
           return;
@@ -1141,7 +1149,7 @@ const GetMap = (() => {
           return;
         }
         if (st.paused_on_restart || st.stage === "paused" || st.stage === "cancelled" || (st.stage === "failed" && st.recoverable)) {
-          state.failed = { mode: "legacy", key: job?.key || keyOf("legacy", req, components), request: req, components, id: st.id, message: st.error || "Command restarted while this map was in progress.", usableMapId: st.usable_map_id || null, ...basicCounts(st), pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps: [], total: st.received_bytes || 0 };
+          state.failed = { mode: "legacy", key: job?.key || keyOf("legacy", req, components), request: req, components, id: st.id, stopped: st.stage === "cancelled", message: st.error || "Command restarted while this map was in progress.", usableMapId: st.usable_map_id || null, ...basicCounts(st), pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps: [], total: st.received_bytes || 0 };
           persist();
           showFailure();
           return;

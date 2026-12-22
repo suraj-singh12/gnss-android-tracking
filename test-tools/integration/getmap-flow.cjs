@@ -311,7 +311,7 @@ async function restoreAcrossModes(base) {
   await page.route("**/local/map-acquisition-active", r => r.fulfill({ json: current }));
   await page.route("**/local/map-prepare-status", r => r.fulfill({ json: { state: enhanced } }));
   await page.route("**/local/maps/radius-current/acquire-status", r => r.fulfill({ json: { state: legacy } }));
-  await page.route("**/local/**/*-cancel", r => {
+  await page.route(/\/local\/.*-cancel$/, r => {
     stops.push(new URL(r.request().url()).pathname);
     return r.fulfill({ json: { cancelled: true } });
   });
@@ -385,8 +385,26 @@ async function restoreAcrossModes(base) {
       if (action) {
         assert.equal(await idle.locator("#download-map").textContent(), action);
         assert.equal(await idle.locator("#prep-use-legacy").isChecked(), mode === "legacy");
+        if (stage === "cancelled") assert.match(await idle.locator("#getmap-status").textContent(), /Map download stopped/);
       }
     }
+  }
+  // A failed boundary probe is not proof of a transfer-limit violation.
+  for (const [error, expected] of [
+    ["regional source size unavailable — cannot verify a boundary plan within 1 GB", /could not verify the size/],
+    ["regional sources need more bytes than remain under the approved map transfer limit", /would need more than its approved transfer limit/],
+    ["no bounded regional source plan covers this area within the combined 1 GB source limit", /could not find regional sources/],
+  ]) {
+    current = { mode: "enhanced", active: false, state: { ...enhanced, stage: "failed", error, recoverable: true,
+      centre: [88.77247, 27.37681], radius_m: 5000 } };
+    await idle.evaluate(async () => {
+      GetMap.reset(true);
+      localStorage.removeItem("gnss-getmap-last");
+      await GetMap.restore();
+    });
+    assert.match(await idle.locator("#getmap-status").textContent(), expected);
+    assert.equal(await idle.locator("#map-preparation-status").textContent(), "5000 m radius");
+    assert.equal(await idle.locator("#download-map").textContent(), "Retry");
   }
   await idle.close();
 }
