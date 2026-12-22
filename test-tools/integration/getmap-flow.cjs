@@ -494,13 +494,23 @@ async function enhanced(context) {
   const wanted = Number(await other.getAttribute("data-radius-m"));
   await other.click();
   assert.equal(await page.locator("#download-map").textContent(), "Download map", "the previous size is not offered for the new radius");
-  await page.locator("#download-map").click();
+  await Promise.all([
+    page.waitForResponse("**/local/map-prepare", { timeout: 20000 }),
+    page.locator("#download-map").click(),
+  ]);
   await page.waitForFunction(() => document.querySelector("#download-map").textContent === "Stop download", null, { timeout: 20000 });
   assert.equal(s.starts.length, 3, "one press starts the download");
   assert.equal(s.starts[2].radius_m, wanted, "the new radius is downloaded");
   await page.locator("#getmap-library-banner").waitFor({ timeout: 30000 });
   await page.waitForTimeout(1200);
   assert.equal(s.starts.length, 3, "nothing else starts");
+  const unsupported = "The requested region needs more than three extracts.";
+  await page.route("**/local/map-prepare-estimate", route => route.fulfill({ json: { unsupported } }));
+  await page.locator("#tab-map-preparation").click();
+  await page.locator(unpressed).first().click();
+  await page.getByText(unsupported, { exact: true }).waitFor();
+  assert.equal(await page.locator("#download-map").isDisabled(), true);
+  assert.equal(s.starts.length, 3, "a rejected plan spends no transfer");
   assert.deepEqual(dialogs, [], "no approval prompt at any point");
   assert.deepEqual(errors, []);
   await page.close();

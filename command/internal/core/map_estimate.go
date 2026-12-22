@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -29,7 +28,7 @@ import (
 // and a Retry tries Overpass again. The hard limits stay where they are: the
 // 1 GB per-map ledger (across all retries), the 1 GB source limit and disk
 // admission. Nothing is downloaded here except the publisher catalog, which is
-// cached for 24 hours; the extract size comes from one HEAD request.
+// cached for 24 hours; the extract size comes from bounded HEAD requests.
 
 const demTileEstimateBytes = 12 << 20 // observed compressed Skadi average, conservative
 
@@ -57,16 +56,22 @@ func (s *Store) regionFor(ctx context.Context, p *mapProvider, bounds [4]float64
 	if err := json.Unmarshal(data, &root); err != nil {
 		return g, err
 	}
-	var candidates []regionFeature
-	for _, f := range root.Features {
-		if footprintCovers(f.Geometry, bounds) && f.Properties.URLs["pbf"] != "" {
-			candidates = append(candidates, f)
+	candidates, err := legacyRegions(ctx, p, root.Features, bounds, catalog)
+	if err != nil {
+		return g, err
+	}
+	if len(candidates) == 2 {
+		g.Name = candidates[0].Properties.Name + " / " + candidates[1].Properties.Name
+		for _, f := range candidates {
+			size := preparationRegionSize(ctx, p, f.Properties.URLs["pbf"])
+			if size == 0 {
+				g.Bytes = 0
+				return g, nil
+			}
+			g.Bytes += min(size, pbfFileLimit+1)
 		}
+		return g, nil
 	}
-	if len(candidates) == 0 {
-		return g, errors.New("no regional OpenStreetMap source covers this area completely")
-	}
-	sort.Slice(candidates, func(i, j int) bool { return areaOfRegion(candidates[i]) < areaOfRegion(candidates[j]) })
 	g.Name = candidates[0].Properties.Name
 	g.Address = candidates[0].Properties.URLs["pbf"]
 	u, err := url.Parse(g.Address)
@@ -132,6 +137,10 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 	sources, _ := s.osmSources()
 	covered := 0
 	for _, ch := range plan.Chunks {
+		if _, ok := cachedLegacyPair(sources, ch.Bounds); ok {
+			covered++
+			continue
+		}
 		for _, src := range sources {
 			if sourceCovers(src, ch.Bounds) {
 				covered++
@@ -151,7 +160,10 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 	if uncached > 0 {
 		overpass = uncached * mapLimit
 		if g, e := s.regionFor(ctx, p, plan.Bounds); e == nil {
-			partial := partialBytes(filepath.Join(s.path+".map-cache", "regional-"+g.ID+".partial"))
+			var partial int64
+			if g.ID != "" {
+				partial = partialBytes(filepath.Join(s.path+".map-cache", "regional-"+g.ID+".partial"))
+			}
 			out["region"] = g.Name
 			out["region_bytes"] = g.Bytes
 			out["region_partial_bytes"] = partial

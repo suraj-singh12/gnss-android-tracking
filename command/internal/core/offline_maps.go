@@ -29,6 +29,7 @@ type savedChunkCounts struct {
 	Terrain   int `json:"terrain"`
 }
 type savedMap struct {
+	Layers     []string          `json:"layers,omitempty"`
 	Chunks     *savedChunkCounts `json:"chunks,omitempty"`
 	Bounds     []float64         `json:"bounds,omitempty"`
 	Components map[string]bool   `json:"components,omitempty"`
@@ -167,6 +168,10 @@ func (s *Store) RecentEvents() ([]Evidence, error) {
 	return result, rows.Err()
 }
 func (s *Store) listMaps() ([]savedMap, error) {
+	// Only the newest owned revision represents the acquisition. Direct
+	// reads and recording pins continue to address exact immutable IDs.
+	// Legacy still needs its usable Format 1 preview.
+	enhanced := s.enhancedMapEnabled()
 	db := s.viewDB
 	if db == nil {
 		s.mu.Lock()
@@ -176,8 +181,14 @@ func (s *Store) listMaps() ([]savedMap, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	rows, err := db.QueryContext(ctx, `SELECT m.id,m.source,m.created,length(m.data)+(SELECT coalesce(sum(coalesce(length(vector),0)+coalesce(length(terrain),0)),0) FROM offline_map_chunks WHERE map_id=m.id)+(SELECT coalesce(sum(length(data)),0) FROM offline_map_tiles WHERE map_id=m.id),coalesce(json_extract(m.data,'$.plan.bounds'),json_extract(m.data,'$.requested_bounds'),'null'),coalesce(substr(t.data,1,8204),x''),coalesce(json_array_length(m.data,'$.plan.chunks'),0),
+ CASE WHEN m.id LIKE 'prepared-%' THEN coalesce(json_extract(m.data,'$.products'),'{}') ELSE '{}' END,
  (SELECT count(*) FROM offline_map_chunks WHERE map_id=m.id AND vector IS NOT NULL),
- (SELECT count(*) FROM offline_map_chunks WHERE map_id=m.id AND terrain IS NOT NULL) FROM offline_maps m LEFT JOIN offline_terrain t ON t.map_id=m.id WHERE m.id NOT LIKE 'prep-%' ORDER BY m.created DESC`)
+ (SELECT count(*) FROM offline_map_chunks WHERE map_id=m.id AND terrain IS NOT NULL) FROM offline_maps m LEFT JOIN offline_terrain t ON t.map_id=m.id LEFT JOIN offline_map_publications own ON own.map_id=m.id
+ WHERE m.id NOT LIKE 'prep-%' AND NOT EXISTS (
+ SELECT 1 FROM offline_map_publications later
+ WHERE later.job_id=own.job_id AND later.map_id LIKE 'prepared-%'
+ AND ((m.id LIKE 'prepared-%' AND later.ordinal>own.ordinal) OR (m.id LIKE 'radius-%' AND ?))
+ ) ORDER BY m.created DESC`, enhanced)
 	if err != nil {
 		return nil, err
 	}
@@ -187,9 +198,21 @@ func (s *Store) listMaps() ([]savedMap, error) {
 		var m savedMap
 		var bounds string
 		var metadata []byte
+		var products string
 		var counts savedChunkCounts
-		if err = rows.Scan(&m.ID, &m.Source, &m.Created, &m.Bytes, &bounds, &metadata, &counts.Requested, &counts.Vector, &counts.Terrain); err != nil {
+		if err = rows.Scan(&m.ID, &m.Source, &m.Created, &m.Bytes, &bounds, &metadata, &counts.Requested, &products, &counts.Vector, &counts.Terrain); err != nil {
 			return nil, err
+		}
+		if products != "{}" {
+			var layers map[string]enhancedProduct
+			if err = json.Unmarshal([]byte(products), &layers); err != nil {
+				return nil, err
+			}
+			for _, key := range []string{productVector, productDEM, productGterr, productLandcover} {
+				if _, ok := layers[key]; ok {
+					m.Layers = append(m.Layers, key)
+				}
+			}
 		}
 		if counts.Requested > 0 {
 			m.Chunks = &counts

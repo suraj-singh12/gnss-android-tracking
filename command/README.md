@@ -112,17 +112,26 @@ vector map before optional elevation, land cover or richer enrichment gates avai
   regional path retain their own limits. Verified Enhanced MVT vectors publish atomically
   before terrain and land cover; optional terrain/land-cover failures preserve the published
   vector revision and allow stage-aware Retry without re-running vector extraction. Published
-  revisions remain immutable so active operator views and historical pins are never broken.
+  revisions remain immutable so active operator views and historical pins keep their exact
+  assets. My Maps shows one current row for new revisions owned by a preparation job.
+  An independently saved Legacy map or import stays separate, even at the same location.
+  Retry checks stored tile bytes and keeps valid products when another layer is damaged.
 - **Truthful extraction diagnostics:** Native tool failures preserve exit status,
   termination reason, elapsed time, pack version, source SHA-256 and bounded stderr tail
-  in expandable **Technical details**. `osmium extract` falls back from `smart` to
-  `complete_ways` on non-disk/non-cancel failures, validates PBF integrity before blaming
-  a regional extract, quarantines only proven-corrupt cached regions, and refuses blind
-  repeated extraction of the exact same deterministically failing source and pack.
+  in expandable **Technical details**. Streaming crops compact large identifiers before
+  native processing. Enhanced can combine up to three compatible regional extracts
+  covering the full processing envelope within the shared 1 GB limit. A known gap or
+  oversized plan is shown during estimation. Conflicting objects or snapshots stop
+  publication and leave earlier verified coverage available.
 
-Preparation automatically reuses verified exact geographic chunks and covering indexed sources, then tries bounded Overpass (OSM ways only) and independent Skadi/HGT terrain. A valid empty OSM response is successfully acquired sparse
-coverage; missing `elements`, incomplete remarks, malformed geometry, timeouts and
-HTTP errors are failures. On Overpass failure, Command automatically discovers the smallest single covering Geofabrik regional polygon from its machine-readable index and tries its supported `.osm.pbf` extract. Polygon holes/boundaries are checked, not merely overlapping bounding boxes. A larger parent region may be necessary at borders. Unsupported boundary/dateline geometries remain gaps rather than invented coverage. Public providers have no SLA. HTTP 429/503 Retry-After extends the local cooldown; explicit
+Legacy reuses verified chunks and indexed sources, then tries bounded Overpass (OSM
+ways only) and independent Skadi/HGT terrain. A valid empty OSM response is sparse
+coverage. Missing `elements`, incomplete remarks, malformed geometry, timeouts and
+HTTP errors are failures. After an upstream Overpass failure, Command looks for a
+covering Geofabrik polygon. If none fits, two indexed extracts can cover a boundary
+chunk when their footprints, actual extents and publication evidence agree. Gaps stay
+visible. Other independent areas continue, and Retry targets missing or invalid areas.
+Public providers have no SLA. HTTP 429/503 Retry-After extends the local cooldown; explicit
 retry is required. Skadi retains the existing bounded three-attempt transient retry,
 CRC/size checks and network/processing deadlines. Provider outages do not erase assets.
 
@@ -213,7 +222,7 @@ including its recorded vector source bytes. Source-attempt history retains the l
 64 records across retry/restart, with an explicit omitted-record count for older history.
 
 Geofabrik discovery caches a hash/address-validated index for 24 hours. One regional
-attempt is made per unresolved chunk; failed attempts end and expose Retry Missing.
+plan is attempted per unresolved chunk. Failures remain available for Retry Missing.
 Approved regional retry resumes the verified catalog/publisher path without another
 Overpass attempt or redundant allowance approval. Local Overpass cooldown is never
 classified as an upstream failure that selects a regional fallback. Budgeted Overpass

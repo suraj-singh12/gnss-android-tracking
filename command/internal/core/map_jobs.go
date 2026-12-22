@@ -19,6 +19,12 @@ const mapAssetBudget = 256 * 1024 * 1024
 
 var errChunkCapacity = errors.New("chunk library storage budget exceeded (256 MiB); previous valid assets retained")
 
+// Only an area acquisition failure is eligible for best-effort progress.
+// Never fan out a failed database write to other chunks.
+type areaAcquisitionError struct{ error }
+
+func (e areaAcquisitionError) Unwrap() error { return e.error }
+
 type mapJob struct {
 	Transfer    mapTransfer     `json:"transfer,omitempty"`
 	SourceID    string          `json:"source_id,omitempty"`
@@ -29,6 +35,7 @@ type mapJob struct {
 	Attribution string          `json:"attribution"`
 }
 type chunkEvidence struct {
+	TerrainSHA            string             `json:"terrain_sha256,omitempty"`
 	VectorSHA             string             `json:"vector_sha256,omitempty"`
 	Reused                bool               `json:"reused_verified_product,omitempty"`
 	SourceAttempts        []mapSourceAttempt `json:"source_attempts,omitempty"`
@@ -129,6 +136,11 @@ func (s *Store) createMapJob(c mapCircle, components map[string]bool, confirmed 
 		if err != nil {
 			return m, err
 		}
+		// Explicit Legacy acquisition takes independent ownership of a
+		// reused basic preview, even when no extra layers are requested.
+		if _, err = tx.Exec(`DELETE FROM offline_map_publications WHERE map_id=?`, mapID); err != nil {
+			return m, err
+		}
 		_, err = tx.Exec(`UPDATE offline_maps SET data=? WHERE id=?`, b, mapID)
 		if err == nil {
 			err = tx.Commit()
@@ -208,6 +220,18 @@ func (s *Store) acquisitionChunks(ctx context.Context, id string, j mapJob) ([]c
 	}
 	for i := range chunks {
 		c := &chunks[i]
+		if c.Terrain.Status == "complete" {
+			var data []byte
+			if err := db.QueryRowContext(ctx, "SELECT terrain FROM offline_map_chunks WHERE map_id=? AND chunk_key=?", id, c.Key).Scan(&data); err != nil {
+				return nil, err
+			}
+			if _, err := decodeTerrain(data); err != nil || len(data) != c.Terrain.Bytes || (c.Terrain.TerrainSHA != "" && c.Terrain.TerrainSHA != shaMap(data)) {
+				c.Terrain.Status = "invalid terrain; retry safely"
+				if err := s.writeChunk(ctx, id, c.Key, "terrain", nil, c.Terrain); err != nil {
+					return nil, err
+				}
+			}
+		}
 		if c.Vector.Status != "complete" {
 			continue
 		}
@@ -252,6 +276,9 @@ func (s *Store) writeChunk(ctx context.Context, mapID, key, layer string, b []by
 	column := "vector"
 	if layer == "terrain" {
 		column = "terrain"
+		if len(b) > 0 {
+			e.TerrainSHA = shaMap(b)
+		}
 	} else if len(b) > 0 {
 		e.VectorSHA = shaMap(b)
 	}
@@ -453,6 +480,9 @@ func (s *Store) acquireMapChunk(ctx context.Context, p *mapProvider, id, key, la
 			}
 		}
 	}
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errMapConsent) {
+		err = areaAcquisitionError{err}
+	}
 	e.SourceAttempts = append(e.SourceAttempts, budget.attempts...)
 	if len(e.SourceAttempts) > 64 {
 		omitted := len(e.SourceAttempts) - 64
@@ -483,8 +513,11 @@ func (s *Store) acquireMapChunk(ctx context.Context, p *mapProvider, id, key, la
 		e.Error = err.Error()
 		e.Bytes = 0
 		recovery, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_ = s.writeChunk(recovery, id, key, layer, nil, e)
+		saveErr := s.writeChunk(recovery, id, key, layer, nil, e)
 		cancel()
+		if saveErr != nil && ctx.Err() == nil {
+			return saveErr
+		}
 	}
 	return err
 }

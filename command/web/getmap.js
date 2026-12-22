@@ -223,6 +223,12 @@ const GetMap = (() => {
     }
     if (state.estimate?.key !== key) return;
     state.estimate.data = data;
+    if (data.unsupported) {
+      const u = card();
+      u.append(node("p", "getmap-note getmap-error", data.unsupported));
+      primary("Download map", { disabled: true });
+      return;
+    }
     if (mode === "enhanced") enhancedPrep.estimate = data;
     renderEstimate();
   }
@@ -397,7 +403,9 @@ const GetMap = (() => {
       const unfinishedWhat = isEnhanced ? "Enhanced preparation did not finish" : "remaining layers did not finish";
       const partialBasic = !opts.enhancedReady && opts.basicCoverage === "partial" && opts.basicChunksReady && opts.basicChunksTotal;
       const label = opts.enhancedReady
-        ? "Enhanced vector map ready — verified map is saved in My Maps."
+        ? opts.failed
+          ? "Enhanced vector map ready — remaining layers did not finish."
+          : "Enhanced vector map ready — preparing additional layers."
         : partialBasic
           ? opts.failed
             ? `Partial basic vector map ready (${opts.basicChunksReady} of ${opts.basicChunksTotal} areas verified) — ${unfinishedWhat}; open this partial basic map or inspect details.`
@@ -450,7 +458,7 @@ const GetMap = (() => {
     const retry = state.failed;
     const est = state.estimate;
     const job = retry || est;
-    if (!job) return;
+    if (!job || job.data?.unsupported) return;
     // The single approval: pressing Download map for this exact acquisition.
     // Retry of the unchanged acquisition reuses it and asks nothing.
     state.approved.add(job.key);

@@ -381,16 +381,30 @@ remaining vector and checkpoint before the next request. The basic fallback
 charges the Enhanced job ledger. A partial radius is independent of published
 Format 2 revisions and of previously captured presentation assets.
 
+New preparation outputs record their job in `offline_map_publications` in the
+publication transaction. The library selects the latest owned revision and keeps
+the basic preview accessible in Legacy. Explicit Legacy acquisition takes ownership
+of a reused preview. Existing assets have no inferred relationship. Playback and
+direct reads retain exact revision IDs. Retry checks tile bytes against their hashes
+and the set digest before reuse. Deduplication can restore damaged bytes only for
+an identical content-addressed descriptor.
+
+Legacy can combine two automatically indexed regional sources for a boundary chunk
+after checking both clipped footprints, publication identity and overlapping ways.
+Failure in one area leaves other areas eligible. Imported sources stay bound to their
+chosen revision. Terrain and vector chunks are reconciled before Retry.
+
 The estimate and preparation use the same regional planner. It tests the
 publisher footprint against the requested rectangle and 0.02° processing halo,
-then compares verified cached inputs and remaining transfer. A bounded pair can
-cover an area without a suitable single extract when its polygon union and PBF
-bounds cover the entire envelope. Both PBFs must identify one replication stream,
-sequence and timestamp. Preparation checks duplicate objects and references,
-constructs complete geometry before spatial clipping, then applies the existing
-classifier and GDAL MVT pipeline with `SIMPLIFICATION=4` and the independent
-`gnss-mvt-repair` gate. An incompatible or incomplete pair fails before
-publication. See [#113 evidence](../evidence/issue-113/REPORT.md) for the boundary
+then compares verified cached inputs and remaining transfer. A plan can use two or three
+archives if the polygon union clipped to actual PBF extents covers the envelope.
+The combined sources must fit the existing transfer and processing limits.
+Regional streams must identify the same HTTPS publisher and timestamp. Repeated
+streams must agree on a positive sequence number. Distinct regional streams have
+independent counters. Streaming crops and compact local identifiers bound memory
+even with large OSM IDs. A sorted merge checks duplicate objects and references
+before the classifier, GDAL MVT pipeline with `SIMPLIFICATION=4` and independent
+`gnss-mvt-repair` gate. Incompatible inputs fail before publication. See [#113 evidence](../evidence/issue-113/REPORT.md) for the boundary
 fixture and the limit of publisher qualification.
 
 The preparation guard also serializes estimate-time native verification with
@@ -423,7 +437,7 @@ conditional check during the requested acquisition flow. An unavailable
 publisher leaves the previously verified archive and acquisition date intact.
 An admitted changed archive is verified in staging, then a pointer publishes
 the snapshot and its provenance together. Refresh bytes count against the
-original approval. The regional pair continues to require the shared snapshot
+original approval. Regional combinations still require the shared snapshot
 and resource checks described above.
 
 Skadi remains the elevation source. Its signed metre, EGM96 native samples fill

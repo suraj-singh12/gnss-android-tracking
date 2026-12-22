@@ -11,6 +11,7 @@ package core
 // progress uses the approved four plain-language stages.
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -1359,8 +1360,7 @@ func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleI
 // ledger. Previously published revisions remain immutable so an active map
 // opened via Open map or pinned by a recording is never deleted out from under
 // the operator.
-func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMapID, source, styleID string, products map[string]*admittedProduct, gterr []byte, missing []string, provenance map[string]string, attribution string, requested json.RawMessage, finalize bool) (savedMap, error) {
-	_ = prevMapID
+func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, _, source, styleID string, products map[string]*admittedProduct, gterr []byte, missing []string, provenance map[string]string, attribution string, requested json.RawMessage, finalize bool) (savedMap, error) {
 	d := enhancedMapDoc{
 		Type: "GNSS-enhanced-map", Version: 2, Style: styleID,
 		Products: map[string]enhancedProduct{}, Missing: missing,
@@ -1415,6 +1415,12 @@ func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMa
 		}
 	}
 	if exists > 0 {
+		// Deduplication must not turn a corrupt retained tile into a
+		// successful Retry. Only restore the exact bytes committed by this
+		// content-addressed descriptor. Never replace a different revision.
+		if e = restorePreparedBytes(ctx, tx, id, doc, products, gterr); e != nil {
+			return m, e
+		}
 		if e = tx.QueryRow(`SELECT source,created FROM offline_maps WHERE id=?`, id).Scan(&m.Source, &m.Created); e != nil {
 			return m, e
 		}
@@ -1434,6 +1440,9 @@ func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMa
 	if _, e = tx.Exec(`INSERT INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, id, m.Source, doc, m.Created); e != nil {
 		return m, e
 	}
+	if _, e = tx.Exec(`INSERT INTO offline_map_publications(map_id,job_id) VALUES(?,?)`, id, jobRowID); e != nil {
+		return m, e
+	}
 	if len(gterr) > 0 {
 		if _, e = tx.Exec(`INSERT INTO offline_terrain(map_id,data) VALUES(?,?)`, id, gterr); e != nil {
 			return m, e
@@ -1450,6 +1459,42 @@ func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMa
 	return m, e
 }
 
+func restorePreparedBytes(ctx context.Context, tx *sql.Tx, id string, doc []byte, products map[string]*admittedProduct, gterr []byte) error {
+	var actual []byte
+	if err := tx.QueryRowContext(ctx, "SELECT data FROM offline_maps WHERE id=?", id).Scan(&actual); err != nil {
+		return err
+	}
+	if !bytes.Equal(actual, doc) {
+		return errors.New("saved map descriptor differs from the prepared revision")
+	}
+	// Compare in SQLite so the healthy path never copies a second tile set into Go.
+	for name, product := range products {
+		for _, t := range product.tiles {
+			var identical bool
+			err := tx.QueryRowContext(ctx, "SELECT data=? AND sha=? FROM offline_map_tiles WHERE map_id=? AND product=? AND z=? AND x=? AND y=?", t.data, t.sha, id, name, t.z, t.x, t.y).Scan(&identical)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if identical {
+				continue
+			}
+			if shaMap(t.data) != t.sha {
+				return errors.New("replacement tile failed verification")
+			}
+			if _, err = tx.ExecContext(ctx, `INSERT INTO offline_map_tiles(map_id,product,z,x,y,data,sha) VALUES(?,?,?,?,?,?,?)
+ ON CONFLICT(map_id,product,z,x,y) DO UPDATE SET data=excluded.data,sha=excluded.sha`, id, name, t.z, t.x, t.y, t.data, t.sha); err != nil {
+				return err
+			}
+		}
+	}
+	if len(gterr) > 0 {
+		_, err := tx.ExecContext(ctx, `INSERT INTO offline_terrain(map_id,data) VALUES(?,?)
+ ON CONFLICT(map_id) DO UPDATE SET data=excluded.data WHERE data<>excluded.data`, id, gterr)
+		return err
+	}
+	return nil
+}
+
 // loadPublishedProducts reloads verified immutable products from an already
 // published Format 2 revision so stage-aware Retry/Resume skips finished work.
 func (s *Store) loadPublishedProducts(ctx context.Context, mapID string) (map[string]*admittedProduct, []byte, map[string]string, string, error) {
@@ -1461,38 +1506,57 @@ func (s *Store) loadPublishedProducts(ctx context.Context, mapID string) (map[st
 		return nil, nil, nil, "", errors.New("published revision unavailable")
 	}
 	products := map[string]*admittedProduct{}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	db := s.viewDB
+	if db == nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		db = s.db
+	}
 	for name, meta := range doc.Products {
 		if name == productGterr {
 			continue
 		}
-		rows, err := s.db.QueryContext(ctx, `SELECT z,x,y,data,sha FROM offline_map_tiles WHERE map_id=? AND product=?`, mapID, name)
+		rows, err := db.QueryContext(ctx, `SELECT z,x,y,data,sha FROM offline_map_tiles WHERE map_id=? AND product=?`, mapID, name)
 		if err != nil {
 			return nil, nil, nil, "", err
 		}
 		ap := &admittedProduct{minzoom: meta.Minzoom, maxzoom: meta.Maxzoom, bounds: meta.Bounds, setHash: meta.SHA}
 		var hashRows [][5]any
+		damaged := false
 		for rows.Next() {
 			var t admittedTile
 			if err := rows.Scan(&t.z, &t.x, &t.y, &t.data, &t.sha); err != nil {
 				rows.Close()
 				return nil, nil, nil, "", err
 			}
+			if shaMap(t.data) != t.sha {
+				damaged = true
+				break
+			}
 			ap.tiles = append(ap.tiles, t)
 			ap.bytes += len(t.data)
 			hashRows = append(hashRows, [5]any{t.z, t.x, t.y, t.sha, len(t.data)})
 		}
 		rows.Close()
-		if len(ap.tiles) != meta.Tiles || tileSetHash(hashRows) != meta.SHA {
+		if err := rows.Err(); err != nil {
+			return nil, nil, nil, "", err
+		}
+		if damaged || ap.bytes != meta.Bytes || len(ap.tiles) != meta.Tiles || tileSetHash(hashRows) != meta.SHA {
+			if name != productVector {
+				continue
+			}
 			return nil, nil, nil, "", errors.New("published product integrity mismatch")
 		}
 		products[name] = ap
 	}
 	var gterr []byte
-	if _, ok := doc.Products[productGterr]; ok {
-		if err := s.db.QueryRowContext(ctx, `SELECT data FROM offline_terrain WHERE map_id=?`, mapID).Scan(&gterr); err != nil {
+	if _, ok := doc.Products[productGterr]; ok && products[productDEM] != nil {
+		if err := db.QueryRowContext(ctx, `SELECT data FROM offline_terrain WHERE map_id=?`, mapID).Scan(&gterr); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, nil, "", err
+		}
+		if meta := doc.Products[productGterr]; len(gterr) != meta.Bytes || shaMap(gterr) != meta.SHA {
+			gterr = nil
+			delete(products, productDEM)
 		}
 	}
 	prov := map[string]string{}
@@ -1682,6 +1746,9 @@ func (s *Store) publishBasicChunk(ctx context.Context, plan mapPlan, id string, 
 		}
 		m := s.radiusMapRecord(plan, id, len(doc))
 		if _, err := tx.ExecContext(ctx, `INSERT INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, m.ID, m.Source, doc, m.Created); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO offline_map_publications(map_id,job_id) VALUES(?,?)`, id, next.ID); err != nil {
 			return err
 		}
 	}
@@ -1938,6 +2005,13 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 			job.state.UsableMapID = prevMapID
 			job.mu.Unlock()
 			job.persist()
+		} else {
+			// The checkpoint alone is not proof of usable data.
+			job.mu.Lock()
+			job.state.VectorReady, job.state.EnhancedReady = false, false
+			job.state.MapID, job.state.UsableMapID = "", ""
+			job.mu.Unlock()
+			job.persist()
 		}
 	}
 
@@ -1961,11 +2035,18 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		job.set(prepStageDownload, "locating geographical data for your area")
 		job.part("map_data")
 		regions = p.rememberedPreparationRegions(plan.Bounds)
-		if len(regions) == 2 {
-			// A remembered pair that cannot be combined is planned again so
+		if len(regions) > 1 {
+			// A remembered set that cannot be combined is planned again so
 			// the publisher check there can replace the outdated extract.
 			if _, mismatch := checkRegionalSnapshot(regions); mismatch != nil {
 				regions = nil
+			} else {
+				for _, r := range regions {
+					if r.refresh {
+						regions = nil
+						break
+					}
+				}
 			}
 		}
 		if regions == nil {
@@ -2006,6 +2087,22 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 			}
 		}
 
+		// Account for earlier attempts and preview traffic before fetching
+		// the first of several sources. The transport enforces the actual
+		// byte limit even if validators or sizes change after planning.
+		if len(regions) > 1 {
+			tr, err := s.transferState(id)
+			if err != nil {
+				return err
+			}
+			var need int64
+			for _, r := range regions {
+				need += r.remaining()
+			}
+			if need > tr.Allowance-tr.Charged {
+				return fmt.Errorf("regional sources need %d more bytes but only %d remain under the approved map transfer limit", need, tr.Allowance-tr.Charged)
+			}
+		}
 		entries = make([]pbfCacheEntry, 0, len(regions))
 		regionalRemaining := pbfFileLimit
 		if len(regions) > 1 {
@@ -2026,13 +2123,11 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 
 		// Refuse blind deterministic re-extraction of the exact same failing
 		// regional source SHA unless the source or pack changed.
-		sourceSHA := ""
-		if len(entries) > 0 {
-			sourceSHA = entries[0].SHA256
-			if len(entries) > 1 {
-				sourceSHA += "+" + entries[1].SHA256
-			}
+		var hashes []string
+		for _, entry := range entries {
+			hashes = append(hashes, entry.SHA256)
 		}
+		sourceSHA := strings.Join(hashes, "+")
 		if prevSnap.repeatsDeterministicFailure(sourceSHA, filepath.Base(packDir)) {
 			diag := *prevSnap.Diagnostic
 			return &prepExtractionError{
@@ -2042,19 +2137,21 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 			}
 		}
 
-		if len(regions) == 2 {
-			if err := mapDiskReserve(s.path, uint64(4*maxRegionalOPL+4*maxRegionalClipBytes)); err != nil {
+		if len(regions) > 1 {
+			if err := mapDiskReserve(s.path, uint64(len(regions)+2)*maxRegionalOPL+4*maxRegionalClipBytes); err != nil {
 				return err
 			}
-			var available [2][4]float64
+			available := make([][4]float64, len(regions))
+			var geometries []json.RawMessage
 			for i, r := range regions {
 				material, err := pbfHeader(r.sourcePath())
 				if err != nil {
 					return err
 				}
 				available[i] = material.Bounds
+				geometries = append(geometries, r.feature.Geometry)
 			}
-			if !footprintsCoverAvailablePair(regions[0].feature.Geometry, regions[1].feature.Geometry, regionalEnvelope(plan.Bounds), available) {
+			if !footprintsCoverAvailable(geometries, regionalEnvelope(plan.Bounds), available) {
 				return errors.New("local regional extracts do not cover the requested area and its surroundings")
 			}
 		}
@@ -2225,6 +2322,9 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		}
 	}
 
+	if products[productDEM] != nil && len(gterr) == 0 && !slices.Contains(missing, productGterr) {
+		missing = append(missing, productGterr)
+	}
 	// 4. land cover (optional enrichment)
 	var wcPaths []string
 	var wcIdentities []string
@@ -2273,6 +2373,19 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		}
 	}
 
+	// Native encoding errors can occur after a successful download. Do
+	// not let part("quality") turn a failed layer into a completed one.
+	job.mu.Lock()
+	for _, key := range failedParts {
+		part := job.state.Products[key]
+		if part.State == "active" {
+			part.Received = max(job.state.Received-part.base, 0)
+		}
+		part.State = "failed"
+		job.state.Products[key] = part
+	}
+	job.mu.Unlock()
+
 	// 5. validation + atomic publication
 	job.part("quality")
 	job.set(prepStageQuality, "checking map quality")
@@ -2310,7 +2423,7 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	// succeeded enrichment) is published and usable. Keep the job recoverable
 	// so Retry only finishes the missing optional parts under the same ledger.
 	job.mu.Lock()
-	job.closeActiveLocked("failed")
+	job.closeActiveLocked("done") // validation passed; only failedParts are incomplete
 	job.state.Stage = prepStageFailed
 	job.state.MapID = m.ID
 	job.state.UsableMapID = m.ID
@@ -2513,6 +2626,10 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 		}
 		est, err := s.prepEstimate(ctx, p, in)
 		terrainPreparation.Unlock()
+		if errors.Is(err, errRegionalCoverage) {
+			respond(w, 200, map[string]any{"unsupported": err.Error()})
+			return true
+		}
 		if err != nil {
 			failure(w, 422, "estimate_unavailable", err)
 			return true

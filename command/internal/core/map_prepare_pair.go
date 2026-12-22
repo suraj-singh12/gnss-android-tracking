@@ -29,40 +29,54 @@ var regionalClipPads = []float64{0.5, 0.1}
 var errRegionalClipBudget = errors.New("combined regional sources exceed the supported processing size")
 
 func checkRegionalSnapshot(regions []preparedRegion) (string, error) {
-	first, err := readPBFHeader(regions[0].sourcePath())
-	if err != nil {
-		return "", err
+	if len(regions) < 2 || len(regions) > 3 {
+		return "", errors.New("expected two or three regional sources")
 	}
-	second, err := readPBFHeader(regions[1].sourcePath())
-	if err != nil {
-		return "", err
+	var streams []regionalStream
+	for _, r := range regions {
+		h, err := readPBFHeader(r.sourcePath())
+		if err != nil {
+			return "", err
+		}
+		streams = append(streams, regionalStream{h.GetOsmosisReplicationBaseUrl(), h.GetOsmosisReplicationTimestamp(), h.GetOsmosisReplicationSequenceNumber()})
 	}
+	return matchingStreams(streams)
+}
+
+type regionalStream struct {
+	Base     string `json:"base"`
+	Stamp    int64  `json:"timestamp"`
+	Sequence int64  `json:"sequence"`
+}
+
+func matchingStreams(publications []regionalStream) (string, error) {
 	mismatch := errors.New("regional sources do not identify the same OpenStreetMap snapshot; retry after the publisher finishes its daily update, choose a smaller area or move away from the boundary")
-	// Both extracts must be cut from the same planet state. Within one
-	// replication stream the sequence must also match. A publisher gives every
-	// region its own stream, so sibling extracts are comparable only by the
-	// shared planet timestamp; the object-level merge still rejects any shared
-	// object whose version or content differs.
-	stamp := first.GetOsmosisReplicationTimestamp()
-	if stamp <= 0 || stamp != second.GetOsmosisReplicationTimestamp() {
-		return "", mismatch
-	}
-	a, b := first.GetOsmosisReplicationBaseUrl(), second.GetOsmosisReplicationBaseUrl()
-	if a == "" || b == "" {
-		return "", mismatch
-	}
-	if a == b {
-		if first.GetOsmosisReplicationSequenceNumber() <= 0 || first.GetOsmosisReplicationSequenceNumber() != second.GetOsmosisReplicationSequenceNumber() {
+	// Distinct regional streams use independent sequence counters. Compare
+	// every timestamp and check repeated streams even when non-adjacent.
+	var stamp int64
+	var host string
+	var streams []string
+	sequences := map[string]int64{}
+	for _, publication := range publications {
+		base, ts, seq := publication.Base, publication.Stamp, publication.Sequence
+		u, err := url.Parse(base)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || ts <= 0 || (stamp != 0 && (ts != stamp || u.Host != host)) {
 			return "", mismatch
 		}
-		return fmt.Sprintf("%s · sequence %d · timestamp %d", a, first.GetOsmosisReplicationSequenceNumber(), stamp), nil
+		host, stamp = u.Host, ts
+		if prev, ok := sequences[base]; ok {
+			if seq <= 0 || prev != seq {
+				return "", mismatch
+			}
+		} else {
+			streams = append(streams, base)
+			sequences[base] = seq
+		}
 	}
-	ua, errA := url.Parse(a)
-	ub, errB := url.Parse(b)
-	if errA != nil || errB != nil || ua.Scheme != "https" || ua.Host == "" || ua.Scheme != ub.Scheme || ua.Host != ub.Host {
-		return "", mismatch
+	if len(streams) == 1 {
+		return fmt.Sprintf("%s · sequence %d · timestamp %d", streams[0], sequences[streams[0]], stamp), nil
 	}
-	return fmt.Sprintf("%s + %s · timestamp %d", a, b, stamp), nil
+	return fmt.Sprintf("%s · timestamp %d", strings.Join(streams, " + "), stamp), nil
 }
 
 type oplEntity struct {
@@ -107,36 +121,49 @@ func (s *regionalOPL) next() (bool, error) {
 // tombstones and repeated/out-of-order IDs stop preparation before publication.
 // Missing IDs are never interpreted as deletions.
 func mergeRegionalOPL(ctx context.Context, first, second io.Reader, out io.Writer) error {
-	scanner := func(r io.Reader) *regionalOPL {
-		s := bufio.NewScanner(r)
-		s.Buffer(make([]byte, 4096), 1<<20)
-		return &regionalOPL{scan: s}
+	return mergeRegionalStreams(ctx, []io.Reader{first, second}, out)
+}
+
+func mergeRegionalStreams(ctx context.Context, inputs []io.Reader, out io.Writer) error {
+	if len(inputs) < 2 || len(inputs) > 3 {
+		return errors.New("invalid regional stream count")
 	}
-	a, b := scanner(first), scanner(second)
-	hasA, err := a.next()
-	if err != nil {
-		return err
-	}
-	hasB, err := b.next()
-	if err != nil {
-		return err
+	var active []*regionalOPL
+	for _, r := range inputs {
+		scan := bufio.NewScanner(r)
+		scan.Buffer(make([]byte, 4096), 1<<20)
+		s := &regionalOPL{scan: scan}
+		if ok, err := s.next(); err != nil {
+			return err
+		} else if ok {
+			active = append(active, s)
+		}
 	}
 	w := bufio.NewWriterSize(out, 65536)
-	for hasA || hasB {
+	total := 0
+	for len(active) > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if a.total+b.total > maxRegionalOPL {
-			return errRegionalOPLBudget
+		first := active[0]
+		for _, s := range active[1:] {
+			if s.entity.before(first.entity) {
+				first = s
+			}
 		}
-		useA := hasA && (!hasB || !b.entity.before(a.entity))
-		useB := hasB && (!hasA || !a.entity.before(b.entity))
-		row := b.scan.Bytes()
-		if useA {
-			row = a.scan.Bytes()
-		}
-		if useA && useB && !bytes.Equal(row, b.scan.Bytes()) {
-			return fmt.Errorf("conflicting OpenStreetMap object %c%d in regional snapshots", "nwr"[a.entity.kind-1], a.entity.id)
+		entity, row := first.entity, first.scan.Bytes()
+		// Compare every copy before advancing any scanner (Scan reuses its buffer).
+		for _, s := range active {
+			if s.entity != entity {
+				continue
+			}
+			total += len(s.scan.Bytes()) + 1
+			if total > maxRegionalOPL {
+				return errRegionalOPLBudget
+			}
+			if !bytes.Equal(row, s.scan.Bytes()) {
+				return fmt.Errorf("conflicting OpenStreetMap object %c%d in regional snapshots", "nwr"[entity.kind-1], entity.id)
+			}
 		}
 		if _, err := w.Write(row); err != nil {
 			return err
@@ -144,18 +171,20 @@ func mergeRegionalOPL(ctx context.Context, first, second io.Reader, out io.Write
 		if err := w.WriteByte('\n'); err != nil {
 			return err
 		}
-		if useA {
-			hasA, err = a.next()
-			if err != nil {
-				return err
+		next := active[:0]
+		for _, s := range active {
+			if s.entity == entity {
+				ok, err := s.next()
+				if err != nil {
+					return err
+				}
+				if !ok {
+					continue
+				}
 			}
+			next = append(next, s)
 		}
-		if useB {
-			hasB, err = b.next()
-			if err != nil {
-				return err
-			}
-		}
+		active = next
 	}
 	return w.Flush()
 }
@@ -194,7 +223,7 @@ func prepareRegionalPair(ctx context.Context, packDir string, regions []prepared
 }
 
 // combineRegionalClips reduces each verified regional source to the padded
-// request box in a streaming pass, then merges the two small clips object by
+// request box in a streaming pass, then merges the small clips object by
 // object. Whole-region archives are never expanded, so memory and scratch use
 // follow the requested area rather than the size of the regions.
 func combineRegionalClips(ctx context.Context, packDir string, regions []preparedRegion, bounds [4]float64, pad float64, work string, emit func(string)) error {
@@ -228,7 +257,7 @@ func combineRegionalClips(ctx context.Context, packDir string, regions []prepare
 	if err != nil {
 		return err
 	}
-	err = mergeRegionalOPL(ctx, inputs[0], inputs[1], out)
+	err = mergeRegionalStreams(ctx, inputs, out)
 	if closeErr := out.Close(); err == nil {
 		err = closeErr
 	}

@@ -1135,7 +1135,9 @@ async function mapPost(path, data, signal) {
   if (!response.ok) throw Error(result.message || "Map operation failed");
   return result;
 }
+let mapRefresh = 0;
 async function refreshMaps(selected) {
+  const generation = ++mapRefresh;
   const response = await fetch("/local/maps");
   if (!response.ok) throw Error("Saved map library unavailable");
   const maps = await response.json();
@@ -1144,7 +1146,7 @@ async function refreshMaps(selected) {
   const options = [new Option("Choose saved map", "")];
   const rows = [];
   for (const m of maps) {
-    if (!m.bounds) {
+    if (!m.bounds && !m.layers) {
       try {
         const data = await fetch(`/local/maps/${encodeURIComponent(m.id)}`);
         if (data.ok)
@@ -1185,10 +1187,13 @@ async function refreshMaps(selected) {
     remove.onclick = () => deleteSavedMap(m.id);
     rowActions.append(tag, more, remove);
     row.append(main, rowActions);
+    const layers = { vector: "vectors", dem: "hillshade", "terrain-gterr": "elevation", landcover: "land cover" };
+    const summary = m.layers?.length === 4 ? "Enhanced map ready" : "Enhanced map";
     main.append(
       el("strong", m.source),
       el(
         "small",
+        m.layers ? `${summary} · ${m.layers.map((key) => layers[key]).join(", ")}` :
         `${m.bounds ? m.bounds.map((v) => v.toFixed(4)).join(", ") : "Imported geographic coverage"} · ${
           m.chunks
             ? `Vector ${m.chunks.vector}/${m.chunks.requested} · DEM ${m.chunks.terrain}/${m.chunks.requested} chunks; render availability in Layers`
@@ -1201,6 +1206,7 @@ async function refreshMaps(selected) {
     );
     rows.push(row);
   }
+  if (generation !== mapRefresh) return;
   if (!maps.length) rows.push(el("p", "No offline maps yet. Import one or download a new area.", "inline-status"));
   $("saved-maps").replaceChildren(...options);
   $("saved-map-list").replaceChildren(...rows);

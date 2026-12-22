@@ -510,7 +510,10 @@ two pipelines (`command/web/getmap.js` presents both; formats and engines stay a
   grey waiting; striped step for processing without a byte count) and a legend row per
   part. Over-estimate says so without prompting. Footer primary becomes *Stop download*.
 - **Completion:** switch to My Maps, green *Map download finished* banner above the list,
-  new row outlined and tagged *New*; the active map is unchanged.
+  new row outlined and tagged *New*. The active map is unchanged. For #124 and #137,
+  one preparation job updates a single library row with the available layers. The row
+  reports *Enhanced map ready* only with vectors, hillshade, elevation and land cover.
+  Independent Legacy acquisitions, historical assets and imports keep their own rows.
 - **Failure:** stays on Get a Map; red card with the plain cause, what was kept and folded
   technical details; footer primary *Retry* (no new approval while the area is unchanged).
 - The terrain toggle is legacy-only. The former enhanced setup box, approval escalation

@@ -82,6 +82,17 @@ func footprintsCoverPair(first, second json.RawMessage, b [4]float64) bool {
 }
 
 func footprintsCoverAvailablePair(first, second json.RawMessage, b [4]float64, available [2][4]float64) bool {
+	return footprintsCoverAvailable([]json.RawMessage{first, second}, b, available[:])
+}
+
+func footprintsCoverAvailable(geometries []json.RawMessage, b [4]float64, available [][4]float64) bool {
+	if len(geometries) != len(available) || len(geometries) < 2 || len(geometries) > 3 {
+		return false
+	}
+	levels := []float64{b[1], b[3]}
+	for _, v := range available {
+		levels = append(levels, v[1], v[3])
+	}
 	type clippedPolygon struct {
 		edges  []footprintEdge
 		bounds [4]float64
@@ -94,7 +105,7 @@ func footprintsCoverAvailablePair(first, second json.RawMessage, b [4]float64, a
 			xs = append(xs, x)
 		}
 	}
-	for i, raw := range []json.RawMessage{first, second} {
+	for i, raw := range geometries {
 		valid := available[i]
 		addX(valid[0])
 		addX(valid[2])
@@ -122,7 +133,7 @@ func footprintsCoverAvailablePair(first, second json.RawMessage, b [4]float64, a
 					edges = append(edges, edge)
 					if segmentIntersectsBox(a, c, b) {
 						local = append(local, edge)
-						for _, y := range []float64{b[1], b[3], available[0][1], available[0][3], available[1][1], available[1][3]} {
+						for _, y := range levels {
 							if min(a[1], c[1]) < y && y < max(a[1], c[1]) {
 								addX(a[0] + (c[0]-a[0])*((y-a[1])/(c[1]-a[1])))
 							}

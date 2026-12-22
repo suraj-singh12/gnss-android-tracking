@@ -12,7 +12,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -145,6 +144,9 @@ func (s *Store) acquireVector(ctx context.Context, p *mapProvider, id string, c 
 	if j.SourceID != "" {
 		return nil, errors.New("imported source does not cover this chunk")
 	}
+	if pair, ok := cachedLegacyPair(sources, c.Bounds); ok {
+		return s.sourceVectors(ctx, pair, c.Bounds)
+	}
 	if b, e := s.reuseVector(ctx, id, c); e != nil || b != nil {
 		return b, e
 	}
@@ -157,6 +159,14 @@ func (s *Store) acquireVector(ctx context.Context, p *mapProvider, id string, c 
 	// resource budget, Retry tries Overpass again first (#111): a provider
 	// recovery is used instead of repeating a fallback that cannot complete.
 	resumeRegional := transfer.Allowance > mapConsentBytes && previousURL != nil && strings.HasSuffix(previousURL.Path, ".osm.pbf") && !refusedRegionalKept(s.path+".map-cache")
+	// An indexed sibling has already finished transferring. A failed
+	// combination must not suppress a recovered Overpass on Retry.
+	for _, source := range sources {
+		if source.URL == transfer.Source {
+			resumeRegional = false
+			break
+		}
+	}
 	var b []byte
 	var overpassErr error
 	if resumeRegional {
@@ -197,7 +207,12 @@ func (s *Store) acquireVector(ctx context.Context, p *mapProvider, id string, c 
 	if e != nil {
 		return nil, fmt.Errorf("Overpass: %v; regional fallback: %w", overpassErr, e)
 	}
-	if !sourceCovers(src, c.Bounds) {
+	if src.partner != nil {
+		if budget, ok := ctx.Value(mapBudgetKey{}).(*mapBudget); ok {
+			budget.attempts = append(budget.attempts, mapSourceAttempt{src.partner.URL, "boundary sibling PBF", "", time.Now().UTC().Format(wireTime)})
+		}
+	}
+	if src.partner == nil && !sourceCovers(src, c.Bounds) {
 		return nil, errors.New("regional source boundary does not cover complete chunk; geographic gap retained")
 	}
 	return s.sourceVectors(ctx, src, c.Bounds)
@@ -278,49 +293,19 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 	if e := json.Unmarshal(data, &root); e != nil {
 		return osmSource{}, e
 	}
-	candidates := []regionFeature{}
-	for _, f := range root.Features {
-		if footprintCovers(f.Geometry, b) && f.Properties.URLs["pbf"] != "" {
-			candidates = append(candidates, f)
-		}
+	candidates, err := legacyRegions(ctx, p, root.Features, b, catalog)
+	if err != nil {
+		return osmSource{}, err
 	}
-	// Publisher hierarchy prefers the smallest covering footprint, not country labels.
-	area := func(f regionFeature) float64 {
-		var g struct {
-			Coordinates any `json:"coordinates"`
-		}
-		_ = json.Unmarshal(f.Geometry, &g)
-		w, s, e, n := 180.0, 90.0, -180.0, -90.0
-		var walk func(any)
-		walk = func(v any) {
-			a, ok := v.([]any)
-			if !ok {
-				return
-			}
-			if len(a) >= 2 {
-				if x, ok := a[0].(float64); ok {
-					if y, ok := a[1].(float64); ok {
-						w = min(w, x)
-						s = min(s, y)
-						e = max(e, x)
-						n = max(n, y)
-					}
-					return
-				}
-			}
-			for _, x := range a {
-				walk(x)
-			}
-		}
-		walk(g.Coordinates)
-		return (e - w) * (n - s)
+	if len(candidates) == 2 {
+		return s.acquireLegacyPair(ctx, p, [2]regionFeature(candidates), b, emit, desired...)
 	}
-	sort.Slice(candidates, func(i, j int) bool { return area(candidates[i]) < area(candidates[j]) })
-	if len(candidates) == 0 {
-		return osmSource{}, errors.New("no single supported regional polygon covers this chunk; boundary gap remains")
-	}
-	// At most one regional dataset attempt per chunk, no shared-provider retry storm.
-	candidate := candidates[0]
+	return s.indexLegacyRegion(ctx, p, candidates[0], b, emit, desired...)
+}
+
+func (s *Store) indexLegacyRegion(ctx context.Context, p *mapProvider, candidate regionFeature, b [4]float64, emit demObserver, desired ...[4]float64) (osmSource, error) {
+	cache := s.path + ".map-cache"
+	catalog := p.catalog
 	address := candidate.Properties.URLs["pbf"]
 	u, e := url.Parse(address)
 	testURL, _ := url.Parse(catalog)
@@ -407,7 +392,7 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 		}
 	}()
 	crop := b
-	if len(desired) > 0 && footprintCovers(candidate.Geometry, desired[0]) {
+	if len(desired) > 0 {
 		crop = desired[0]
 	}
 	// Cache the enclosing native chunk cells when genuinely covered, so nearby
@@ -415,6 +400,12 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 	header, headerErr := pbfHeader(path)
 	if headerErr != nil {
 		return osmSource{}, headerErr
+	}
+	// Retain the selected area once per regional source. A second chunk
+	// across the seam can reuse exactly the same validated index.
+	crop = [4]float64{max(header.Bounds[0], crop[0]), max(header.Bounds[1], crop[1]), min(header.Bounds[2], crop[2]), min(header.Bounds[3], crop[3])}
+	if crop[0] >= crop[2] || crop[1] >= crop[3] {
+		return osmSource{}, errors.New("regional extract misses the requested area")
 	}
 	expanded := [4]float64{math.Max(header.Bounds[0], math.Floor(crop[0]/mapChunkStep)*mapChunkStep), math.Max(header.Bounds[1], math.Floor(crop[1]/mapChunkStep)*mapChunkStep), math.Min(header.Bounds[2], math.Ceil(crop[2]/mapChunkStep)*mapChunkStep), math.Min(header.Bounds[3], math.Ceil(crop[3]/mapChunkStep)*mapChunkStep)}
 	if sourceCovers(header, expanded) && footprintCovers(candidate.Geometry, expanded) {
@@ -671,7 +662,7 @@ func (s *Store) reuseTerrain(ctx context.Context, id string, c mapChunk, compone
 			continue
 		}
 		var evidence chunkEvidence
-		if json.Unmarshal([]byte(text), &evidence) != nil {
+		if json.Unmarshal([]byte(text), &evidence) != nil || (evidence.TerrainSHA != "" && evidence.TerrainSHA != shaMap(b)) {
 			continue
 		}
 		g.Components = components

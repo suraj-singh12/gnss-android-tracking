@@ -285,6 +285,12 @@ func Open(path string) (*Store, error) {
  id TEXT PRIMARY KEY, mode TEXT NOT NULL, state TEXT NOT NULL, updated TEXT NOT NULL)`); err != nil {
 		return fail(err)
 	}
+	// Ownership is recorded only by new publications. Existing maps cannot
+	// safely be grouped by their name, source, location or creation time.
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS offline_map_publications(
+ ordinal INTEGER PRIMARY KEY, map_id TEXT UNIQUE NOT NULL, job_id TEXT NOT NULL)`); err != nil {
+		return fail(err)
+	}
 	if err = sourceSchema(&Store{db: db}); err != nil {
 		return fail(err)
 	}

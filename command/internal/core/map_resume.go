@@ -123,6 +123,13 @@ type sourceTransfer struct {
 
 func fetchSourcePartial(ctx context.Context, client *http.Client, address, partial string, policy sourceTransfer, onResponse func(*http.Response), onRead func(int), progress func(received, total int64)) (string, int64, error) {
 	rec, existing := readSourcePartial(partial)
+	// A full retained file can return without an HTTP request. Apply the
+	// same publisher/dataset binding here as on a network redirect.
+	if existing > 0 && rec.URL != address && policy.redirect != nil {
+		if final, err := policy.redirect(address, rec.URL); err != nil || final != rec.URL {
+			existing = 0
+		}
+	}
 	if rec.ifRange() == "" || rec.Total > policy.limit || (policy.redirect == nil && rec.URL != address) {
 		existing = 0
 	}

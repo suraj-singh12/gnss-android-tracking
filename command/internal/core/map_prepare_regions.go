@@ -24,8 +24,8 @@ import (
 const regionalHalo = 0.02
 const maxRegionalCandidates = 12
 
-// A boundary request may combine two regional archives. Each is cropped to the
-// request before combination, so the pair is bounded by the same single-source
+// A boundary request may combine up to three regional archives. Each is cropped to the
+// request before combination, so the set is bounded by the same single-source
 // transfer limit, and only the combined crop by maxRegionalClipBytes.
 const maxRegionalPairBytes = pbfFileLimit
 const maxRegionalClipBytes = 64 << 20
@@ -171,7 +171,10 @@ func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, boun
 		if r.cached != nil {
 			r.bytes = r.cached.Bytes
 		} else {
-			r.partial = partialBytes(r.file + ".partial")
+			rec, size := readSourcePartial(r.file + ".partial")
+			if final, err := regionalRedirect(address, rec.URL); err == nil && final == rec.URL && rec.ifRange() != "" {
+				r.partial = size
+			}
 		}
 		candidates = append(candidates, r)
 		if len(candidates) == maxRegionalCandidates {
@@ -196,16 +199,32 @@ func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, boun
 	if err == nil && len(selected) == 1 {
 		s.revalidatePreparationRegion(ctx, p, &selected[0])
 	}
-	// Two retained extracts from different publications can never be combined.
-	// Ask the publisher about both now, whatever their age, so Retry replaces
-	// the outdated one instead of repeating the same mismatch.
-	if err == nil && len(selected) == 2 && selected[0].cached != nil && selected[1].cached != nil {
-		if _, mismatch := checkRegionalSnapshot(selected); mismatch != nil {
-			for i := range selected {
-				s.refreshPreparationRegion(ctx, p, &selected[i])
+	// A partially cached set can already contain incompatible dates. Recheck
+	// retained members before spending the remaining consent on missing ones.
+	if err == nil && len(selected) > 1 {
+		var retained []preparedRegion
+		for _, r := range selected {
+			if r.cached != nil {
+				retained = append(retained, r)
 			}
-			if selected[0].bytes+selected[1].bytes > maxRegionalPairBytes {
-				return nil, errors.New("updated regional sources exceed the supported processing limit — choose a smaller area or move away from region boundaries")
+		}
+		if len(retained) > 1 {
+			if _, mismatch := checkRegionalSnapshot(retained); mismatch != nil {
+				for i := range selected {
+					s.refreshPreparationRegion(ctx, p, &selected[i])
+				}
+				changed := false
+				remaining := int64(maxRegionalPairBytes)
+				for _, r := range selected {
+					changed = changed || r.refresh
+					if r.bytes > remaining {
+						return nil, errors.New("updated regional sources exceed the supported processing limit — choose a smaller area or move away from region boundaries")
+					}
+					remaining -= r.bytes
+				}
+				if !changed {
+					return nil, mismatch
+				}
 			}
 		}
 	}
@@ -312,6 +331,8 @@ func preparationRegionSize(ctx context.Context, p *mapProvider, address string) 
 	return 0
 }
 
+var errRegionalCoverage = errors.New("no bounded regional source plan covers this area and its surroundings — up to three regions must cover the entire area within the combined 1 GB source limit")
+
 func selectPreparationRegions(candidates []preparedRegion, envelope [4]float64) ([]preparedRegion, error) {
 	var best []preparedRegion
 	bestCost := int64(math.MaxInt64)
@@ -332,34 +353,58 @@ func selectPreparationRegions(candidates []preparedRegion, envelope [4]float64) 
 		}
 	}
 	single := len(best) == 1
-	for i, a := range candidates {
-		if a.bytes <= 0 || a.bytes >= maxRegionalPairBytes || a.covers {
-			continue
+	// Prefer a qualified single, then a pair. Never attach a redundant
+	// third archive just because it happens to be cached.
+	consider := func(set []preparedRegion) {
+		remaining := int64(maxRegionalPairBytes)
+		var cost int64
+		var raw []json.RawMessage
+		var available [][4]float64
+		for i, r := range set {
+			if r.covers || r.bytes <= 0 || r.bytes > remaining || (single && r.cached == nil) {
+				return
+			}
+			for _, other := range set[:i] {
+				if r.file != "" && r.file == other.file {
+					return
+				}
+			}
+			remaining -= r.bytes
+			cost += r.remaining()
+			raw = append(raw, r.feature.Geometry)
+			available = append(available, envelope)
 		}
+		if cost >= bestCost || !footprintsCoverAvailable(raw, envelope, available) {
+			return
+		}
+		if single {
+			if _, err := checkRegionalSnapshot(set); err != nil {
+				return
+			}
+		}
+		best, bestCost = set, cost
+	}
+	for i, a := range candidates {
 		for _, b := range candidates[i+1:] {
-			if b.bytes <= 0 || b.bytes > maxRegionalPairBytes-a.bytes || b.covers || (a.file != "" && a.file == b.file) {
-				continue
-			}
-			pair := []preparedRegion{a, b}
-			cost := a.remaining() + b.remaining()
-			if cost >= bestCost || !footprintsCoverPair(a.feature.Geometry, b.feature.Geometry, envelope) {
-				continue
-			}
-			// Keep the one-region path when a cheaper pair's coherence is still
-			// unknown. Unqualified downloads can consume the fallback allowance.
-			if single {
-				if a.cached == nil || b.cached == nil {
-					continue
-				}
-				if _, err := checkRegionalSnapshot(pair); err != nil {
-					continue
-				}
-			}
-			best, bestCost = pair, cost
+			consider([]preparedRegion{a, b})
 		}
 	}
 	if len(best) == 0 {
-		return nil, errors.New("no bounded regional source plan covers this area and its surroundings — choose a smaller area or move away from region boundaries")
+		for i, a := range candidates {
+			for j := i + 1; j < len(candidates); j++ {
+				for _, c := range candidates[j+1:] {
+					consider([]preparedRegion{a, candidates[j], c})
+				}
+			}
+		}
+	}
+	if len(best) == 0 {
+		for _, candidate := range candidates {
+			if candidate.bytes <= 0 {
+				return nil, errors.New("regional source size unavailable — cannot verify a boundary plan within 1 GB")
+			}
+		}
+		return nil, errRegionalCoverage
 	}
 	return best, nil
 }

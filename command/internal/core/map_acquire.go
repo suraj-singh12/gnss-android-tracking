@@ -501,7 +501,7 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 		job.mu.Unlock()
 		s.saveMapJobRecord(id, "legacy", job.snapshot())
 
-		var layerErr error
+		var layerErr, areaErr error
 		for i := 0; i < len(todo); i++ {
 			if ctx.Err() != nil {
 				layerErr = ctx.Err()
@@ -589,7 +589,16 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 					job.mu.Unlock()
 					continue
 				}
-				layerErr = err
+				// A provider or coverage gap belongs to this area. Keep the
+				// first cause while other areas use their own verified sources.
+				var gap areaAcquisitionError
+				if ctx.Err() == nil && errors.As(err, &gap) {
+					if areaErr == nil {
+						areaErr = fmt.Errorf("area %s: %w", c.Key, err)
+					}
+				} else {
+					layerErr = err
+				}
 				break
 			}
 			if layerErr != nil {
@@ -598,6 +607,9 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 		}
 		if layerErr == nil {
 			layerErr = ctx.Err()
+		}
+		if layerErr == nil {
+			layerErr = areaErr
 		}
 
 		job.mu.Lock()
@@ -631,7 +643,10 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 	}
 
 	// Finalize status from authoritative chunk state in SQLite.
-	finalChunks, _ := s.mapChunkStatuses(id, j)
+	finalChunks, finalErr := s.mapChunkStatuses(id, j)
+	if firstErr == nil {
+		firstErr = finalErr
+	}
 	allVectorDone := len(finalChunks) > 0
 	allTerrainDone := true
 	voids := 0
