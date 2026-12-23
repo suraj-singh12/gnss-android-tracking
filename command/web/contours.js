@@ -13,14 +13,15 @@ export function contourSteps(zoom) {
   return { minor: 10, index: 50 };
 }
 
-// decodeTerrarium converts RGBA bytes of a terrarium tile to metres. Exactly 0 m
-// is the package's void marker (map_prepare.go), so it becomes NaN, never a
-// contour at sea level.
+// decodeTerrarium converts RGBA bytes of a terrarium tile to metres. Two values
+// mean "no data" and become NaN, never a contour: exactly 0 m is the package's
+// void marker (map_prepare.go), and a transparent pixel lies outside the warped
+// DEM rectangle (it would decode to -32768 m and draw a cliff of contours).
 export function decodeTerrarium(rgba, n) {
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const h = rgba[i * 4] * 256 + rgba[i * 4 + 1] + rgba[i * 4 + 2] / 256 - 32768;
-    out[i] = h === 0 ? NaN : h;
+    out[i] = h === 0 || rgba[i * 4 + 3] < 255 ? NaN : h;
   }
   return out;
 }

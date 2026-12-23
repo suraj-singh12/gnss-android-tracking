@@ -10,7 +10,7 @@
 // default-off `-enhanced-map` opt-in, (b) an enhanced (Format 2) map is the
 // active map and (c) map mode is offline. Every other state is exactly the
 // legacy experience. Rendering is flat mercator, no world copies.
-import { buildStyle, viewportOverflowsCoverage } from "/enhanced-style.js";
+import { buildStyle, viewportOverflowsCoverage, terrainDataBounds } from "/enhanced-style.js";
 import { contourSteps } from "/contours.js";
 
 const R = 6378137;
@@ -56,10 +56,11 @@ function nightize(style) {
     }
     if (layer.type === "hillshade") {
       layer.paint = layer.paint || {};
-      layer.paint["hillshade-shadow-color"] = "#050a08";
-      layer.paint["hillshade-highlight-color"] = "#52665a";
-      layer.paint["hillshade-accent-color"] = "#101c18";
-      layer.paint["hillshade-exaggeration"] = 0.7;
+      // Night keeps the day exaggeration curve; a near-black shadow at a
+      // stronger exaggeration swallowed whole valleys.
+      layer.paint["hillshade-shadow-color"] = "#0d1713";
+      layer.paint["hillshade-highlight-color"] = "#4e6257";
+      layer.paint["hillshade-accent-color"] = "#16241f";
     }
   }
   return s;
@@ -308,7 +309,7 @@ async function ensureMap(doc, id) {
     }
   }
   const coverage = coverageUnion(doc);
-  const styleDay = buildStyle(id, doc.products, coverage);
+  const styleDay = buildStyle(id, doc.products, coverage, terrainDataBounds(doc.requested));
   const fresh = !state.map || state.activeID !== id;
   state.coverage = coverage;
   state.styleDay = styleDay;
@@ -423,6 +424,9 @@ async function ensureMap(doc, id) {
     new MutationObserver(() => {
       if (!state.map || !state.styleDay) return;
       state.map.setStyle(nightNow() ? state.styleNight : state.styleDay, { diff: true });
+      // The diff keeps the contour source object but resets its data to the
+      // style's empty collection: forget the last push so it is refilled.
+      contour.lastKey = "";
       applyLayerVisibility();
     }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-appearance"] });
   } else if (fresh) {

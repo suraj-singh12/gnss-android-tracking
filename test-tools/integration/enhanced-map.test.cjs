@@ -78,7 +78,7 @@ test("coverage outline is hidden by default and raster edges are feathered", asy
   for (const name of ["landcover", "dem"]) {
     const l = s.layers.find((x) => x.id === `feather-${name}`);
     assert.ok(l, `${name} edge feather`);
-    assert.ok(l.paint["line-blur"] > 0);
+    assert.ok(l.paint["line-blur"], "soft edge");
     assert.deepEqual(s.sources[`feather-${name}`].data.geometry.coordinates[0], s.sources[`feather-${name}`].data.geometry.coordinates[4]);
   }
   const { vector, dem, ...noDem } = products;
@@ -123,6 +123,36 @@ test("marching squares: ring around a hill, index levels, void gaps", async () =
   const px = decodeTerrarium(new Uint8Array([131, 232, 0, 255, 128, 0, 0, 255]), 2);
   assert.equal(px[0], 1000);
   assert.ok(Number.isNaN(px[1]));
+  // a transparent pixel lies outside the warped DEM: no data, not -32768 m
+  assert.ok(Number.isNaN(decodeTerrarium(new Uint8Array([0, 0, 0, 0]), 1)[0]));
+});
+
+test("edge fade and coverage outline follow the real terrain pixel edge", async () => {
+  const { buildStyle, terrainDataBounds } = await load();
+  // Sikkim location A, 1 km: envelope plus the 0.01 degree warp halo
+  const tb = terrainDataBounds({ lat: 27.383, lon: 88.817, radius_m: 1000 });
+  assert.ok(Math.abs(tb[1] - (27.383 - 0.008993 - 0.01)) < 1e-5);
+  assert.ok(Math.abs(tb[0] - (88.817 - 0.008993 / Math.cos((27.383 * Math.PI) / 180) - 0.01)) < 1e-5);
+  assert.equal(terrainDataBounds(undefined), undefined);
+  assert.equal(terrainDataBounds({ lat: 1, lon: 1, radius_m: 0 }), undefined);
+  const local = { ...products, dem: { ...products.dem, bounds: [88.7695, 27.2937, 88.8574, 27.4498] }, landcover: { ...products.dem, bounds: [88.7695, 27.2937, 88.8574, 27.4498] }, vector: { ...products.vector, bounds: [84, 24, 90, 32] } };
+  const s = buildStyle("map-x", local, [84, 24, 90, 32], tb);
+  assert.deepEqual(s.sources["feather-dem"].data.geometry.coordinates[0], [tb[0], tb[1]]);
+  assert.deepEqual(s.sources.extent.data.geometry.coordinates[0][2], [tb[2], tb[3]], "outline is the terrain edge, not the region");
+  const fade = s.layers.find((l) => l.id === "feather-dem");
+  // counter-clockwise ring: a negative offset keeps the fade inside the data
+  const [a, b] = s.sources["feather-dem"].data.geometry.coordinates;
+  assert.ok(b[0] > a[0] && b[1] === a[1], "first edge runs east along the south side");
+  assert.ok(fade.paint["line-offset"].slice(3).every((v, i) => i % 2 === 0 || v < 0), "fade lies inward");
+  assert.equal(fade.paint["line-width"][1][0], "exponential", "fade keeps a fixed ground width across zoom");
+  // a narrow opaque cover, centred on the edge and drawn above the hillshade,
+  // hides the shading cliff at transparent DEM pixels
+  const ids = s.layers.map((l) => l.id), cover = s.layers.find((l) => l.id === "edge-dem");
+  assert.ok(cover && cover.paint["line-offset"] === undefined && !cover.paint["line-blur"]);
+  assert.ok(ids.indexOf("edge-dem") > ids.indexOf("hillshade") && ids.indexOf("edge-dem") < ids.indexOf("water"));
+  // without a requested circle the product bounds are used unchanged
+  const u = buildStyle("map-x", local, [84, 24, 90, 32]);
+  assert.deepEqual(u.sources["feather-dem"].data.geometry.coordinates[0], [88.7695, 27.2937]);
 });
 
 test("coverage control is off by default and gates the Legacy outline", () => {
