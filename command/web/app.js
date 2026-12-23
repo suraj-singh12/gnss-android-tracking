@@ -1500,6 +1500,12 @@ for (const kind of terrainLayers)
     draw();
   };
 // Qualified tracks and party labels are presentation-only; history and distance are unchanged.
+// Downloaded-coverage outline: off by default, shared by Legacy and Enhanced maps.
+$("layer-coverage").checked = localStorage.getItem("gnss-layer-coverage") === "true";
+$("layer-coverage").onchange = () => {
+  localStorage.setItem("gnss-layer-coverage", String($("layer-coverage").checked));
+  draw();
+};
 for (const [kind, cls] of [["tracks", "hide-qualified-tracks"], ["labels", "hide-party-labels"]]) {
   const control = $("layer-" + kind), key = "gnss-layer-" + kind;
   control.checked = localStorage.getItem(key) !== "false";
@@ -2458,7 +2464,7 @@ function drawMap() {
     ).filter(Boolean)) {
       if (layerOn("contours") && terrain.contour) appendPinnedContours(root, terrain, xyCoord, night);
     }
-    if (mapVisible && offlineMap.plan) drawRadiusCoverage(root, xyCoord);
+    if (mapVisible && offlineMap.plan && $("layer-coverage").checked) drawRadiusCoverage(root, xyCoord);
     const overlay = svg("g", { "data-layer": "tracks" });
     root.append(overlay);
     const segments = new Map();
@@ -3341,6 +3347,28 @@ function radiusClip(root, g, xy) {
   root.append(clip);
   return `url(#${id})`;
 }
+// radiusFeather returns a mask that fades hillshade and contours to nothing over
+// the last few pixels of the requested area. Saved chunks are whole rectangles,
+// so without it their stair-stepped corners show around the requested circle.
+// The mask only removes shading; it never adds geography beyond saved data.
+function radiusFeather(root, xy) {
+  const plan = offlineMap?.plan;
+  if (!plan) return "none";
+  if (root.querySelector('[id="gnss-feather"]')) return "url(#gnss-feather)";
+  const ring = plan.circle || [
+    [plan.bounds[0], plan.bounds[1]], [plan.bounds[2], plan.bounds[1]],
+    [plan.bounds[2], plan.bounds[3]], [plan.bounds[0], plan.bounds[3]],
+  ];
+  const blur = svg("filter", { id: "gnss-feather-blur", x: "-20%", y: "-20%", width: "140%", height: "140%" });
+  blur.append(svg("feGaussianBlur", { stdDeviation: 14 }));
+  const mask = svg("mask", { id: "gnss-feather", maskUnits: "userSpaceOnUse", x: -100000, y: -100000, width: 200000, height: 200000 });
+  mask.append(svg("polygon", {
+    points: ring.map((p) => xy(GeoMap.project(...p)).join(",")).join(" "),
+    fill: "#fff", filter: "url(#gnss-feather-blur)",
+  }));
+  root.append(blur, mask);
+  return "url(#gnss-feather)";
+}
 function drawRadiusCoverage(root, xy) {
   if (!radiusManifest) return;
   const group = svg("g", {
@@ -3535,7 +3563,7 @@ function scheduleRadiusView(w, h) {
           `${omittedFeatures} stored features deferred by the 100,000-coordinate overview budget; zoom in for detail. Saved data is unchanged.`,
         );
       $("map-detail-status").textContent =
-        `Local detail: ${loadedVectors}/${vectorChunks} saved vector chunks loaded; ${chunks.length} visible chunks, ${grids.length} DEM grids; ${offlineMap.plan.full_extent ? "declared source extent" : "requested circle"} in blue; dashed envelopes show acquired/missing coverage.`;
+        `Local detail: ${loadedVectors}/${vectorChunks} saved vector chunks loaded; ${chunks.length} visible chunks, ${grids.length} DEM grids; ${offlineMap.plan.full_extent ? "declared source extent" : "requested circle"} and acquired/missing chunk envelopes are drawn when Show downloaded coverage is on in Layers.`;
       detailWarnings.push(
         ...grids
           .filter((g) => g.contour_error || g.hillshade_error)
@@ -4598,6 +4626,7 @@ function appendPinnedHillshade(root,terrain,xyCoord,night) {
         root.append(
           svg("image", {
             "data-layer": "hillshade",
+            mask: radiusFeather(root, xyCoord),
             "clip-path": radiusClip(root, terrain, xyCoord),
             href: terrain.image,
             // Raster pixels cover cells; their centres must coincide with DEM nodes.
@@ -4617,6 +4646,7 @@ function appendPinnedHillshade(root,terrain,xyCoord,night) {
 function appendPinnedContours(root,terrain,xyCoord,night) {
         const lines = svg("g", {
           "data-layer": "contours",
+          mask: radiusFeather(root, xyCoord),
           "clip-path": radiusClip(root, terrain, xyCoord),
           "pointer-events": "none",
         });

@@ -56,6 +56,11 @@ export function buildStyle(mapID, products, coverage) {
   const vp = products.vector, lp = products.landcover, dp = products.dem;
   const [w, s, e, n] = coverage;
   const extentRing = [[w, s], [e, s], [e, n], [w, n], [w, s]];
+  const ring = ([bw, bs, be, bn]) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[bw, bs], [be, bs], [be, bn], [bw, bn], [bw, bs]] } });
+  // Raster products (land cover, DEM) end abruptly at their package bounds. A
+  // soft stroke in the background colour fades them out over the last pixels
+  // inside that edge. It adds no data: the area beyond the bounds stays blank.
+  const featherProducts = [["landcover", lp], ["dem", dp]].filter(([, p]) => p?.bounds).map(([name, p]) => [name, p.bounds]);
   const style = {
     version: 8,
     name: "GNSS enhanced standard",
@@ -65,6 +70,8 @@ export function buildStyle(mapID, products, coverage) {
       ...(lp ? { landcover: { type: "raster", tiles: tiles("landcover"), tileSize: 256, minzoom: lp.minzoom, maxzoom: lp.maxzoom, attribution: "ESA WorldCover 2021 (CC BY 4.0)" } } : {}),
       ...(dp ? { dem: { type: "raster-dem", tiles: tiles("dem"), tileSize: 256, encoding: "terrarium", minzoom: dp.minzoom, maxzoom: dp.maxzoom, attribution: "Mapzen Terrain Tiles (Skadi composite; Europe: EU-DEM © Copernicus programme) — see package provenance" } } : {}),
       extent: { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [extentRing] } } },
+      ...(dp ? { contours: { type: "geojson", data: { type: "FeatureCollection", features: [] } } } : {}),
+      ...Object.fromEntries(featherProducts.map(([name, b]) => [`feather-${name}`, { type: "geojson", data: ring(b) }])),
     },
     layers: [
       { id: "background", type: "background", paint: { "background-color": "#f3f2ee" } },
@@ -78,8 +85,21 @@ export function buildStyle(mapID, products, coverage) {
       { id: "landuse-residential", type: "fill", source: "osm", "source-layer": "landuse", filter: cls("residential"), paint: { "fill-color": "#ebe7e2", "fill-opacity": lin(9, 0.6, 13, 0.9) } },
       { id: "landuse-industrial", type: "fill", source: "osm", "source-layer": "landuse", filter: cls("industrial"), paint: { "fill-color": "#e8e5ee", "fill-opacity": 0.9 } },
       ...(dp ? [{ id: "hillshade", type: "hillshade", source: "dem", paint: {
-        "hillshade-exaggeration": lin(8, 0.32, 12, 0.3, 16, 0.22),
-        "hillshade-shadow-color": "#5d6d5f", "hillshade-highlight-color": "#ffffff", "hillshade-accent-color": "#879587" } }] : []),
+        // Multidirectional lighting shades slopes of every aspect (a single
+        // light source hides the ones facing it); stronger exaggeration than
+        // the first release, which was barely visible over land cover.
+        "hillshade-method": "multidirectional",
+        "hillshade-exaggeration": lin(8, 0.7, 12, 0.75, 16, 0.55),
+        "hillshade-shadow-color": "#3f4f43", "hillshade-highlight-color": "#ffffff", "hillshade-accent-color": "#5f705f" } }] : []),
+      ...featherProducts.map(([name]) => ({ id: `feather-${name}`, type: "line", source: `feather-${name}`,
+        layout: { "line-join": "round" },
+        paint: { "line-color": "#f3f2ee", "line-width": 60, "line-offset": 48, "line-blur": 36 } })),
+      ...(dp ? [
+        { id: "contour-minor", type: "line", source: "contours", filter: ["!", ["get", "index"]], layout: { "line-join": "round" },
+          paint: { "line-color": "#8a6b45", "line-opacity": lin(8, 0.35, 14, 0.55), "line-width": lin(8, 0.4, 14, 0.7, 17, 1) } },
+        { id: "contour-index", type: "line", source: "contours", filter: ["get", "index"], layout: { "line-join": "round" },
+          paint: { "line-color": "#6e4f2b", "line-opacity": 0.8, "line-width": lin(8, 0.7, 14, 1.2, 17, 1.6) } },
+      ] : []),
       { id: "water", type: "fill", source: "osm", "source-layer": "water", paint: { "fill-color": "#a7d3f3" } },
       { id: "waterway", type: "line", source: "osm", "source-layer": "waterway", layout: { "line-cap": "round", "line-join": "round" },
         paint: { "line-color": "#a7d3f3", "line-width": ["interpolate", ["exponential", 1.5], Z, 8, ["match", ["get", "class"], "river", 0.8, 0.2], 12, ["match", ["get", "class"], "river", 2, 0.5], 16, ["match", ["get", "class"], "river", 7, 2]] } },
@@ -94,7 +114,10 @@ export function buildStyle(mapID, products, coverage) {
       { id: "railway", type: "line", source: "osm", "source-layer": "railway", paint: { "line-color": "#9a9a9a", "line-width": 1.2, "line-dasharray": [3, 3] } },
       { id: "aerialway", type: "line", source: "osm", "source-layer": "aerialway", paint: { "line-color": "#6c6c6c", "line-width": lin(12, 0.6, 16, 1.2), "line-dasharray": [4, 2] } },
       { id: "boundary", type: "line", source: "osm", "source-layer": "boundary", paint: { "line-color": "#a497b8", "line-width": lin(6, 0.8, 12, 1.8), "line-dasharray": [4, 2, 1, 2] } },
-      { id: "extent", type: "line", source: "extent", paint: { "line-color": "rgba(33,111,86,0.35)", "line-width": 1.2, "line-dasharray": [3, 3] } },
+      { id: "extent", type: "line", source: "extent", layout: { visibility: "none" }, paint: { "line-color": "rgba(33,111,86,0.35)", "line-width": 1.2, "line-dasharray": [3, 3] } },
+      ...(dp ? [{ id: "contour-label", type: "symbol", source: "contours", minzoom: 10, filter: ["get", "index"],
+        layout: { "symbol-placement": "line", "text-field": ["concat", ["to-string", ["get", "ele"]], " m"], "text-font": [R], "text-size": lin(10, 9.5, 16, 11.5), "symbol-spacing": 320, "text-max-angle": 30 },
+        paint: { "text-color": "#5a3f20", "text-halo-color": HALO, "text-halo-width": 1.3 } }] : []),
       // ---- labels (MapLibre collision detection; sort keys give hierarchy) ----
       { id: "waterway-label", type: "symbol", source: "osm", "source-layer": "waterway", minzoom: 13, filter: ["has", "name"],
         layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": [I], "text-size": lin(13, 10.5, 17, 13), "symbol-spacing": 350 },
