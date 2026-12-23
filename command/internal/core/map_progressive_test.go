@@ -288,6 +288,15 @@ func TestEnhancedPreviewCapacity(t *testing.T) {
 			var chunks, regions atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/region.osm.pbf" {
+					// The regional route now runs beside the basic route. Stop it
+					// only after the second preview request has been decided.
+					for i := 0; i < 500 && chunks.Load() < 2 && r.Context().Err() == nil; i++ {
+						time.Sleep(10 * time.Millisecond)
+					}
+					time.Sleep(200 * time.Millisecond)
+					if r.Context().Err() != nil {
+						return
+					}
 					regions.Add(1)
 					http.Error(w, "regional fixture stop", 404)
 					return
@@ -305,7 +314,7 @@ func TestEnhancedPreviewCapacity(t *testing.T) {
 			p.rememberPreparationRegions(plan.Bounds, []preparedRegion{{address: srv.URL + "/region.osm.pbf", file: filepath.Join(t.TempDir(), "region.osm.pbf")}})
 			job := &prepJob{owner: s, state: prepJobState{ID: id}}
 			err = s.prepPipeline(context.Background(), p, job, plan, t.TempDir(), t.TempDir())
-			if err == nil || chunks.Load() != 2 || (regions.Load() > 0) == fatal {
+			if err == nil || chunks.Load() != 2 || (!fatal && regions.Load() == 0) {
 				t.Fatalf("preview requests=%d regional requests=%d err=%v", chunks.Load(), regions.Load(), err)
 			}
 			if fatal && !strings.Contains(err.Error(), "saving verified basic geography") {
@@ -459,4 +468,56 @@ func TestMapRecoveryPrecedence(t *testing.T) {
 	save(t, "legacy", "legacy", "paused", 1)
 	save(t, "enhanced", "enhanced", "cancelled", 2)
 	check(t, "legacy", false)
+}
+
+// The first verified basic area must become usable while the regional source
+// is still transferring (P0 cold-acquisition critical path, #124).
+func TestBasicGeographyUsableDuringRegionalTransfer(t *testing.T) {
+	s, _, _ := open(t)
+	req := preparationRequest{Lat: 27.3830, Lon: 88.8170, RadiusM: 1000, ApprovedBytes: testMapAllowance}
+	plan, err := planCircle(req.circle())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := s.beginPreparationTransfer(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := &prepJob{owner: s, state: prepJobState{ID: id}}
+	var usableWhileRegionalOpen, regionalStarted atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/region.osm.pbf" {
+			regionalStarted.Store(true)
+			for i := 0; i < 500 && job.snapshot().UsableMapID == ""; i++ {
+				time.Sleep(10 * time.Millisecond)
+			}
+			usableWhileRegionalOpen.Store(job.snapshot().UsableMapID != "")
+			http.Error(w, "regional fixture stop", 404)
+			return
+		}
+		// A slow provider: the basic answer arrives only after the regional
+		// transfer has started, which a serial pipeline can never satisfy.
+		for i := 0; i < 300 && !regionalStarted.Load(); i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !regionalStarted.Load() {
+			http.Error(w, "regional route never started", 500)
+			return
+		}
+		fmt.Fprint(w, `{"elements":[{"id":9,"tags":{"highway":"track"},"geometry":[{"lat":27.383,"lon":88.817},{"lat":27.384,"lon":88.818}]}]}`)
+	}))
+	defer srv.Close()
+	p := newMapProvider()
+	p.overpass = srv.URL + "/overpass"
+	p.areaTestInterval = time.Millisecond
+	p.rememberPreparationRegions(plan.Bounds, []preparedRegion{{address: srv.URL + "/region.osm.pbf", file: filepath.Join(t.TempDir(), "region.osm.pbf")}})
+	if err := s.prepPipeline(context.Background(), p, job, plan, t.TempDir(), t.TempDir()); err == nil {
+		t.Fatal("fixture regional stop should fail Enhanced")
+	}
+	if !usableWhileRegionalOpen.Load() {
+		t.Fatal("basic geography was not usable before the regional transfer ended")
+	}
+	if st := job.snapshot(); st.UsableMapID != canonicalLegacyMapID(req.circle()) || st.EnhancedReady {
+		t.Fatalf("basic readiness must stay distinct from Enhanced: %+v", st)
+	}
 }

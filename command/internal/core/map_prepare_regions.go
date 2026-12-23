@@ -446,10 +446,15 @@ func (s *Store) acquirePreparationRegion(ctx context.Context, p *mapProvider, jo
 	}
 	job.set(prepStageDownload, "downloading "+r.feature.Properties.Name+" geographical data")
 	partial := r.file + ".partial"
-	dlCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	// No fixed total deadline: a large source on a slow link must be able to
+	// finish. The stall watchdog, operator Stop and the job context bound it.
+	dlCtx, cancel := context.WithCancel(context.WithValue(ctx, mapDiskFloorKey{}, func() error {
+		_, e := regionalFileSpace(s.path, "")
+		return e
+	}))
 	defer cancel()
 	client := *p.client
-	client.Timeout = 30 * time.Minute
+	client.Timeout = 0
 	var tag string
 	address, n, err := resumableFetch(dlCtx, mapHTTPClient(dlCtx, &client), r.address, partial, limit, regionalStallTimeout, "GNSS-Command/0.1 bounded regional preparation", regionalRedirect, func(resp *http.Response) {
 		tag = (partialRecord{ETag: resp.Header.Get("ETag")}).ifRange()

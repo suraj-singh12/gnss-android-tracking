@@ -26,6 +26,12 @@ import (
 
 const regionalStallTimeout = 90 * time.Second
 
+// mapJobCeiling only guards against a job that never ends. Transfer progress is
+// governed by the stall watchdog, not by total time, so a source larger than 1 GB
+// on a slow link is not cut off (#124 audit D4). shortcut: not progress-aware;
+// make it reset on received bytes if a transfer ever needs more than six hours.
+const mapJobCeiling = 6 * time.Hour
+
 // partialMaxAge bounds how long an abandoned partial transfer is retained.
 const partialMaxAge = 7 * 24 * time.Hour
 
@@ -117,8 +123,13 @@ func resumableFetch(ctx context.Context, client *http.Client, address, partial s
 		}
 		return nil
 	})
-	return fetchSourcePartial(ctx, client, address, partial, sourceTransfer{limit: limit, stall: stall, userAgent: userAgent, redirect: redirect, name: "regional source", sizeLimit: "available disk space"}, onResponse, nil, progress)
+	return fetchSourcePartial(ctx, client, address, partial, sourceTransfer{limit: limit, stall: stall, headers: stall, userAgent: userAgent, redirect: redirect, name: "regional source", sizeLimit: "available disk space"}, onResponse, nil, progress)
 }
+
+// mapDiskFloorKey carries an optional free-space check for a source download.
+type mapDiskFloorKey struct{}
+
+const mapDiskCheckBytes int64 = 8 << 20
 
 type sourceTransfer struct {
 	limit           int64
@@ -287,6 +298,10 @@ func fetchSourcePartial(ctx context.Context, client *http.Client, address, parti
 	defer timer.Stop()
 	buf := make([]byte, 64<<10)
 	received := existing
+	// Free space is checked again while the source arrives, so a download never
+	// consumes the scratch reserve that SQLite and processing depend on (#124 D3).
+	floor, _ := ctx.Value(mapDiskFloorKey{}).(func() error)
+	checked := existing
 	var copyErr error
 	for {
 		n, readErr := resp.Body.Read(buf)
@@ -304,6 +319,13 @@ func fetchSourcePartial(ctx context.Context, client *http.Client, address, parti
 				break
 			}
 			received += int64(n)
+			if floor != nil && received-checked >= mapDiskCheckBytes {
+				checked = received
+				if ferr := floor(); ferr != nil {
+					copyErr = ferr
+					break
+				}
+			}
 			if progress != nil {
 				progress(received, total)
 			}

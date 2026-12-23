@@ -394,6 +394,25 @@ after checking both clipped footprints, publication identity and overlapping way
 Failure in one area leaves other areas eligible. Imported sources stay bound to their
 chosen revision. Terrain and vector chunks are reconciled before Retry.
 
+Final reliability pass for #124 (no byte ceiling added):
+- Enhanced preparation fetches basic Overpass vectors beside the regional download
+  and processing, so the first verified area is usable without waiting for the
+  regional source. Basic readiness stays distinct from Enhanced readiness. A
+  fatal local error from either route stops the job; provider gaps do not.
+- A download reserves ledger bytes in blocks of at most 4 MiB and records
+  Received with the next reservation, once a second at most, and when the body
+  ends. The ledger stays exact and live receipts no longer queue behind two
+  synced commits per 32 KiB.
+- A full-map approval records the estimate the operator saw. Owner decision:
+  an approved acquisition never pauses or asks again when a source is larger
+  than estimated. The ledger publishes the new expected size
+  (`expected_bytes` beside `estimated_bytes`) once a source would pass twice
+  the estimate or 512 MiB beyond it, Command logs it, and Stop stays available.
+- Free disk space is rechecked every 8 MiB of a regional download. Regional
+  downloads have no total deadline, only the 90 s stall and header watchdogs.
+  The tools-pack download checks disk space before its first request.
+- The local Overpass spacing wait follows the real remaining interval.
+
 The estimate and preparation use the same regional planner. It tests the
 publisher footprint against the requested rectangle and 0.02° processing halo,
 then compares verified cached inputs and remaining transfer. A plan can use two or three

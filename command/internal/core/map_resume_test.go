@@ -640,3 +640,41 @@ func TestPackDownloadRangeNotSatisfiableDiscardsPartial(t *testing.T) {
 		t.Fatal("unusable partial kept")
 	}
 }
+
+// Audit D3/D4 (#124): free space is checked while a source arrives, the partial
+// survives the stop, and the next call resumes. A client with no total timeout
+// still completes a transfer that takes longer than a short client deadline.
+func TestResumableFetchStopsAtDiskFloorAndResumes(t *testing.T) {
+	data := randomBytes(t, 40<<20)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"v1"`)
+		http.ServeContent(w, r, "x.osm.pbf", time.Time{}, bytes.NewReader(data))
+	}))
+	defer server.Close()
+	partial := filepath.Join(t.TempDir(), "x.partial")
+	var checks atomic.Int32
+	floorCtx := context.WithValue(context.Background(), mapDiskFloorKey{}, func() error {
+		if checks.Add(1) >= 2 {
+			return fmt.Errorf("insufficient disk space for regional processing")
+		}
+		return nil
+	})
+	_, _, err := resumableFetch(floorCtx, server.Client(), server.URL, partial, 1<<30, time.Minute, "test", noRedirect, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "insufficient disk space") {
+		t.Fatalf("download must stop at the floor: %v", err)
+	}
+	st, statErr := os.Stat(partial)
+	if statErr != nil || st.Size() < mapDiskCheckBytes || st.Size() >= int64(len(data)) {
+		t.Fatalf("partial must be kept for Retry: %v %v", st, statErr)
+	}
+	if checks.Load() > 6 {
+		t.Fatalf("floor should stop the transfer within a few intervals, checked %d times", checks.Load())
+	}
+	_, n, err := resumableFetch(context.Background(), server.Client(), server.URL, partial, 1<<30, time.Minute, "test", noRedirect, nil, nil)
+	if err != nil || n != int64(len(data)) {
+		t.Fatalf("resume after space is freed: %d %v", n, err)
+	}
+	if got, _ := os.ReadFile(partial); !bytes.Equal(got, data) {
+		t.Fatal("resumed file differs")
+	}
+}

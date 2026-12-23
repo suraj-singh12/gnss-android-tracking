@@ -83,6 +83,14 @@ func (p *mapProvider) reserve(search bool) error {
 	*next = time.Now().Add(interval)
 	return nil
 }
+
+// areaCooldownRemaining is the wait until the next Overpass-style request may
+// be issued, never longer than the mandatory 10 s spacing plus a margin.
+func (p *mapProvider) areaCooldownRemaining() time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return min(max(time.Until(p.nextArea), 0)+5*time.Millisecond, 10500*time.Millisecond)
+}
 func (p *mapProvider) request(ctx context.Context, method, address, body string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, address, strings.NewReader(body))
 	if err != nil {

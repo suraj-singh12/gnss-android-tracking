@@ -220,6 +220,9 @@ func (s *Store) mapEstimateRequest(w http.ResponseWriter, r *http.Request, p *ma
 		failure(w, 422, "estimate_unavailable", err)
 		return true
 	}
+	if n, ok := est["estimated_download_bytes"].(int64); ok {
+		s.rememberMapEstimate(canonicalLegacyMapID(in.mapCircle), n)
+	}
 	respond(w, 200, est)
 	return true
 }

@@ -12,9 +12,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -390,5 +393,21 @@ func TestPrepPackImportWrongTargetRejected(t *testing.T) {
 	}
 	if packs := s.scanPrepPacks(); len(packs) != 0 {
 		t.Fatal("foreign-target import changed state")
+	}
+}
+
+// Audit D5 (#124): the tools-pack download checks free disk space before it
+// makes any request.
+func TestPackDownloadChecksDiskBeforeRequest(t *testing.T) {
+	s := openPackStore(t)
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		http.Error(w, "unexpected", 500)
+	}))
+	defer server.Close()
+	s.runPackDownload(t.Context(), prepPackRelease{Version: "test", URL: server.URL + "/pack.zip", SHA256: strings.Repeat("a", 64), Bytes: 1 << 50})
+	if st := packDownloadSnapshot(); st.Stage != "failed" || !strings.Contains(st.Error, "insufficient disk") || requests.Load() != 0 {
+		t.Fatalf("state %+v, requests %d", st, requests.Load())
 	}
 }

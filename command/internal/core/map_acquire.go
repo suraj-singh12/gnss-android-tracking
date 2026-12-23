@@ -574,6 +574,11 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 					break
 				}
 				if waitDur, ok := parseCooldownWait(err); ok && cooldownRetries < 2 {
+					if errors.Is(err, errMapCooldown) {
+						// The local request spacing, not a fixed 10.5 s, decides how
+						// long the next area waits.
+						waitDur = p.areaCooldownRemaining()
+					}
 					cooldownRetries++
 					until := time.Now().UTC().Add(waitDur)
 					job.mu.Lock()
@@ -814,6 +819,18 @@ func (s *Store) legacyAcquireHTTP(w http.ResponseWriter, r *http.Request, p *map
 			failure(w, 400, "invalid_approval", errors.New("choose one transfer approval"))
 			return true
 		}
+		if !terrainPreparation.TryLock() {
+			failure(w, 409, "map_busy", errors.New("another map preparation is active"))
+			return true
+		}
+		started := false
+		defer func() {
+			if !started {
+				terrainPreparation.Unlock()
+			}
+		}()
+		// Approval changes the ledger only once this request owns the slot,
+		// so a refused start (409) leaves the job's approval untouched (D6).
 		if in.ApproveFullMap {
 			if aerr := s.approveFullMap(id); aerr != nil {
 				failure(w, 400, "invalid_approval", aerr)
@@ -827,16 +844,6 @@ func (s *Store) legacyAcquireHTTP(w http.ResponseWriter, r *http.Request, p *map
 				}
 			}
 		}
-		if !terrainPreparation.TryLock() {
-			failure(w, 409, "map_busy", errors.New("another map preparation is active"))
-			return true
-		}
-		started := false
-		defer func() {
-			if !started {
-				terrainPreparation.Unlock()
-			}
-		}()
 		now := time.Now().UTC().Format(wireTime)
 		transfer, _ := s.transferState(id)
 		job := &legacyJob{
@@ -857,7 +864,7 @@ func (s *Store) legacyAcquireHTTP(w http.ResponseWriter, r *http.Request, p *map
 				Recoverable: true,
 			},
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), mapJobCeiling)
 		job.cancel = cancel
 		legacyJobs.Lock()
 		select {

@@ -9,12 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"log"
 	"math"
 	"net"
 	"net/http"
-	"net/url"
-	"path"
+	"sync"
 	"time"
 )
 
@@ -38,6 +37,37 @@ type mapTransfer struct {
 	Received  int64  `json:"received_bytes"`
 	Required  int64  `json:"approval_required_bytes,omitempty"`
 	Source    string `json:"current_source,omitempty"`
+	// Estimated is the download size the operator saw when approving, and
+	// EstimateBase the bytes already charged at that moment. When a source makes
+	// the job far larger than that, the download continues (the owner's
+	// ruling on #124 audit D2) and the new expected size is published here.
+	Estimated    int64 `json:"estimated_bytes,omitempty"`
+	EstimateBase int64 `json:"estimate_base_bytes,omitempty"`
+	ExpectedNow  int64 `json:"expected_bytes,omitempty"`
+}
+
+// mapVarianceFloor is how far beyond the displayed estimate a full-map job
+// grows before the progress report calls it out. It never pauses or limits.
+const mapVarianceFloor int64 = 512 << 20
+
+// varianceExceeded reports whether adding next bytes leaves the job far beyond
+// the estimate the operator approved. It never applies without an estimate.
+func (t mapTransfer) varianceExceeded(next int64) bool {
+	if !t.FullMap || t.Estimated <= 0 || next <= 0 {
+		return false
+	}
+	limit := max(addMapBytes(t.Estimated, t.Estimated), addMapBytes(t.Estimated, mapVarianceFloor))
+	return addMapBytes(max(t.Charged-t.EstimateBase, 0), next) > limit
+}
+
+// Estimates the operator was shown, by job ID, so approving the full map can
+// record what was approved without trusting the client to repeat it.
+var mapEstimates sync.Map
+
+func (s *Store) rememberMapEstimate(id string, bytes int64) {
+	if bytes > 0 {
+		mapEstimates.Store(s.path+"|"+id, bytes)
+	}
 }
 
 func (t mapTransfer) remaining() int64 {
@@ -47,13 +77,21 @@ func (t mapTransfer) remaining() int64 {
 	return t.Allowance - t.Charged
 }
 
-func (t *mapTransfer) approveFullMap() {
+func (t *mapTransfer) approveFullMap(shown int64) {
+	// Record what the operator was shown so progress can report real growth.
+	if shown > 0 {
+		t.Estimated = shown
+		t.EstimateBase = t.Charged
+		t.ExpectedNow = 0
+	}
 	t.FullMap = true
 	t.Allowance = 0
 	t.Required = 0
 }
 func (s *Store) approveFullMap(id string) error {
-	_, err := s.changeTransfer(id, func(t *mapTransfer) error { t.approveFullMap(); return nil })
+	shown, _ := mapEstimates.Load(s.path + "|" + id)
+	n, _ := shown.(int64)
+	_, err := s.changeTransfer(id, func(t *mapTransfer) error { t.approveFullMap(n); return nil })
 	return err
 }
 
@@ -196,6 +234,11 @@ func (t mapBudgetTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		if resp.ContentLength > math.MaxInt64-s.Charged {
 			return errors.New("source size would overflow the cumulative transfer counter")
 		}
+		if s.varianceExceeded(resp.ContentLength) {
+			// Approved already: keep downloading, report the real size, keep Stop.
+			s.ExpectedNow = addMapBytes(max(s.Charged-s.EstimateBase, 0), resp.ContentLength)
+			log.Printf("map transfer: %s announces %d bytes; job now expects %d bytes against the %d byte estimate approved; continuing", r.URL.Host, resp.ContentLength, s.ExpectedNow, s.Estimated)
+		}
 		if resp.ContentLength > s.remaining() {
 			if t.budget.fixed {
 				return errors.New("source would exceed the approved map transfer limit; verified data retained")
@@ -213,65 +256,6 @@ func (t mapBudgetTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-type mapBudgetBody struct {
-	io.ReadCloser
-	budget    *mapBudget
-	remaining int64
-}
-
-func (b *mapBudgetBody) Read(dst []byte) (int, error) {
-	if b.remaining == 0 {
-		return 0, io.EOF
-	}
-	n := min(len(dst), 32768)
-	if b.remaining > 0 {
-		n = int(min(int64(n), b.remaining))
-	}
-	_, err := b.budget.s.changeTransfer(b.budget.id, func(s *mapTransfer) error {
-		n = int(min(int64(n), s.remaining()))
-		if n <= 0 {
-			if b.budget.fixed {
-				s.Required = 0
-				return errors.New("approved map transfer limit reached; existing assets retained")
-			}
-			if s.Charged == math.MaxInt64 {
-				s.Required = 0
-				return errors.New("map transfer counter exhausted")
-			}
-			s.Required = max(s.Required, addMapBytes(s.Allowance, mapConsentBytes))
-			return errMapConsent
-		}
-		s.Charged += int64(n)
-		if s.Required > 0 {
-			s.Required = addMapBytes(s.Required, int64(n))
-		}
-		return nil
-	})
-	if err != nil {
-		return 0, err
-	}
-	got, readErr := b.ReadCloser.Read(dst[:n])
-	if b.remaining > 0 {
-		b.remaining -= int64(got)
-	}
-	state, err := b.budget.s.changeTransfer(b.budget.id, func(s *mapTransfer) error {
-		s.Received += int64(got)
-		s.Charged -= int64(n - got)
-		if s.Required > 0 {
-			s.Required -= int64(n - got)
-		}
-		return nil
-	})
-	label := state.Source
-	if u, e := url.Parse(label); e == nil {
-		label = u.Host + " / " + path.Base(u.Path)
-	}
-	emitDEM(b.budget.emit, DEMProgress{Stage: "receiving " + label + " — cumulative logical job", Bytes: state.Received})
-	if err != nil {
-		return got, err
-	}
-	return got, readErr
-}
 func mapHTTPClient(ctx context.Context, c *http.Client) *http.Client {
 	budget, _ := ctx.Value(mapBudgetKey{}).(*mapBudget)
 

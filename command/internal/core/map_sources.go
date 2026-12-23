@@ -328,11 +328,14 @@ func (s *Store) indexLegacyRegion(ctx context.Context, p *mapProvider, candidate
 	// Resumable transfer (#111): an interrupted extract keeps its verified-size
 	// prefix, so Retry continues instead of downloading the region again. The
 	// whole transfer stays bounded by the caller's request context, a stall
-	// watchdog and a 55-minute ceiling.
-	downloadCtx, cancelDownload := context.WithTimeout(ctx, 55*time.Minute)
+	// watchdog; a large source on a slow link is not cut by a total deadline.
+	downloadCtx, cancelDownload := context.WithCancel(context.WithValue(ctx, mapDiskFloorKey{}, func() error {
+		_, e := regionalFileSpace(s.path, "")
+		return e
+	}))
 	defer cancelDownload()
 	client := *p.client
-	client.Timeout = 55 * time.Minute
+	client.Timeout = 0
 	pu, _ := url.Parse(address)
 	partialID := strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(pu.Path, "/"), ".osm.pbf"), "/", "-")
 	partial := filepath.Join(cache, "regional-"+partialID+".partial")

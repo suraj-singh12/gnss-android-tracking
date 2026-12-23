@@ -1622,6 +1622,10 @@ func (s *Store) basicWork(ctx context.Context, plan mapPlan) (*basicVectorWork, 
 }
 
 func (st *prepJobState) basicReady(id string, ready, total int) {
+	if st.EnhancedReady {
+		// A verified Enhanced revision already owns the usable map.
+		return
+	}
 	st.BasicMapID = id
 	st.basicProgress = coverage(ready, total)
 	st.UsableMapID = id
@@ -1662,8 +1666,11 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, job *pre
 	}
 	fastCtx, cancel := context.WithTimeout(ctx, basicVectorMaxTotalBudget)
 	defer cancel()
+	// Completed chunks leave w.missing so a later attempt in the same job
+	// (for example the failure fallback) never fetches them again.
 	ready := len(plan.Chunks) - len(w.missing)
-	for i, ch := range w.missing {
+	for i := 0; len(w.missing) > 0; i++ {
+		ch := w.missing[0]
 		if i > 0 && sleepWithContext(fastCtx, spacing) != nil {
 			break
 		}
@@ -1699,17 +1706,66 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, job *pre
 			return err
 		}
 		ev := chunkEvidence{Status: "complete", Attempts: ch.Vector.Attempts + 1, Bytes: len(b), At: s.Now().UTC().Format(wireTime), SourceURL: p.overpass, SourceBytes: src.Bytes}
+		ready++
+		// The Enhanced pipeline updates other fields of the same state while
+		// this runs, so only the basic fields change under the lock.
 		next := job.snapshot()
-		next.basicReady(w.id, ready+i+1, len(plan.Chunks))
+		next.basicReady(w.id, ready, len(plan.Chunks))
 		if err := s.publishBasicChunk(ctx, plan, w.id, !w.exists, maxExisting, ch.Key, b, ev, next); err != nil {
 			return fmt.Errorf("saving verified basic geography: %w", err)
 		}
 		w.exists = true
+		w.missing = w.missing[1:]
 		job.mu.Lock()
-		job.state = next
+		job.state.basicReady(w.id, ready, len(plan.Chunks))
 		job.mu.Unlock()
 	}
 	return ctx.Err()
+}
+
+// startBasicVector runs the basic Overpass route beside regional download and
+// processing. The returned function stops it and waits. It reports a failure
+// that must stop the job; capacity gaps and provider gaps are recorded for the
+// operator and leave Enhanced free to continue. An attempt that this function
+// interrupted stays retryable so the failure fallback can finish the areas.
+func (s *Store) startBasicVector(parent, ctx context.Context, abort context.CancelCauseFunc, p *mapProvider, job *prepJob, plan mapPlan) func(bool) error {
+	bctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	var result error
+	go func() {
+		defer close(done)
+		result = s.tryFastBasicVector(bctx, p, job, plan, true)
+		if result != nil && !errors.Is(result, context.Canceled) && !errors.Is(result, errChunkCapacity) && !errors.Is(result, errPreviewSlot) {
+			abort(result)
+		}
+	}()
+	var once sync.Once
+	var out error
+	return func(interrupt bool) error {
+		once.Do(func() {
+			if interrupt {
+				cancel()
+			}
+			<-done
+			cancel()
+			switch {
+			case result == nil || parent.Err() != nil:
+			case errors.Is(result, context.Canceled):
+				job.basic.attempted = false
+			case errors.Is(result, errChunkCapacity) || errors.Is(result, errPreviewSlot):
+				// A GeoJSON preview can exceed the library quota even when
+				// the indexed Enhanced revision fits. Never suppress I/O,
+				// integrity or cancellation errors as optional capacity.
+				job.mu.Lock()
+				job.state.BasicPreviewError = result.Error()
+				job.mu.Unlock()
+				out = s.saveMapJobRecord(job.snapshot().ID, "enhanced", job.snapshot())
+			default:
+				out = result
+			}
+		})
+		return out
+	}
 }
 
 // For a new radius, the first verified body creates the library entry.
@@ -1801,11 +1857,15 @@ func (in preparationRequest) validate() error {
 	return nil
 }
 
-func (s *Store) beginPreparationTransfer(in preparationRequest) (string, mapTransfer, error) {
-	c := in.circle()
+func prepJobID(c mapCircle) string {
 	identity, _ := json.Marshal(c)
 	h := sha256.Sum256(identity)
-	jobID := "prep-" + hex.EncodeToString(h[:16])
+	return "prep-" + hex.EncodeToString(h[:16])
+}
+
+func (s *Store) beginPreparationTransfer(in preparationRequest) (string, mapTransfer, error) {
+	jobID := prepJobID(in.circle())
+	c := in.circle()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
@@ -1832,7 +1892,9 @@ func (s *Store) beginPreparationTransfer(in preparationRequest) (string, mapTran
 		if err = json.Unmarshal([]byte(raw), &tr); err != nil {
 			return jobID, mapTransfer{}, err
 		}
-		tr.approveFullMap()
+		shown, _ := mapEstimates.Load(s.path + "|" + jobID)
+		n, _ := shown.(int64)
+		tr.approveFullMap(n)
 		if _, err = tx.Exec("UPDATE offline_map_transfers SET data=? WHERE map_id=?", string(mustJSON(tr)), jobID); err != nil {
 			return jobID, mapTransfer{}, err
 		}
@@ -1943,7 +2005,7 @@ func checkPreparationDir(path string) error {
 }
 
 // prepPipeline is the single-attempt pipeline body.
-func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, plan mapPlan, packDir, work string) error {
+func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, plan mapPlan, packDir, work string) (retErr error) {
 	// subprocess paths must stay valid even when the daemon was launched with
 	// relative -db paths: pack commands resolve against absolute locations only
 	if abs, e := filepath.Abs(work); e == nil {
@@ -1969,6 +2031,11 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		}
 	}}
 	ctx = context.WithValue(ctx, mapBudgetKey{}, budget)
+	// A failure of the concurrent basic route that must stop the job (I/O or
+	// integrity) aborts the regional route through this context.
+	parent := ctx
+	ctx, abort := context.WithCancelCause(ctx)
+	defer abort(nil)
 
 	// Check if this job is resuming a previously published vector-first or
 	// partially enriched revision so completed stages are never redone.
@@ -2035,6 +2102,13 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	var regions []preparedRegion
 	var entries []pbfCacheEntry
 	var err error
+	// stopBasic cancels and joins the concurrent basic route, if one started.
+	stopBasic := func(bool) error { return nil }
+	defer func() {
+		if berr := stopBasic(true); berr != nil && (retErr == nil || errors.Is(retErr, context.Canceled)) {
+			retErr = berr
+		}
+	}()
 	if !havePublishedVector {
 		// Prioritize immediate reuse of existing valid basic geography for this
 		// area before regional catalog/planning, download, or extraction.
@@ -2083,25 +2157,11 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 				break
 			}
 		}
+		// Basic geography is fetched from Overpass while the regional source
+		// downloads and processes, so a slow regional transfer never delays the
+		// first usable map. Both routes keep drawing on this job's one ledger.
 		if (needsRegionalDownload || basic.exists) && len(basic.missing) > 0 {
-			job.set(prepStageDownload, "acquiring missing basic vector areas")
-			if err := s.tryFastBasicVector(ctx, p, job, plan, true); err != nil {
-				// A GeoJSON preview can exceed the library quota even when
-				// the indexed Enhanced revision fits. Never suppress I/O,
-				// integrity or cancellation errors as optional capacity.
-				if !errors.Is(err, errChunkCapacity) && !errors.Is(err, errPreviewSlot) {
-					return err
-				}
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				job.mu.Lock()
-				job.state.BasicPreviewError = err.Error()
-				job.mu.Unlock()
-				if err := s.saveMapJobRecord(id, "enhanced", job.snapshot()); err != nil {
-					return err
-				}
-			}
+			stopBasic = s.startBasicVector(parent, ctx, abort, p, job, plan)
 		}
 
 		// Account for earlier attempts and preview traffic before fetching
@@ -2229,6 +2289,9 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		// the operator can open and use it right away. When only one library
 		// slot remains (63/64), reserve that final slot for the end-of-pipeline
 		// publication so enrichment or partial-failure publication still succeeds.
+		if err := stopBasic(true); err != nil {
+			return err
+		}
 		s.mu.Lock()
 		var libCount int
 		_ = s.db.QueryRow(`SELECT count(*) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&libCount)
@@ -2648,6 +2711,9 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 			failure(w, 422, "estimate_unavailable", err)
 			return true
 		}
+		if n, ok := est["estimated_download_bytes"].(int64); ok {
+			s.rememberMapEstimate(prepJobID(mapCircle{Lat: in.Lat, Lon: wrapLongitude(in.Lon), Radius: in.Radius}), n)
+		}
 		respond(w, 200, est)
 		return true
 	case "/local/map-prepare":
@@ -2734,7 +2800,7 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 		}
 		job := &prepJob{owner: s, done: make(chan struct{}), state: initState}
 		job.persist()
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), mapJobCeiling)
 		job.cancel = cancel
 		prepJobs.Lock()
 		select {
