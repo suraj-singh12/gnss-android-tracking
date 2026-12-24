@@ -3,6 +3,11 @@
 All notable changes to this project are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Release engineering
+- Publication recovery (#146): a retry after a partial publication resumes the single matching draft and never duplicates it while GitHub's release listing lags. It refuses changed notes, files or duplicate releases and cites the attempt that built the verified files. The 2.1.0 release and its assets are unchanged.
+
 ## [2.1.0] — 2026-12-24 (pre-release)
 
 ### Command

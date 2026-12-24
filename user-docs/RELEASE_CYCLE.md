@@ -14,3 +14,5 @@ flowchart TD
 ```
 
 Use the same revision for the APK and laptop build. The preparation pack has its own release process. A successful software check leaves field acceptance to the operator. [Release verification](../README.md)
+
+If publication stops part-way, re-run the failed jobs with the same inputs. The workflow continues the existing draft and adds only missing files. It stops and changes nothing if the draft or release differs from the tested files. Inspect such a draft before deleting it.

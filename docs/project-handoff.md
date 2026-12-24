@@ -4,6 +4,10 @@
 
 [v2.1.0](https://github.com/suraj-singh12/gnss-android-tracking/releases/tag/v2.1.0) was published as a pre-release at `691c00ca`. Start with the [live tracker](PROJECT_STATE.md) for software evidence and remaining acceptance. Preserve the operator-approved design.
 
+- **Post-release housekeeping** · Main was reconciled into `dev` through the live-tracker PR #145 (issue #144). The publication retry fix (#146) follows the normal `dev` → `main` path. No new release is planned. The [live tracker](PROJECT_STATE.md) records the landed SHAs and checks.
+- **Branch sync after promotion** · Rulesets require a PR for every change to `dev` and `main`. Each promotion therefore leaves one merge commit on `main` that `dev` lacks. Promotion validation in `.github/release/evidence.py` requires `main` in the ancestry of `dev`. Reconcile `main` into `dev` with a PR whose head contains the `main` tip before the next promotion. See the [operating procedure](SOP.md).
+- **Next safe action** · Operator field acceptance with the matched v2.1.0 build. Open acceptance issues stay open until the owner closes them.
+
 ## Preparation record · issue #138
 
 - 2.1.0 (Android versionCode 5) = 2.0.0 plus PR #136 map acquisition reliability and final map corrections (#124). Release path: PR into `dev` → owner-authorized promotion PR to `main` → `release/v2.1.0` → **Publish GNSS pre-release** (owner, from `main`). Read live Git/GitHub state for SHAs; the release page and `.kiro`-independent evidence in the release are authoritative.
