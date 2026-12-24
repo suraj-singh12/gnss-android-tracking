@@ -1,10 +1,22 @@
 # GNSS Android Tracking project state
 
-## 24 December 2026 · v2.1.0 release preparation
+## Live tracker · 24 December 2026
 
-Release line 2.1.0 (Android versionCode 5, [issue #138](https://github.com/suraj-singh12/gnss-android-tracking/issues/138)). [PR #139](https://github.com/suraj-singh12/gnss-android-tracking/pull/139) merged into `dev` at `64aaadd0` (CI run 51522983027, attempt 4 green). It sets version 2.1.0 and adds the D4 regression test `map_transfer_deadline_test.go`: no total download deadline, 90 s stall watchdog, 6 h job ceiling. The owner guides ([PR #141](https://github.com/suraj-singh12/gnss-android-tracking/pull/141), issue #140) are carried into the same promotion unchanged. Promotion and publication follow the release cycle. Read the GitHub release for the final SHAs, assets and checksums.
+**Published** · [v2.1.0](https://github.com/suraj-singh12/gnss-android-tracking/releases/tag/v2.1.0) is a software-qualified pre-release. [PR #142](https://github.com/suraj-singh12/gnss-android-tracking/pull/142) promoted `bbe541dc` to [691c00ca](https://github.com/suraj-singh12/gnss-android-tracking/commit/691c00ca2e5815d77aa6ab4bf93a94b86bb0746b). Main, the release branch and tag matched at publication. [Qualification attempt 1](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/51576671415/attempts/1) covers that source. The listing contains the Android APK (code 5), three Command builds, manifest and checksums. This review verified refs and the listing only. Installation and field acceptance remain open.
 
-[v2.0.0](https://github.com/suraj-singh12/gnss-android-tracking/releases/tag/v2.0.0) stays a published **pre-release** at `main` `268160d3` (versionCode 4, also on `release/v2.0.0`). Keep `d78ef85e` as the historical operator-accepted reference.
+**Publication retry · implemented, tested by simulation** · Attempt 1 of the publication run failed in the `publish` job after it had created tag `v2.1.0` and a draft. GitHub's release listing did not yet show the new draft, so `publish.py` read it as missing. The owner re-ran the failed job; [attempt 2](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/51576671415/attempts/2) uploaded, verified and published the six files. [Issue #146](https://github.com/suraj-singh12/gnss-android-tracking/issues/146) records the cause and the fix. The publish step now reads releases by ID and waits up to 75 seconds for the listing. It never duplicates a draft. It resumes a draft only when the draft matches the verified evidence and stops without writing on duplicate releases or changed notes or files. Release notes now cite the attempt that built the verified files. `test_gate.py` simulates each partial state with a lagging listing. A read-only run of the new code against the live v2.1.0 listing downloaded and matched all six files and made no writes. No release was created or changed. The next owner-dispatched publication is the first live use. Until then the fix is software-checked only.
+
+### Decisions and priorities
+
+- **Settled** · Keep offline recording authoritative, commit before acknowledging and preserve gaps. Transport success cannot establish a credible fix or human SOS response. See [architecture](architecture.md) and the [system map](../user-docs/SYSTEM_MAP.md).
+- **Next, operator** · Follow [device acceptance](../android/DEVICE-ACCEPTANCE.md) with the matched build. Record device, OS, hashes, GNSS accuracy, permissions, background endurance, disconnect and replay, enrollment, alerts and physical SOS input and speaker output. Preserve failures and unresolved observations.
+- **Blocked on physical evidence** · Require a sustained Windows 20+1 run with live and SOS responsiveness. Retain the map and provider gaps below, including larger-area planning [#137](https://github.com/suraj-singh12/gnss-android-tracking/issues/137). Owner acceptance is separate. Review [#115](https://github.com/suraj-singh12/gnss-android-tracking/issues/115) and [#125](https://github.com/suraj-singh12/gnss-android-tracking/issues/125) before closing work.
+
+### Work ledger · preparation and prior evidence
+
+Release line 2.1.0 (Android versionCode 5, [issue #138](https://github.com/suraj-singh12/gnss-android-tracking/issues/138)). [PR #139](https://github.com/suraj-singh12/gnss-android-tracking/pull/139) merged into `dev` at `64aaadd0` (CI run 51522983027, attempt 4 green). It sets version 2.1.0 and adds the D4 regression test `map_transfer_deadline_test.go`: no total download deadline, 90 s stall watchdog, 6 h job ceiling. The owner guides ([PR #141](https://github.com/suraj-singh12/gnss-android-tracking/pull/141), issue #140) landed with [PR #143](https://github.com/suraj-singh12/gnss-android-tracking/pull/143), which also updated the preparation record. Read the GitHub release for the final SHAs, assets and checksums.
+
+[v2.0.0](https://github.com/suraj-singh12/gnss-android-tracking/releases/tag/v2.0.0) stays a published **pre-release** at former main `268160d3` (versionCode 4, also on `release/v2.0.0`). Keep `d78ef85e` as the historical operator-accepted reference.
 
 | Scope | State |
 |---|---|

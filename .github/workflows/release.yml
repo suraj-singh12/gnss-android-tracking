@@ -164,7 +164,9 @@ jobs:
           VERSION: ${{ inputs.version }}
           REVISION: ${{ inputs.revision }}
           EVIDENCE_RUN: ${{ needs.plan.outputs.run_id || github.run_id }}
-          EVIDENCE_ATTEMPT: ${{ needs.plan.outputs.attempt || github.run_attempt }}
+          # Same attempt the verify job binds to manifest.json. A re-run of failed
+          # jobs reuses the assets of the attempt that built them.
+          EVIDENCE_ATTEMPT: ${{ needs.plan.outputs.attempt || needs.qualify.outputs.asset_attempt || github.run_attempt }}
         run: |
           set -o pipefail
           python3 .github/release/publish.py "$VERSION" "$REVISION" "$RUNNER_TEMP/verified"             "$EVIDENCE_RUN" "$EVIDENCE_ATTEMPT" | tee -a "$GITHUB_STEP_SUMMARY"
