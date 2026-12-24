@@ -15,13 +15,20 @@ Applies to the entire `gnss-android-tracking` repository. These are stable **wor
 - Do not close issues, create releases, delete branches, reset shared state, force-push or rewrite unrelated commits without explicit approval. Leave unrelated working-tree changes untouched.
 - Existing stacked feature/terrain PRs and other in-progress branches must not be merged, retargeted or overwritten incidentally. Check for overlaps before changing shared code.
 - Implement one coherent approved issue per branch. If a feature is too broad, define independently testable linked issues before branching; if several changes form one inseparable acceptance outcome, keep them in one issue and execution. Open a reviewable PR with linked issue, exact head SHA, tests and limitations. Wait for operator approval before integration.
+- **Single workspace:** work only in the permanent checkout (no extra clones or external worktrees); never overwrite uncommitted work. Current release line: 2.1.0 (versionCode 5), see `docs/project-handoff.md` for state and open acceptance items. Map downloads have no total deadline by design (stall watchdog plus 6 h job ceiling); keep `map_transfer_deadline_test.go` passing.
 - **Canonical agent guidance:** `AGENTS.md` on `main` is the canonical copy (the former documentation-only `chore/codex-repo-instructions` branch was retired on 2026-11-23). Change it only through the normal issue → `dev` → `main` flow. Feature specifications belong in GitHub Issues, not in this universal policy.
 
-## 2. Canonical reading order (read only what the task needs)
+## 2. Mandatory reading order
+
+Start with these repository instructions, then read the [product overview](README.md), [handoff](docs/project-handoff.md), [operating procedure](docs/SOP.md), [project state](docs/PROJECT_STATE.md) and affected [owner guides](user-docs/README.md). Follow the topic order below for the task.
+
+Use the current checkout and live GitHub state to separate the last published build, stable source, work on dev and operator acceptance. Keep private locations and enrollment data out of documentation.
+
+### Task-specific references
 
 1. **Read `AGENTS.md` at the start of every task**, compare it with `AGENTS.md` on `main` and current operator instructions. Report any contradictions or outdated rules to the operator before implementation. Do not silently assume the file remains aligned.
 2. **The current GitHub Issue/PR** for feature requirements, acceptance conditions and dependencies; inspect its latest comments and relevant recent code changes.
-3. **`README.md`** for the product map, only when orientation is needed.
+3. **`README.md`** for the product map and build entry points.
 4. **`docs/architecture.md`** for cross-component authority, recording, data flow and persistence; consult affected sections, not necessarily the entire file.
 5. **`protocol/protocol-v1.md`** and `protocol/fixtures/` for wire contracts or compatibility work. This is the normative cross-app contract.
 6. Component guidance **only for components touched**: `android/README.md`, `command/README.md`, `test-tools/README.md`, `test-tools/integration/README.md`, `android/DEVICE-ACCEPTANCE.md`. For UI changes also consult `docs/design-system.md`, `docs/ui-acceptance.md` and `docs/ui-preservation-matrix.md`. For Command UI implementation, the approved V5.14 reference (`docs/design-system.md` § Current Command V5.14 contract) is the visual authority, `command/web/workspace.js` stays presentation-only, and `test-tools/integration/command-v514-workspace.cjs` is the primary browser gate alongside the affected existing suites. For Android UI implementation, follow `android/UI-DEVELOPMENT.md` (design tokens, shared `NativeUi` components, live inspection, `VisualRegressionTest` and the mandatory rendered self-review).
@@ -88,3 +95,18 @@ The operator rejected first-pass interactive proposals for duplicated facts, inc
 - **Independent self-critique before review:** run a brief adversarial pass across every affected surface: *What is redundant, confusing, clipped, illegible, displaced, unreachable, inconsistent, or misleading?* Correct issues without repeatedly recapturing unaffected screens. Inspect one representative rendered state per important layout/state change, plus focused interaction/overflow checks.
 
 **Stop conditions:** if the proposal has known material defects, clearly label it **not ready** and do not seek approval. Provide the concrete defects and corrected exact-app proposal first. Approval must name the specific version, screen scope and design artifact; otherwise remain in design-only mode. No runtime UI implementation from a merely discussed or superseded proposal.
+
+## Documentation maintenance after every merge into main
+
+The developer or agent responsible for the merge must complete this review, including for documentation-only merges.
+
+1. Inspect the actual landed `main` commit, its tree and the relevant diff against the previous tip.
+2. Review affected engineering documents and the handoff against that implementation.
+3. Review the corresponding owner guides in `user-docs/`.
+4. Update affected architecture diagrams, system maps, commands, workflows, infrastructure descriptions and project state.
+5. Correct outdated references and broken links. Check command names against the implementation and render changed diagrams.
+6. Distinguish implemented, merged, released, deployed or installed, and verified states. Tie evidence to the revision and environment tested.
+7. Record unresolved work, limitations and the next safe action.
+8. Confirm the documentation review in the completion report before declaring the work complete.
+
+Include foreseeable documentation changes in the original PR. After integration check consistency once more. If a discrepancy remains, make a focused documentation correction through the normal workflow. Leave accurate files alone. Record a clean review in the closeout without creating a follow-up commit just to record the review.

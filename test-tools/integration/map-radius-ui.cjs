@@ -466,8 +466,8 @@ async function wait(f) {
     ),
   );
   assert.ok(report.manifest.chunks.some((c) => c.terrain.void_dem_cells > 0));
-  // one upfront approval: the per-map ceiling, never escalated afterwards
-  assert.equal(report.manifest.transfer.approved_bytes, 1000000000);
+  // one upfront approval covers the full map
+  assert.equal(report.manifest.transfer.full_map_approved, true);
   assert.equal(report.manifest.transfer.received_bytes, 0);
   report.elapsed_browser_ms = await page.evaluate(() => performance.now());
   await page.locator(`.saved-map-row[data-map-id="${maps[0].id}"] .map-row-main`).click();

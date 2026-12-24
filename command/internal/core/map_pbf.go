@@ -23,11 +23,34 @@ import (
 	"time"
 )
 
-const pbfFileLimit int64 = 1_000_000_000
+// Leave scratch space for the index, cropped products and SQLite. The
+// source itself can use the rest of the volume, including a retained prefix.
+const regionalScratchBytes = 3_000_000_000
+
+func regionalFileSpace(db, partial string) (int64, error) {
+	free, err := mapDiskFree(db)
+	if err != nil {
+		return 0, err
+	}
+	if free <= regionalScratchBytes {
+		return 0, errors.New("insufficient disk space for regional processing")
+	}
+	available := int64(min(free-regionalScratchBytes, uint64(math.MaxInt64-1)))
+	if partial != "" {
+		if st, e := os.Lstat(partial); e == nil && st.Mode().IsRegular() {
+			available = min(addMapBytes(available, st.Size()), math.MaxInt64-1)
+		}
+	}
+	return available, nil
+}
+
 const pbfIndexLimit = 512 * 1024 * 1024
 const pbfNodeLimit = 5_000_000
 
 type osmSource struct {
+	Publication *regionalStream `json:"publication,omitempty"`
+	partner     *osmSource      // transient, never stored as a single-source index
+
 	ID             string          `json:"id"`
 	Name           string          `json:"name"`
 	URL            string          `json:"url,omitempty"`
@@ -217,9 +240,6 @@ func (s *Store) indexPBF(ctx context.Context, path string, supplied osmSource, e
 	if err != nil {
 		return src, err
 	}
-	if stat.Size() > pbfFileLimit {
-		return src, errors.New("PBF exceeds 1 GB source limit")
-	}
 	src, err = pbfHeader(path)
 	if err != nil {
 		return src, err
@@ -227,6 +247,13 @@ func (s *Store) indexPBF(ctx context.Context, path string, supplied osmSource, e
 	src.Name = supplied.Name
 	src.URL = supplied.URL
 	src.Footprint = supplied.Footprint
+	if supplied.URL != "" && len(supplied.Footprint) > 0 {
+		h, e := readPBFHeader(path)
+		if e != nil {
+			return src, e
+		}
+		src.Publication = &regionalStream{h.GetOsmosisReplicationBaseUrl(), h.GetOsmosisReplicationTimestamp(), h.GetOsmosisReplicationSequenceNumber()}
+	}
 	src.Bytes = stat.Size()
 	f, err := os.Open(path)
 	if err != nil {
@@ -243,7 +270,9 @@ func (s *Store) indexPBF(ctx context.Context, path string, supplied osmSource, e
 	var crop *[4]float64
 	if len(cropBounds) > 0 {
 		bounds := cropBounds[0]
-		if !sourceCovers(src, bounds) {
+		// The index rectangle can include fringe outside the publisher's
+		// polygon. The polygon remains mandatory for every coverage claim.
+		if !sourceCovers(osmSource{Bounds: src.Bounds}, bounds) {
 			return src, errors.New("crop exceeds declared source bounds")
 		}
 		crop = &bounds
@@ -266,16 +295,11 @@ func (s *Store) indexPBF(ctx context.Context, path string, supplied osmSource, e
 	if len(sources) >= 8 {
 		return src, errors.New("source cache full (8 datasets); existing maps retained")
 	}
-	var cached int64
 	priorNodes := 0
 	for _, v := range sources {
-		cached += v.Bytes
 		if !v.Cropped {
 			priorNodes += v.Nodes
 		}
-	}
-	if cached+src.Bytes > pbfFileLimit {
-		return src, errors.New("source cache exceeds 1 GB")
 	}
 	defer func() {
 		if err != nil {
@@ -449,6 +473,12 @@ func (s *Store) indexPBF(ctx context.Context, path string, supplied osmSource, e
 					continue
 				}
 				feature := osmWayFeature(w.GetId(), tags, coords)
+				if src.Publication != nil {
+					// Preserve object identity as GeoJSON foreign members so shared
+					// ways cannot silently disagree across a publisher seam.
+					feature["osm_version"] = w.GetInfo().GetVersion()
+					feature["osm_refs_sha256"] = shaMap(mustJSON(w.Refs))
+				}
 				b, e := json.Marshal(feature)
 				if e != nil {
 					return e
@@ -480,7 +510,7 @@ func (s *Store) indexPBF(ctx context.Context, path string, supplied osmSource, e
 	s.mu.Unlock()
 	return src, err
 }
-func osmWayFeature(id int64, tags map[string]string, coords [][2]float64) any {
+func osmWayFeature(id int64, tags map[string]string, coords [][2]float64) map[string]any {
 	typ := "LineString"
 	var geometry any = coords
 	if len(coords) >= 4 && coords[0] == coords[len(coords)-1] && tags["area"] != "no" && (tags["building"] != "" || tags["landuse"] != "" || tags["natural"] != "") {
@@ -494,18 +524,41 @@ func (s *Store) sourceVectors(ctx context.Context, src osmSource, bounds [4]floa
 	if db == nil {
 		db = s.db
 	}
-	rows, e := db.QueryContext(ctx, `SELECT data FROM offline_osm_ways WHERE source=? AND w<=? AND e>=? AND s<=? AND n>=? LIMIT 10001`, src.ID, bounds[2], bounds[0], bounds[3], bounds[1])
+	ids := []string{src.ID, src.ID}
+	var sources []osmSource
+	provider := src.URL
+	if other := src.partner; other != nil {
+		if err := verifyLegacyPair(src, *other, bounds); err != nil {
+			return nil, err
+		}
+		ids[1] = other.ID
+		provider += " + " + other.URL
+		sources = []osmSource{src, *other}
+		for i := range sources {
+			sources[i].Footprint = nil
+		}
+	}
+	rows, e := db.QueryContext(ctx, `SELECT id,data FROM offline_osm_ways WHERE source IN (?,?) AND w<=? AND e>=? AND s<=? AND n>=? LIMIT 20001`, ids[0], ids[1], bounds[2], bounds[0], bounds[3], bounds[1])
 	if e != nil {
 		return nil, e
 	}
 	defer rows.Close()
 	features := []json.RawMessage{}
 	total := 0
+	seen := map[int64][]byte{}
 	for rows.Next() {
 		var b []byte
-		if e = rows.Scan(&b); e != nil {
+		var id int64
+		if e = rows.Scan(&id, &b); e != nil {
 			return nil, e
 		}
+		if prior, ok := seen[id]; ok {
+			if !bytes.Equal(prior, b) {
+				return nil, fmt.Errorf("conflicting OpenStreetMap way %d in regional snapshots", id)
+			}
+			continue
+		}
+		seen[id] = b
 		total += len(b)
 		if len(features) >= 10000 || total > mapLimit-65536 {
 			return nil, errors.New("viewport chunk feature budget exceeded; source retained")
@@ -517,7 +570,12 @@ func (s *Store) sourceVectors(ctx context.Context, src osmSource, bounds [4]floa
 	}
 	provenance := src
 	provenance.Footprint = nil // publisher polygon validated before extraction; avoid repeating a regional polygon in every chunk
-	b, e := json.Marshal(map[string]any{"type": "FeatureCollection", "features": features, "requested_bounds": bounds, "acquisition": "complete", "source": provenance, "provider": src.URL, "attribution": "© OpenStreetMap contributors · ODbL; regional extract distributor: Geofabrik / source publisher", "prepared_at": time.Now().UTC().Format(wireTime)})
+	doc := map[string]any{"type": "FeatureCollection", "features": features, "requested_bounds": bounds, "acquisition": "complete", "source": provenance, "provider": provider, "attribution": "© OpenStreetMap contributors · ODbL; regional extract distributor: Geofabrik / source publisher", "prepared_at": time.Now().UTC().Format(wireTime)}
+	if len(sources) > 0 {
+		delete(doc, "source")
+		doc["sources"] = sources
+	}
+	b, e := json.Marshal(doc)
 	if e == nil {
 		e = validateMap(b)
 	}

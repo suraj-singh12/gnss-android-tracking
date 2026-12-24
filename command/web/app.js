@@ -1135,14 +1135,18 @@ async function mapPost(path, data, signal) {
   if (!response.ok) throw Error(result.message || "Map operation failed");
   return result;
 }
+let mapRefresh = 0;
 async function refreshMaps(selected) {
+  const generation = ++mapRefresh;
   const response = await fetch("/local/maps");
   if (!response.ok) throw Error("Saved map library unavailable");
   const maps = await response.json();
-  $("saved-maps").replaceChildren(new Option("Choose saved map", ""));
-  $("saved-map-list").replaceChildren();
+  // Rows are built aside and swapped in once: overlapping refreshes await
+  // inside the loop and would otherwise each append their own copy.
+  const options = [new Option("Choose saved map", "")];
+  const rows = [];
   for (const m of maps) {
-    if (!m.bounds) {
+    if (!m.bounds && !m.layers) {
       try {
         const data = await fetch(`/local/maps/${encodeURIComponent(m.id)}`);
         if (data.ok)
@@ -1154,7 +1158,7 @@ async function refreshMaps(selected) {
       m.id,
     );
     option.dataset.source = m.source;
-    $("saved-maps").add(option);
+    options.push(option);
     const row = el("div", undefined, "saved-map-row map-row");
     const main = el("button", undefined, "map-row-main");
     main.type = "button";
@@ -1183,10 +1187,13 @@ async function refreshMaps(selected) {
     remove.onclick = () => deleteSavedMap(m.id);
     rowActions.append(tag, more, remove);
     row.append(main, rowActions);
+    const layers = { vector: "vectors", dem: "hillshade", "terrain-gterr": "elevation", landcover: "land cover" };
+    const summary = m.layers?.length === 4 ? "Enhanced map ready" : "Enhanced map";
     main.append(
       el("strong", m.source),
       el(
         "small",
+        m.layers ? `${summary} · ${m.layers.map((key) => layers[key]).join(", ")}` :
         `${m.bounds ? m.bounds.map((v) => v.toFixed(4)).join(", ") : "Imported geographic coverage"} · ${
           m.chunks
             ? `Vector ${m.chunks.vector}/${m.chunks.requested} · DEM ${m.chunks.terrain}/${m.chunks.requested} chunks; render availability in Layers`
@@ -1197,12 +1204,12 @@ async function refreshMaps(selected) {
         }`,
       ),
     );
-    $("saved-map-list").append(row);
+    rows.push(row);
   }
-  if (!maps.length)
-    $("saved-map-list").append(
-      el("p", "No offline maps yet. Import one or download a new area.", "inline-status"),
-    );
+  if (generation !== mapRefresh) return;
+  if (!maps.length) rows.push(el("p", "No offline maps yet. Import one or download a new area.", "inline-status"));
+  $("saved-maps").replaceChildren(...options);
+  $("saved-map-list").replaceChildren(...rows);
   $("saved-map-count").textContent = `${maps.length} saved map${maps.length === 1 ? "" : "s"} · click a map to use it`;
   if (selected) $("saved-maps").value = selected;
 }
@@ -1224,7 +1231,9 @@ function useEnhancedMap(doc, source, id) {
     );
   let coverage = null;
   for (const p of products) {
-    if (!p.bounds) continue;
+    // The numeric terrain grid is not a tile product and declares an empty
+    // extent; counting it would stretch the coverage to 0°, 0°.
+    if (!p.bounds || p.bounds[0] === p.bounds[2] || p.bounds[1] === p.bounds[3]) continue;
     coverage = coverage
       ? [Math.min(coverage[0], p.bounds[0]), Math.min(coverage[1], p.bounds[1]), Math.max(coverage[2], p.bounds[2]), Math.max(coverage[3], p.bounds[3])]
       : [...p.bounds];
@@ -1242,7 +1251,12 @@ function useEnhancedMap(doc, source, id) {
   $("map-coverage-status").textContent = "";
   $("map-detail-status").textContent = "";
   offlineMap = undefined;
-  enhancedMap = { id, doc, source, bounds: coverage };
+  // Open on the requested circle: low-zoom vector tiles reach far beyond it.
+  const r = doc.requested;
+  const q = r?.radius_m > 0 && Number.isFinite(r.lat) && Number.isFinite(r.lon) ? r : null;
+  const dLat = q ? q.radius_m / 111320 : 0;
+  const dLon = q ? dLat / Math.max(Math.cos((q.lat * Math.PI) / 180), 0.01) : 0;
+  enhancedMap = { id, doc, source, bounds: q ? [q.lon - dLon, q.lat - dLat, q.lon + dLon, q.lat + dLat] : coverage };
   activeMapID = id;
   $("current-map-name").textContent = source;
   for (const row of $("saved-map-list").children) {
@@ -1486,6 +1500,12 @@ for (const kind of terrainLayers)
     draw();
   };
 // Qualified tracks and party labels are presentation-only; history and distance are unchanged.
+// Downloaded-coverage outline: off by default, shared by Legacy and Enhanced maps.
+$("layer-coverage").checked = localStorage.getItem("gnss-layer-coverage") === "true";
+$("layer-coverage").onchange = () => {
+  localStorage.setItem("gnss-layer-coverage", String($("layer-coverage").checked));
+  draw();
+};
 for (const [kind, cls] of [["tracks", "hide-qualified-tracks"], ["labels", "hide-party-labels"]]) {
   const control = $("layer-" + kind), key = "gnss-layer-" + kind;
   control.checked = localStorage.getItem(key) !== "false";
@@ -2444,7 +2464,7 @@ function drawMap() {
     ).filter(Boolean)) {
       if (layerOn("contours") && terrain.contour) appendPinnedContours(root, terrain, xyCoord, night);
     }
-    if (mapVisible && offlineMap.plan) drawRadiusCoverage(root, xyCoord);
+    if (mapVisible && offlineMap.plan && $("layer-coverage").checked) drawRadiusCoverage(root, xyCoord);
     const overlay = svg("g", { "data-layer": "tracks" });
     root.append(overlay);
     const segments = new Map();
@@ -3087,7 +3107,7 @@ function radiusDescription(manifest) {
     (manifest.plan.full_extent
       ? "Imported declared full source extent.\n"
       : `Requested centre ${manifest.plan.request.lat}, ${manifest.plan.request.lon}; radius ${manifest.plan.request.radius_m} m.\n`) +
-    `Actual cumulative received bytes: ${manifest.transfer?.received_bytes || 0}; reserved ${manifest.transfer?.reserved_bytes || 0}; allowance ${manifest.transfer?.approved_bytes || 5000000} bytes; additional approval requires cumulative ${manifest.transfer?.approval_required_bytes || 0} bytes.\nCurrent/last source: ${manifest.transfer?.current_source || "local verified data / not contacted"}.\n` +
+    `Actual cumulative received bytes: ${manifest.transfer?.received_bytes || 0}; reserved ${manifest.transfer?.reserved_bytes || 0}; ${manifest.transfer?.full_map_approved ? "full map approved without a byte cap" : `allowance ${manifest.transfer?.approved_bytes || 5000000} bytes`}; additional approval requires cumulative ${manifest.transfer?.approval_required_bytes || 0} bytes.\nCurrent/last source: ${manifest.transfer?.current_source || "local verified data / not contacted"}.\n` +
     `Vector acquired ${complete("vector")}/${chunks.length} chunk envelopes (empty features are valid). DEM grids saved ${complete("terrain")}/${chunks.length}.\n` +
     `DEM cells with four valid corners: ${chunks.reduce((n, c) => n + (c.terrain.valid_dem_cells || 0), 0)}; cells with void corners: ${chunks.reduce((n, c) => n + (c.terrain.void_dem_cells || 0), 0)}.\n` +
     `${manifest.plan.dem_unsupported || ""}\n` +
@@ -3128,6 +3148,7 @@ async function loadRadiusManifest(id) {
   draw();
 }
 async function previewRadius() {
+  globalThis.GetMap?.unschedulePreview();
   invalidatePreparation(false);
   for (const id of ["map-lat", "map-lon", "map-radius"])
     if (!$(id).reportValidity()) return;
@@ -3148,7 +3169,7 @@ async function previewRadius() {
     );
     if (!enhanced) preparedMap = { plan, components };
     $("map-plan-details").textContent =
-      `One approval covers this map up to the 1 GB per-map transfer limit; Command never asks again for the same map. Disk: ≤256 MiB saved chunks, ≤1 GB source cache plus bounded on-disk index and 3 GB free-space admission for regional processing. WGS84 centre ${request.lat}, ${request.lon}; radius ${request.radius_m} m; approximate ellipsoidal area ${(plan.approximate_ellipsoidal_area_m2 / 1000000).toFixed(6)} km² (sampled boundary). Ellipsoidal geodesic circle. Envelope W/S/E/N ${plan.bounds.map((v) => v.toFixed(7)).join(", ")}. ${plan.chunks.length} chunks; ${plan.source_tiles.length} possible native source tiles including sampling halo; ${plan.maximum_source_requests_before_retries} maximum source requests before cache/retries. Vector sizes ≤20 MiB/chunk via Overpass; regional extract only when Overpass is unavailable. Provider cooldown 10 s/vector request. ${plan.dem_unsupported || "DEM adapter: 56°S–60°N, WGS84/EGM96, native 1 arc sec; source accuracy varies."} ${plan.unsupported || "Coverage gaps remain explicit."}`;
+      `One approval covers the complete map transfer without a byte cap. Regional processing needs space for the source and 3 GB of workspace. Saved chunks may use up to 256 MiB. WGS84 centre ${request.lat}, ${request.lon}; radius ${request.radius_m} m; approximate ellipsoidal area ${(plan.approximate_ellipsoidal_area_m2 / 1000000).toFixed(6)} km² (sampled boundary). Ellipsoidal geodesic circle. Envelope W/S/E/N ${plan.bounds.map((v) => v.toFixed(7)).join(", ")}. ${plan.chunks.length} chunks; ${plan.source_tiles.length} possible native source tiles including sampling halo; ${plan.maximum_source_requests_before_retries} maximum source requests before cache/retries. Vector sizes ≤20 MiB/chunk via Overpass; regional extract only when Overpass is unavailable. Provider cooldown 10 s/vector request. ${plan.dem_unsupported || "DEM adapter: 56°S–60°N, WGS84/EGM96, native 1 arc sec; source accuracy varies."} ${plan.unsupported || "Coverage gaps remain explicit."}`;
     $("map-preparation-status").textContent =
       plan.unsupported ||
       `${request.radius_m} m radius · ${plan.chunks.length} ${plan.chunks.length === 1 ? "area" : "areas"}`;
@@ -3326,6 +3347,28 @@ function radiusClip(root, g, xy) {
   root.append(clip);
   return `url(#${id})`;
 }
+// radiusFeather returns a mask that fades hillshade and contours to nothing over
+// the last few pixels of the requested area. Saved chunks are whole rectangles,
+// so without it their stair-stepped corners show around the requested circle.
+// The mask only removes shading; it never adds geography beyond saved data.
+function radiusFeather(root, xy) {
+  const plan = offlineMap?.plan;
+  if (!plan) return "none";
+  if (root.querySelector('[id="gnss-feather"]')) return "url(#gnss-feather)";
+  const ring = plan.circle || [
+    [plan.bounds[0], plan.bounds[1]], [plan.bounds[2], plan.bounds[1]],
+    [plan.bounds[2], plan.bounds[3]], [plan.bounds[0], plan.bounds[3]],
+  ];
+  const blur = svg("filter", { id: "gnss-feather-blur", x: "-20%", y: "-20%", width: "140%", height: "140%" });
+  blur.append(svg("feGaussianBlur", { stdDeviation: 14 }));
+  const mask = svg("mask", { id: "gnss-feather", maskUnits: "userSpaceOnUse", x: -100000, y: -100000, width: 200000, height: 200000 });
+  mask.append(svg("polygon", {
+    points: ring.map((p) => xy(GeoMap.project(...p)).join(",")).join(" "),
+    fill: "#fff", filter: "url(#gnss-feather-blur)",
+  }));
+  root.append(blur, mask);
+  return "url(#gnss-feather)";
+}
 function drawRadiusCoverage(root, xy) {
   if (!radiusManifest) return;
   const group = svg("g", {
@@ -3360,9 +3403,12 @@ function drawRadiusCoverage(root, xy) {
       )
         .map((p) => xy(GeoMap.project(...p)).join(","))
         .join(" "),
+      // Opt-in outline (Show downloaded coverage): subtle and dashed.
       fill: "none",
       stroke: "#277bb8",
-      "stroke-width": 2,
+      "stroke-opacity": 0.6,
+      "stroke-width": 1.2,
+      "stroke-dasharray": "6 5",
     }),
   );
   root.append(group);
@@ -3520,7 +3566,7 @@ function scheduleRadiusView(w, h) {
           `${omittedFeatures} stored features deferred by the 100,000-coordinate overview budget; zoom in for detail. Saved data is unchanged.`,
         );
       $("map-detail-status").textContent =
-        `Local detail: ${loadedVectors}/${vectorChunks} saved vector chunks loaded; ${chunks.length} visible chunks, ${grids.length} DEM grids; ${offlineMap.plan.full_extent ? "declared source extent" : "requested circle"} in blue; dashed envelopes show acquired/missing coverage.`;
+        `Local detail: ${loadedVectors}/${vectorChunks} saved vector chunks loaded; ${chunks.length} visible chunks, ${grids.length} DEM grids; ${offlineMap.plan.full_extent ? "declared source extent" : "requested circle"} and acquired/missing chunk envelopes are drawn when Show downloaded coverage is on in Layers.`;
       detailWarnings.push(
         ...grids
           .filter((g) => g.contour_error || g.hillshade_error)
@@ -3621,7 +3667,7 @@ $("approve-transfer").onclick = async () => {
     }
     if (
       !confirm(
-        `Source: ${radiusManifest.transfer.current_source || "unknown"}. Already received ${(radiusManifest.transfer.received_bytes / 1000000).toFixed(2)} MB. Approve cumulative network transfer up to ${(n / 1000000).toFixed(2)} MB (${n} bytes) for this map job, including bytes already received? Regional sources may require up to 3 GB free disk space. Further escalation will require approval.`,
+        `Source: ${radiusManifest.transfer.current_source || "unknown"}. Already received ${(radiusManifest.transfer.received_bytes / 1000000).toFixed(2)} MB. Approve cumulative network transfer up to ${(n / 1000000).toFixed(2)} MB (${n} bytes) for this map job, including bytes already received? Regional processing needs 3 GB of workspace in addition to the source. Further escalation will require approval.`,
       )
     )
       return;
@@ -3660,7 +3706,7 @@ $("import-map-source").onclick = async () => {
       );
     } else {
       const zip = /\.zip$/i.test(file.name);
-      if (file.size > (zip ? 256 * 1024 * 1024 : 1000000000))
+      if (zip && file.size > 256 * 1024 * 1024)
         throw Error("Input exceeds supported resource limit");
       const query = new URLSearchParams({
         mode: $("source-map-mode").value,
@@ -3975,6 +4021,7 @@ function initializeMapModal() {
     ["Custom", null],
   ]) {
     const b = el("button", label);
+    b.dataset.radiusM = value ?? "";
     b.setAttribute("aria-pressed", "false");
     b.onclick = () => {
       for (const x of presets.children)
@@ -4112,8 +4159,10 @@ function initializeMapModal() {
       primaryPending = false;
       $("download-map").removeAttribute("aria-busy");
     }
-    if (GetMap.armed) GetMap.start();
-    else if (preparedMap && !preparedMap.plan) await originalDownload();
+    // A refused estimate (button disabled) is shown, never started.
+    if (GetMap.armed) {
+      if (!$("download-map").disabled) GetMap.start();
+    } else if (preparedMap && !preparedMap.plan) await originalDownload();
   };
   imports.insertBefore(el("p", "Existing map file", "map-field-caption"), imports.children[1]);
   {
@@ -4220,7 +4269,7 @@ function initializeMapModal() {
     taskSource.textContent = mapImportPending
       ? `Local import: ${importFile?.name || "selected file"}. No provider transfer.`
       : transfer
-        ? `Source: ${transfer.current_source || "not contacted yet / local checks"} · ${transfer.received_bytes.toLocaleString()} bytes received · approved ceiling ${transfer.approved_bytes.toLocaleString()} bytes${approval ? ` · additional ${Math.max(0, transfer.approval_required_bytes - transfer.approved_bytes).toLocaleString()} bytes requested · new cumulative ceiling ${transfer.approval_required_bytes.toLocaleString()} bytes` : ""}`
+        ? `Source: ${transfer.current_source || "not contacted yet / local checks"} · ${transfer.received_bytes.toLocaleString()} bytes received · ${transfer.full_map_approved ? "full map approved without a byte cap" : `approved ceiling ${transfer.approved_bytes.toLocaleString()} bytes`}${approval ? ` · additional ${Math.max(0, transfer.approval_required_bytes - transfer.approved_bytes).toLocaleString()} bytes requested · new cumulative ceiling ${transfer.approval_required_bytes.toLocaleString()} bytes` : ""}`
         : "";
     const cause = radiusManifest?.chunks
       ?.flatMap((c) => [c.vector.error, c.terrain.error])
@@ -4580,6 +4629,7 @@ function appendPinnedHillshade(root,terrain,xyCoord,night) {
         root.append(
           svg("image", {
             "data-layer": "hillshade",
+            mask: radiusFeather(root, xyCoord),
             "clip-path": radiusClip(root, terrain, xyCoord),
             href: terrain.image,
             // Raster pixels cover cells; their centres must coincide with DEM nodes.
@@ -4599,6 +4649,7 @@ function appendPinnedHillshade(root,terrain,xyCoord,night) {
 function appendPinnedContours(root,terrain,xyCoord,night) {
         const lines = svg("g", {
           "data-layer": "contours",
+          mask: radiusFeather(root, xyCoord),
           "clip-path": radiusClip(root, terrain, xyCoord),
           "pointer-events": "none",
         });

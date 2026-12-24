@@ -12,7 +12,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -145,6 +144,9 @@ func (s *Store) acquireVector(ctx context.Context, p *mapProvider, id string, c 
 	if j.SourceID != "" {
 		return nil, errors.New("imported source does not cover this chunk")
 	}
+	if pair, ok := cachedLegacyPair(sources, c.Bounds); ok {
+		return s.sourceVectors(ctx, pair, c.Bounds)
+	}
 	if b, e := s.reuseVector(ctx, id, c); e != nil || b != nil {
 		return b, e
 	}
@@ -156,7 +158,15 @@ func (s *Store) acquireVector(ctx context.Context, p *mapProvider, id string, c 
 	// When the kept regional extract was complete but refused by this engine's
 	// resource budget, Retry tries Overpass again first (#111): a provider
 	// recovery is used instead of repeating a fallback that cannot complete.
-	resumeRegional := transfer.Allowance > mapConsentBytes && previousURL != nil && strings.HasSuffix(previousURL.Path, ".osm.pbf") && !refusedRegionalKept(s.path+".map-cache")
+	resumeRegional := (transfer.FullMap || transfer.Allowance > mapConsentBytes) && previousURL != nil && strings.HasSuffix(previousURL.Path, ".osm.pbf") && !refusedRegionalKept(s.path+".map-cache")
+	// An indexed sibling has already finished transferring. A failed
+	// combination must not suppress a recovered Overpass on Retry.
+	for _, source := range sources {
+		if source.URL == transfer.Source {
+			resumeRegional = false
+			break
+		}
+	}
 	var b []byte
 	var overpassErr error
 	if resumeRegional {
@@ -197,7 +207,12 @@ func (s *Store) acquireVector(ctx context.Context, p *mapProvider, id string, c 
 	if e != nil {
 		return nil, fmt.Errorf("Overpass: %v; regional fallback: %w", overpassErr, e)
 	}
-	if !sourceCovers(src, c.Bounds) {
+	if src.partner != nil {
+		if budget, ok := ctx.Value(mapBudgetKey{}).(*mapBudget); ok {
+			budget.attempts = append(budget.attempts, mapSourceAttempt{src.partner.URL, "boundary sibling PBF", "", time.Now().UTC().Format(wireTime)})
+		}
+	}
+	if src.partner == nil && !sourceCovers(src, c.Bounds) {
 		return nil, errors.New("regional source boundary does not cover complete chunk; geographic gap retained")
 	}
 	return s.sourceVectors(ctx, src, c.Bounds)
@@ -208,20 +223,19 @@ func (s *Store) reuseVector(ctx context.Context, id string, c mapChunk) ([]byte,
 	if db == nil {
 		db = s.db
 	}
-	rows, e := db.QueryContext(ctx, `SELECT vector FROM offline_map_chunks WHERE map_id<>? AND vector IS NOT NULL AND json_extract(vector_evidence,'$.status')='complete' LIMIT 2048`, id)
+	rows, e := db.QueryContext(ctx, `SELECT vector,vector_evidence FROM offline_map_chunks WHERE map_id<>? AND vector IS NOT NULL AND json_valid(vector_evidence) AND json_extract(vector_evidence,'$.status')='complete' LIMIT 2048`, id)
 	if e != nil {
 		return nil, e
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var b []byte
-		if e = rows.Scan(&b); e != nil {
+		var raw string
+		if e = rows.Scan(&b, &raw); e != nil {
 			return nil, e
 		}
-		var v struct {
-			Bounds [4]float64 `json:"requested_bounds"`
-		}
-		if json.Unmarshal(b, &v) == nil && v.Bounds == c.Bounds && validateMap(b) == nil {
+		var ev chunkEvidence
+		if json.Unmarshal([]byte(raw), &ev) == nil && ev.validVector(b, c.Bounds) {
 			return b, nil
 		}
 	}
@@ -239,7 +253,7 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 	cleanupMapWork(cache)
 	// Admission precedes catalog/download requests: the budget transport may
 	// otherwise solicit consent for a source we cannot store or process.
-	if e := mapDiskReserve(s.path, uint64(3*pbfFileLimit)); e != nil {
+	if e := mapDiskReserve(s.path, regionalScratchBytes); e != nil {
 		return osmSource{}, e
 	}
 	if e := os.MkdirAll(cache, 0700); e != nil {
@@ -279,49 +293,19 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 	if e := json.Unmarshal(data, &root); e != nil {
 		return osmSource{}, e
 	}
-	candidates := []regionFeature{}
-	for _, f := range root.Features {
-		if footprintCovers(f.Geometry, b) && f.Properties.URLs["pbf"] != "" {
-			candidates = append(candidates, f)
-		}
+	candidates, err := legacyRegions(ctx, p, root.Features, b, catalog)
+	if err != nil {
+		return osmSource{}, err
 	}
-	// Publisher hierarchy prefers the smallest covering footprint, not country labels.
-	area := func(f regionFeature) float64 {
-		var g struct {
-			Coordinates any `json:"coordinates"`
-		}
-		_ = json.Unmarshal(f.Geometry, &g)
-		w, s, e, n := 180.0, 90.0, -180.0, -90.0
-		var walk func(any)
-		walk = func(v any) {
-			a, ok := v.([]any)
-			if !ok {
-				return
-			}
-			if len(a) >= 2 {
-				if x, ok := a[0].(float64); ok {
-					if y, ok := a[1].(float64); ok {
-						w = min(w, x)
-						s = min(s, y)
-						e = max(e, x)
-						n = max(n, y)
-					}
-					return
-				}
-			}
-			for _, x := range a {
-				walk(x)
-			}
-		}
-		walk(g.Coordinates)
-		return (e - w) * (n - s)
+	if len(candidates) == 2 {
+		return s.acquireLegacyPair(ctx, p, [2]regionFeature(candidates), b, emit, desired...)
 	}
-	sort.Slice(candidates, func(i, j int) bool { return area(candidates[i]) < area(candidates[j]) })
-	if len(candidates) == 0 {
-		return osmSource{}, errors.New("no single supported regional polygon covers this chunk; boundary gap remains")
-	}
-	// At most one regional dataset attempt per chunk, no shared-provider retry storm.
-	candidate := candidates[0]
+	return s.indexLegacyRegion(ctx, p, candidates[0], b, emit, desired...)
+}
+
+func (s *Store) indexLegacyRegion(ctx context.Context, p *mapProvider, candidate regionFeature, b [4]float64, emit demObserver, desired ...[4]float64) (osmSource, error) {
+	cache := s.path + ".map-cache"
+	catalog := p.catalog
 	address := candidate.Properties.URLs["pbf"]
 	u, e := url.Parse(address)
 	testURL, _ := url.Parse(catalog)
@@ -341,35 +325,27 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 	if len(sources) >= 8 {
 		return osmSource{}, errors.New("source cache full (8 datasets); existing maps retained")
 	}
-	var cached int64
-	for _, src := range sources {
-		cached += src.Bytes
-	}
-	// Announced source bytes must fit both transfer and storage admission before
-	// a cumulative approval is offered; unknown lengths retain the bounded gate.
-	ctx = context.WithValue(ctx, mapAdmissionKey{}, func(resp *http.Response) error {
-		if resp.ContentLength > pbfFileLimit-cached {
-			return errors.New("regional source exceeds remaining 1 GB source-cache processing budget")
-		}
-		return mapDiskReserve(s.path, uint64(3*pbfFileLimit))
-	})
 	// Resumable transfer (#111): an interrupted extract keeps its verified-size
 	// prefix, so Retry continues instead of downloading the region again. The
 	// whole transfer stays bounded by the caller's request context, a stall
-	// watchdog and a 55-minute ceiling.
-	downloadCtx, cancelDownload := context.WithTimeout(ctx, 55*time.Minute)
+	// watchdog; a large source on a slow link is not cut by a total deadline.
+	downloadCtx, cancelDownload := context.WithCancel(context.WithValue(ctx, mapDiskFloorKey{}, func() error {
+		_, e := regionalFileSpace(s.path, "")
+		return e
+	}))
 	defer cancelDownload()
 	client := *p.client
-	client.Timeout = 55 * time.Minute
+	client.Timeout = 0
 	pu, _ := url.Parse(address)
 	partialID := strings.ReplaceAll(strings.TrimSuffix(strings.TrimPrefix(pu.Path, "/"), ".osm.pbf"), "/", "-")
 	partial := filepath.Join(cache, "regional-"+partialID+".partial")
 	cleanupPartials(cache)
-	if e = mapDiskReserve(s.path, uint64(3*pbfFileLimit)); e != nil {
+	space, e := regionalFileSpace(s.path, partial)
+	if e != nil {
 		return osmSource{}, e
 	}
 	emitDEM(emit, DEMProgress{Stage: "receiving regional PBF; cumulative consent enforced"})
-	finalURL, n, e := resumableFetch(downloadCtx, mapHTTPClient(downloadCtx, &client), address, partial, pbfFileLimit, regionalStallTimeout, "GNSS-Command/0.1 bounded regional preparation", regionalRedirect, func(resp *http.Response) {
+	finalURL, _, e := resumableFetch(downloadCtx, mapHTTPClient(downloadCtx, &client), address, partial, space, regionalStallTimeout, "GNSS-Command/0.1 bounded regional preparation", regionalRedirect, func(resp *http.Response) {
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			return
 		}
@@ -390,10 +366,6 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 	if e != nil {
 		return osmSource{}, e
 	}
-	if n > pbfFileLimit {
-		discardPartial(partial)
-		return osmSource{}, errors.New("PBF exceeds 1 GB")
-	}
 	address = finalURL
 	path := partial
 	// The complete file is discarded once indexed or proven invalid; an
@@ -408,7 +380,7 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 		}
 	}()
 	crop := b
-	if len(desired) > 0 && footprintCovers(candidate.Geometry, desired[0]) {
+	if len(desired) > 0 {
 		crop = desired[0]
 	}
 	// Cache the enclosing native chunk cells when genuinely covered, so nearby
@@ -416,6 +388,12 @@ func (s *Store) discoverRegion(ctx context.Context, p *mapProvider, b [4]float64
 	header, headerErr := pbfHeader(path)
 	if headerErr != nil {
 		return osmSource{}, headerErr
+	}
+	// Retain the selected area once per regional source. A second chunk
+	// across the seam can reuse exactly the same validated index.
+	crop = [4]float64{max(header.Bounds[0], crop[0]), max(header.Bounds[1], crop[1]), min(header.Bounds[2], crop[2]), min(header.Bounds[3], crop[3])}
+	if crop[0] >= crop[2] || crop[1] >= crop[3] {
+		return osmSource{}, errors.New("regional extract misses the requested area")
 	}
 	expanded := [4]float64{math.Max(header.Bounds[0], math.Floor(crop[0]/mapChunkStep)*mapChunkStep), math.Max(header.Bounds[1], math.Floor(crop[1]/mapChunkStep)*mapChunkStep), math.Min(header.Bounds[2], math.Ceil(crop[2]/mapChunkStep)*mapChunkStep), math.Min(header.Bounds[3], math.Ceil(crop[3]/mapChunkStep)*mapChunkStep)}
 	if sourceCovers(header, expanded) && footprintCovers(candidate.Geometry, expanded) {
@@ -527,11 +505,18 @@ func (s *Store) mapSourceRequest(w http.ResponseWriter, r *http.Request, p *mapP
 	}
 	if approve {
 		var in struct {
-			Allowance int64 `json:"approved_bytes"`
+			Allowance      int64 `json:"approved_bytes"`
+			ApproveFullMap bool  `json:"approve_full_map"`
 		}
 		e := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/local/maps/"), "/approve-transfer")
-		if e == nil {
+		if e == nil && in.ApproveFullMap {
+			if in.Allowance != 0 {
+				e = errors.New("choose one transfer approval")
+			} else {
+				e = s.approveFullMap(id)
+			}
+		} else if e == nil {
 			e = s.approveMapTransfer(id, in.Allowance)
 		}
 		if e != nil {
@@ -572,7 +557,7 @@ func (s *Store) mapSourceRequest(w http.ResponseWriter, r *http.Request, p *mapP
 	if s.path != ":memory:" {
 		cleanupMapWork(s.path + ".map-cache")
 	}
-	if e := mapDiskReserve(s.path, uint64(3*pbfFileLimit)); e != nil {
+	if e := mapDiskReserve(s.path, regionalScratchBytes); e != nil {
 		failure(w, 400, "resource_limit", e)
 		return true
 	}
@@ -590,7 +575,13 @@ func (s *Store) mapSourceRequest(w http.ResponseWriter, r *http.Request, p *mapP
 		return true
 	}
 	defer os.Remove(f.Name())
-	_, e = io.Copy(f, http.MaxBytesReader(w, r.Body, pbfFileLimit))
+	space, e := regionalFileSpace(s.path, "")
+	if e == nil && r.ContentLength > space {
+		e = errors.New("insufficient disk space for regional import")
+	}
+	if e == nil {
+		_, e = io.Copy(f, http.MaxBytesReader(w, r.Body, space))
+	}
 	ce := f.Close()
 	if e == nil {
 		e = ce
@@ -672,7 +663,7 @@ func (s *Store) reuseTerrain(ctx context.Context, id string, c mapChunk, compone
 			continue
 		}
 		var evidence chunkEvidence
-		if json.Unmarshal([]byte(text), &evidence) != nil {
+		if json.Unmarshal([]byte(text), &evidence) != nil || (evidence.TerrainSHA != "" && evidence.TerrainSHA != shaMap(b)) {
 			continue
 		}
 		g.Components = components

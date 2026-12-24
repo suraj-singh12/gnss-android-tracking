@@ -208,6 +208,14 @@ func OpenWithBatchLimit(path string, bytes int) (*Store, error) {
 
 func Open(path string) (*Store, error) {
 	if path != ":memory:" {
+		// Map caches, scratch space and native preparation tools derive their
+		// locations from this path. Tools run in another working directory, so
+		// a relative -db path must be resolved once, here.
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return nil, err
+		}
+		path = absolute
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return nil, err
 		}
@@ -275,6 +283,12 @@ func Open(path string) (*Store, error) {
 	}
 	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS offline_map_jobs (
  id TEXT PRIMARY KEY, mode TEXT NOT NULL, state TEXT NOT NULL, updated TEXT NOT NULL)`); err != nil {
+		return fail(err)
+	}
+	// Ownership is recorded only by new publications. Existing maps cannot
+	// safely be grouped by their name, source, location or creation time.
+	if _, err = db.Exec(`CREATE TABLE IF NOT EXISTS offline_map_publications(
+ ordinal INTEGER PRIMARY KEY, map_id TEXT UNIQUE NOT NULL, job_id TEXT NOT NULL)`); err != nil {
 		return fail(err)
 	}
 	if err = sourceSchema(&Store{db: db}); err != nil {

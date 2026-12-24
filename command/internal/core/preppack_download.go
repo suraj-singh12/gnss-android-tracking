@@ -139,6 +139,15 @@ func (s *Store) runPackDownload(ctx context.Context, rel prepPackRelease) {
 	} else {
 		writeMode |= os.O_TRUNC
 	}
+	// Disk admission before any network request (#124 audit D5): the rest of the
+	// archive plus room to unpack it, and the usual reserve.
+	if rel.Bytes > 0 {
+		need := uint64(rel.Bytes-min(existing, rel.Bytes)) + 2*uint64(rel.Bytes)
+		if e := mapDiskReserve(partial, need+prepDiskReserve); e != nil {
+			packDownloadSet(func(st *packDownloadState) { st.Stage, st.Error = "failed", e.Error() })
+			return
+		}
+	}
 	f, e := os.OpenFile(partial, writeMode, 0600)
 	if e != nil {
 		packDownloadSet(func(st *packDownloadState) { st.Stage, st.Error = "failed", e.Error() })

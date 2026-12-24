@@ -372,16 +372,58 @@ installation. Retry and restart retain the body bytes charged to the original
 approval. Local processing shows a stage and publication replaces hidden staging
 state transactionally. Legacy mode remains the default.
 
+For #124, Legacy and the Enhanced basic fallback reconcile the canonical
+Format 1 plan with saved vector evidence before starting an attempt. Check
+the envelope, acquisition status, byte count, GeoJSON and SHA-256 when present.
+Fetch missing or invalid areas centre first. Enhanced commits the first map
+row, vector and Open map checkpoint in one transaction, then commits each
+remaining vector and checkpoint before the next request. The basic fallback
+charges the Enhanced job ledger. A partial radius is independent of published
+Format 2 revisions and of previously captured presentation assets.
+
+New preparation outputs record their job in `offline_map_publications` in the
+publication transaction. The library selects the latest owned revision and keeps
+the basic preview accessible in Legacy. Explicit Legacy acquisition takes ownership
+of a reused preview. Existing assets have no inferred relationship. Playback and
+direct reads retain exact revision IDs. Retry checks tile bytes against their hashes
+and the set digest before reuse. Deduplication can restore damaged bytes only for
+an identical content-addressed descriptor.
+
+Legacy can combine two automatically indexed regional sources for a boundary chunk
+after checking both clipped footprints, publication identity and overlapping ways.
+Failure in one area leaves other areas eligible. Imported sources stay bound to their
+chosen revision. Terrain and vector chunks are reconciled before Retry.
+
+Final reliability pass for #124 (no byte ceiling added):
+- Enhanced preparation fetches basic Overpass vectors beside the regional download
+  and processing, so the first verified area is usable without waiting for the
+  regional source. Basic readiness stays distinct from Enhanced readiness. A
+  fatal local error from either route stops the job; provider gaps do not.
+- A download reserves ledger bytes in blocks of at most 4 MiB and records
+  Received with the next reservation, once a second at most, and when the body
+  ends. The ledger stays exact and live receipts no longer queue behind two
+  synced commits per 32 KiB.
+- A full-map approval records the estimate the operator saw. Owner decision:
+  an approved acquisition never pauses or asks again when a source is larger
+  than estimated. The ledger publishes the new expected size
+  (`expected_bytes` beside `estimated_bytes`) once a source would pass twice
+  the estimate or 512 MiB beyond it, Command logs it, and Stop stays available.
+- Free disk space is rechecked every 8 MiB of a regional download. Regional
+  downloads have no total deadline, only the 90 s stall and header watchdogs.
+  The tools-pack download checks disk space before its first request.
+- The local Overpass spacing wait follows the real remaining interval.
+
 The estimate and preparation use the same regional planner. It tests the
 publisher footprint against the requested rectangle and 0.02° processing halo,
-then compares verified cached inputs and remaining transfer. A bounded pair can
-cover an area without a suitable single extract when its polygon union and PBF
-bounds cover the entire envelope. Both PBFs must identify one replication stream,
-sequence and timestamp. Preparation checks duplicate objects and references,
-constructs complete geometry before spatial clipping, then applies the existing
-classifier and GDAL MVT pipeline with `SIMPLIFICATION=4` and the independent
-`gnss-mvt-repair` gate. An incompatible or incomplete pair fails before
-publication. See [#113 evidence](../evidence/issue-113/REPORT.md) for the boundary
+then compares verified cached inputs and remaining transfer. A plan can use two or three
+archives if the polygon union clipped to actual PBF extents covers the envelope.
+The combined sources must fit the existing transfer and processing limits.
+Regional streams must identify the same HTTPS publisher and timestamp. Repeated
+streams must agree on a positive sequence number. Distinct regional streams have
+independent counters. Streaming crops and compact local identifiers bound memory
+even with large OSM IDs. A sorted merge checks duplicate objects and references
+before the classifier, GDAL MVT pipeline with `SIMPLIFICATION=4` and independent
+`gnss-mvt-repair` gate. Incompatible inputs fail before publication. See [#113 evidence](../evidence/issue-113/REPORT.md) for the boundary
 fixture and the limit of publisher qualification.
 
 The preparation guard also serializes estimate-time native verification with
@@ -414,7 +456,7 @@ conditional check during the requested acquisition flow. An unavailable
 publisher leaves the previously verified archive and acquisition date intact.
 An admitted changed archive is verified in staging, then a pointer publishes
 the snapshot and its provenance together. Refresh bytes count against the
-original approval. The regional pair continues to require the shared snapshot
+original approval. Regional combinations still require the shared snapshot
 and resource checks described above.
 
 Skadi remains the elevation source. Its signed metre, EGM96 native samples fill

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -181,7 +182,7 @@ func TestEnhancedVectorFirstRevisionAndPinSafety(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 
-	req := preparationRequest{Lat: 27.383, Lon: 88.817, RadiusM: 1000, ApprovedBytes: mapTransferLimit}
+	req := preparationRequest{Lat: 27.383, Lon: 88.817, RadiusM: 1000, ApprovedBytes: testMapAllowance}
 	jobID, _, err := s.beginPreparationTransfer(req)
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +231,7 @@ func TestEnhancedVectorFirstRevisionAndPinSafety(t *testing.T) {
 	}
 
 	// Step 3: Repeat with a PINNED intermediate revision -> pinned revision MUST survive untouched!
-	jobID2, _, err := s.beginPreparationTransfer(preparationRequest{Lat: 27.39, Lon: 88.82, RadiusM: 1000, ApprovedBytes: mapTransferLimit})
+	jobID2, _, err := s.beginPreparationTransfer(preparationRequest{Lat: 27.39, Lon: 88.82, RadiusM: 1000, ApprovedBytes: testMapAllowance})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -570,8 +571,10 @@ func TestBasicFallbackFirstChunkPublicationIsAtomic(t *testing.T) {
 	}
 	id := canonicalLegacyMapID(plan.Request)
 	publish := func() error {
-		return s.publishFirstBasicChunk(context.Background(), plan, id, 63, plan.Chunks[0].Key,
-			[]byte(`{"type":"FeatureCollection","features":[]}`), chunkEvidence{Status: "complete"})
+		b := mustJSON(map[string]any{"type": "FeatureCollection", "features": []any{}, "requested_bounds": plan.Chunks[0].Bounds, "acquisition": "complete"})
+		next := prepJobState{ID: "prep-test"}
+		next.basicReady(id, 1, 1)
+		return s.publishBasicChunk(context.Background(), plan, id, true, 63, plan.Chunks[0].Key, b, chunkEvidence{Status: "complete", Bytes: len(b)}, next)
 	}
 	if _, err := s.db.Exec(`CREATE TRIGGER fail_vector_write BEFORE UPDATE OF vector ON offline_map_chunks BEGIN SELECT RAISE(ABORT, 'fixture write error'); END`); err != nil {
 		t.Fatal(err)
@@ -598,7 +601,7 @@ func TestBasicFallbackFirstChunkPublicationIsAtomic(t *testing.T) {
 	if err := publish(); err != nil {
 		t.Fatalf("first chunk could not publish on retry: %v", err)
 	}
-	if got, ok := s.findReusableBasicVector(plan); !ok || !got.Complete {
+	if got, err := s.basicWork(context.Background(), plan); err != nil || len(got.missing) != 0 {
 		t.Fatalf("expected a reusable complete map after retry, got %+v", got)
 	}
 }
@@ -1092,4 +1095,124 @@ func TestLegacyHistorical5kmColdWarmRemainingLayerAndRecovery(t *testing.T) {
 	}
 	t.Logf("MEASURED Legacy 5km: cold_time_to_first_usable_map=%v cold_overpass=%d recovery_overpass_delta=0",
 		firstUsableAt, coldOverpass)
+}
+
+// The local request spacing, not a fixed 10.5 s, decides how long an area waits.
+func TestAreaCooldownRemainingFollowsSpacing(t *testing.T) {
+	p := newMapProvider()
+	p.areaTestInterval = 20 * time.Millisecond
+	if err := p.reserve(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.reserve(false); !errors.Is(err, errMapCooldown) {
+		t.Fatalf("second request inside spacing: %v", err)
+	}
+	if d := p.areaCooldownRemaining(); d <= 0 || d > 100*time.Millisecond {
+		t.Fatalf("wait should follow the 20 ms spacing, got %s", d)
+	}
+	p.areaTestInterval = 0
+	p.nextArea = time.Now().Add(time.Hour)
+	if d := p.areaCooldownRemaining(); d > 10500*time.Millisecond {
+		t.Fatalf("wait must stay within the mandatory spacing, got %s", d)
+	}
+}
+
+// Audit D1 (#124): a download must not commit the transfer ledger twice per
+// 32 KiB read. The ledger stays exact at the end and after an early close.
+func TestMapLedgerCommitsAreBatched(t *testing.T) {
+	s := extensionStore(t)
+	m, err := s.createMapJob(mapCircle{Lat: .1, Lon: .1, Radius: 373}, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.approveFullMap(m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`CREATE TEMP TABLE ledger_commits(n INTEGER); INSERT INTO ledger_commits VALUES(0);
+		CREATE TEMP TRIGGER count_ledger AFTER UPDATE ON offline_map_transfers BEGIN UPDATE ledger_commits SET n=n+1; END;
+		CREATE TEMP TRIGGER count_ledger_insert AFTER INSERT ON offline_map_transfers BEGIN UPDATE ledger_commits SET n=n+1; END`); err != nil {
+		t.Fatal(err)
+	}
+	commits := func() int {
+		var n int
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if err := s.db.QueryRow(`SELECT n FROM ledger_commits`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const size = 16 << 20
+	body := &mapBudgetBody{ReadCloser: io.NopCloser(io.LimitReader(zeroReader{}, size)), budget: &mapBudget{s: s, id: m.ID, fixed: true}, remaining: size}
+	if n, err := io.Copy(io.Discard, body); err != nil || n != size {
+		t.Fatal(n, err)
+	}
+	body.Close()
+	if n := commits(); n > 20 {
+		t.Fatalf("%d ledger commits for %d bytes; want batched", n, size)
+	}
+	tr, err := s.transferState(m.ID)
+	if err != nil || tr.Received != size || tr.Charged != size {
+		t.Fatalf("ledger not exact: %+v %v", tr, err)
+	}
+	// An early close refunds the unused reservation.
+	cut := &mapBudgetBody{ReadCloser: io.NopCloser(io.LimitReader(zeroReader{}, size)), budget: &mapBudget{s: s, id: m.ID, fixed: true}, remaining: -1}
+	if _, err := io.CopyN(io.Discard, cut, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	cut.Close()
+	tr, err = s.transferState(m.ID)
+	if err != nil || tr.Received != size+1<<20 || tr.Charged != tr.Received {
+		t.Fatalf("early close not exact: %+v %v", tr, err)
+	}
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) { clear(p); return len(p), nil }
+
+// Audit D2 (#124), owner ruling: an approved full-map acquisition is never
+// paused or re-asked when a source is far larger than the estimate. It
+// continues, and the ledger reports the real expected size.
+func TestFullMapApprovalContinuesAndReportsLargerSource(t *testing.T) {
+	s := extensionStore(t)
+	m, err := s.createMapJob(mapCircle{Lat: .1, Lon: .1, Radius: 373}, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const estimate, huge = 100 << 20, 3 << 30
+	s.rememberMapEstimate(m.ID, estimate)
+	if err := s.approveFullMap(m.ID); err != nil {
+		t.Fatal(err)
+	}
+	base := fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: make(http.Header), ContentLength: huge, Body: io.NopCloser(bytes.NewReader(make([]byte, 16)))}, nil
+	})
+	ctx := context.WithValue(context.Background(), mapBudgetKey{}, &mapBudget{s: s, id: m.ID})
+	req, _ := http.NewRequestWithContext(ctx, "GET", "https://example.invalid/source", nil)
+	resp, err := mapHTTPClient(ctx, &http.Client{Transport: base}).Do(req)
+	if err != nil {
+		t.Fatalf("an approved download must not stop for a larger source: %v", err)
+	}
+	resp.Body.Close()
+	tr, _ := s.transferState(m.ID)
+	if tr.Required != 0 || !tr.FullMap || tr.Estimated != estimate || tr.ExpectedNow < huge {
+		t.Fatalf("progress must show the estimate and the real expected size: %+v", tr)
+	}
+}
+
+// Audit D6 (#124): a start refused because another preparation holds the slot
+// must not change the job's approval.
+func TestRefusedAcquireDoesNotChangeApproval(t *testing.T) {
+	s := extensionStore(t)
+	m, err := s.createMapJob(mapCircle{Lat: .1, Lon: .1, Radius: 373}, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terrainPreparation.Lock()
+	defer terrainPreparation.Unlock()
+	mapAPICall(t, mapAcceptanceHandler(s, newMapProvider()), "/local/maps/"+m.ID+"/acquire", map[string]any{"approve_full_map": true}, 409)
+	if tr, err := s.transferState(m.ID); err != nil || tr.FullMap {
+		t.Fatalf("refused start changed the ledger: %+v %v", tr, err)
+	}
 }

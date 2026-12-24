@@ -1,12 +1,31 @@
 # GNSS Android Tracking — Project Handoff
 
-## Current integration and release state — 13 December 2026
+## Current state — 24 December 2026 (v2.1.0 preparation, issue #138)
+
+- 2.1.0 (Android versionCode 5) = 2.0.0 plus PR #136 map acquisition reliability and final map corrections (#124). Release path: PR into `dev` → owner-authorized promotion PR to `main` → `release/v2.1.0` → **Publish GNSS pre-release** (owner, from `main`). Read live Git/GitHub state for SHAs; the release page and `.kiro`-independent evidence in the release are authoritative.
+- Owner physically confirmed on macOS Command: Enhanced 1 km and 5 km downloads, Legacy downloads, final map appearance. Still open: Android phone field acceptance, Windows Command, live-provider runs of the latest changes, Enhanced 20 km (~1.8 GB, not run locally because of a 1 GB limit), 20+1 fleet endurance (#7, #23, #115, #124, #125, #137). Do not close these or call 2.1.0 field-stable without the owner.
+- Map transfers have no total deadline by design (audit D4): stall watchdog 90 s, operator Stop, 6 h job ceiling (`mapJobCeiling`). `map_transfer_deadline_test.go` guards this for the regional path. The Legacy source path in `map_sources.go` shares the same helper but has no dedicated request-deadline test.
+- Map redesign and Legacy speed work are out of scope for this line.
+
+## Previous integration and release state — 13 December 2026
 
 - Previous main `3e2d5f6fa149853431abf9b0917eecc8951c5e3c` preserved as `release-1.0.0` (actual app version 1.1.1; existing historical v1.0.0 release is unchanged). Matching CI: [run 45340533435](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/45340533435), existing v1.1.1 draft.
 - Integrated dev `f9a0c849093731657d2d4dbf7847953fe537e060` promoted to main via [PR #128](https://github.com/suraj-singh12/gnss-android-tracking/pull/128). 2.0.0 release preparation changes version metadata and documentation only. Verify current refs rather than using this historical SHA for new work.
 - Current product adds short-code pairing, authenticated SOS acknowledgement and persistent banner, stable Sync now, alert cue, optional Enhanced MapLibre/Format 2, native preparation packs, historical map revision pins, background acquisition, vector-first fallback, targeted retries and pan/zoom corrections. See [architecture](architecture.md), [Command guide](../command/README.md), [Android guide](../android/README.md), [changelog](../CHANGELOG.md) and [UI acceptance](ui-acceptance.md).
 - #115, #124 and #125 remain open. Read the recorded limitations in the issues. Individual PR checks passed; exact combined release qualification, signing verification and publication are separate gates; physical acceptance and original native-pack failure are unverified. Prebuilt-vector acquisition is a research proposal only.
 - Android 2.0.0 uses versionCode 4. Keep package ID and existing permanent field signer; no forced uninstall of data-bearing phones. Preserve old maps, recordings, branches and tags.
+
+**Subsequent publication update, 24 December 2026.** The 13 December notes above describe that earlier checkpoint. Both [v1.1.1](https://github.com/suraj-singh12/gnss-android-tracking/releases/tag/v1.1.1) and [v2.0.0](https://github.com/suraj-singh12/gnss-android-tracking/releases/tag/v2.0.0) were subsequently published as pre-releases. Physical acceptance remains separate.
+
+## How to resume from a checkout
+
+[Owner guides](../user-docs/README.md) · [Instructions](../AGENTS.md) · [Operating procedure](SOP.md) · [Project state](PROJECT_STATE.md)
+
+Use [project state](PROJECT_STATE.md) for the verified publication baseline. Treat dated entries as snapshots. Compare live refs, open issues and candidate checks before choosing work.
+
+- **Fixes and delivery** · Under `android/app/src/main/java/org/gnss/tracking/`, trace `TrackingService.kt`, Room storage in `Store.kt` and retries in `Sender.kt`. Check the [protocol](../protocol/protocol-v1.md) and [fixtures](../protocol/fixtures/README.md) before changing either endpoint.
+- **Receipt and display** · Start with `command/cmd/party-tracker/main.go`, then `command/internal/core/` for durable receipt, quality, reconstruction and recording. Keep `command/web/` focused on presentation. [Architecture](architecture.md) owns the component boundaries.
+- **Reproduce** · Follow the [integration guide](../test-tools/integration/README.md). Separate synthetic cases, emulator results and [device acceptance](../android/DEVICE-ACCEPTANCE.md). Never publish private field data.
 
 ## Historical handoff — November 2026 baseline
 
@@ -164,7 +183,7 @@ Command: POST /api/v1/messages (individual) or negotiated history batch (/api/v1
   1. exact verified chunks
   2. Overpass
   3. Geofabrik regional PBF crop (bounded disk-partitioned node index)
-  - Transfer ledger: a 5 MB initial allowance; anything larger needs explicit consent (HTTP 409 `transfer_approval_required`); 1 GB hard ceiling.
+  - The dashboard approves the full map without a byte cap. API clients can retain the 5 MB initial allowance and approve additional bytes explicitly (HTTP 409 `transfer_approval_required`).
   - `.gmap.zip` standalone import/export.
   - The renderer has a shared 100k-coordinate budget.
 - **Terrain/DEM:** AWS Skadi HGT tiles → `GTERR001` binary crops → hillshade, contours and elevation. Bounded budgets. Local HGT import.

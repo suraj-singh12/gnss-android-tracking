@@ -14,8 +14,8 @@ android {
         applicationId = "org.gnss.tracking"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.0.0"
+        versionCode = 5
+        versionName = "2.1.0"
         val revision = runCatching {
             providers.exec {
                 workingDir(rootDir.parentFile)
