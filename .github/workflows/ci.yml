@@ -364,6 +364,7 @@ jobs:
           node test-tools/integration/map-test.cjs
           node test-tools/integration/sos-alarm-test.cjs
           node test-tools/integration/terrain-test.cjs
+          node --test test-tools/integration/enhanced-map.test.cjs
       - name: Measured simultaneous durable synchronization
         env:
           GNSS_SYNC_BENCH: "1"
