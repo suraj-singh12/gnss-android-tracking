@@ -15,6 +15,7 @@ Applies to the entire `gnss-android-tracking` repository. These are stable **wor
 - Do not close issues, create releases, delete branches, reset shared state, force-push or rewrite unrelated commits without explicit approval. Leave unrelated working-tree changes untouched.
 - Existing stacked feature/terrain PRs and other in-progress branches must not be merged, retargeted or overwritten incidentally. Check for overlaps before changing shared code.
 - Implement one coherent approved issue per branch. If a feature is too broad, define independently testable linked issues before branching; if several changes form one inseparable acceptance outcome, keep them in one issue and execution. Open a reviewable PR with linked issue, exact head SHA, tests and limitations. Wait for operator approval before integration.
+- **Single workspace:** work only in the permanent checkout (no extra clones or external worktrees); never overwrite uncommitted work. Current release line: 2.1.0 (versionCode 5), see `docs/project-handoff.md` for state and open acceptance items. Map downloads have no total deadline by design (stall watchdog plus 6 h job ceiling); keep `map_transfer_deadline_test.go` passing.
 - **Canonical agent guidance:** `AGENTS.md` on `main` is the canonical copy (the former documentation-only `chore/codex-repo-instructions` branch was retired on 2026-11-23). Change it only through the normal issue → `dev` → `main` flow. Feature specifications belong in GitHub Issues, not in this universal policy.
 
 ## 2. Canonical reading order (read only what the task needs)

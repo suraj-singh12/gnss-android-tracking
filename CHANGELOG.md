@@ -3,6 +3,20 @@
 All notable changes to this project are recorded here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] — 2026-12-24 (pre-release)
+
+### Command
+- Map acquisition reliability (#124, PR #136): the basic vector route runs beside the regional download, completed chunks are not refetched, cooldown waits follow the provider's real spacing, and approved downloads continue without re-asking when the estimate grows.
+- Regional and terrain transfers have no total deadline. A stall watchdog (90 s without data), operator Stop and a 6 h job ceiling bound them. Disk space is rechecked during transfers.
+- Enhanced map: contours, stronger multidirectional hillshade, edge feathering, an opt-in "Show downloaded coverage" toggle, and a subtle dashed coverage circle in Legacy. Empty height cells (-32768 m) no longer distort terrain.
+- Added a regression test that fails if a total download deadline returns (#138).
+
+### Android
+- `versionName` 2.1.0, `versionCode` 5. Application ID and permanent field-key signing policy unchanged. No Android feature changes.
+
+### Qualification and limitations
+- Owner physically confirmed Enhanced 1 km and 5 km downloads, Legacy downloads and the final map appearance on the macOS Command. Android phones, Windows Command, live-provider acceptance of the latest changes, Enhanced 20 km (about 1.8 GB), sustained 20+1 fleet runs and field endurance remain open (#7, #23, #115, #124, #125, #137). No field-stable claim is made.
+
 ## [2.0.0] — 2026-12-13 (pre-release)
 
 ### Android
