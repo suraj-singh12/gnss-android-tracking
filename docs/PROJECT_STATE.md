@@ -1,16 +1,18 @@
 # GNSS Android Tracking project state
 
-## 24 December 2026 · stable documentation baseline
+## 24 December 2026 · v2.1.0 release preparation
 
-Reviewed [main at 268160d3](https://github.com/suraj-singh12/gnss-android-tracking/commit/268160d3f9375ed03e694d0eff09c06e02fae6ac) against the committed implementation. [v2.0.0](https://github.com/suraj-singh12/gnss-android-tracking/releases/tag/v2.0.0) is a published **pre-release** at that commit, also preserved on `release/v2.0.0`. Android versionCode is 4. The listing includes the APK, three Command binaries, manifest and checksums. This audit checked the tag and listing only. It adds no download, installation or field evidence. Keep `d78ef85e` as the historical operator-accepted reference.
+Release line 2.1.0 (Android versionCode 5, [issue #138](https://github.com/suraj-singh12/gnss-android-tracking/issues/138)). [PR #139](https://github.com/suraj-singh12/gnss-android-tracking/pull/139) merged into `dev` at `64aaadd0` (CI run 51522983027, attempt 4 green). It sets version 2.1.0 and adds the D4 regression test `map_transfer_deadline_test.go`: no total download deadline, 90 s stall watchdog, 6 h job ceiling. The owner guides ([PR #141](https://github.com/suraj-singh12/gnss-android-tracking/pull/141), issue #140) are carried into the same promotion unchanged. Promotion and publication follow the release cycle. Read the GitHub release for the final SHAs, assets and checksums.
 
-| At review | Scope |
+[v2.0.0](https://github.com/suraj-singh12/gnss-android-tracking/releases/tag/v2.0.0) stays a published **pre-release** at `main` `268160d3` (versionCode 4, also on `release/v2.0.0`). Keep `d78ef85e` as the historical operator-accepted reference.
+
+| Scope | State |
 |---|---|
-| Development | [PR #136](https://github.com/suraj-singh12/gnss-android-tracking/pull/136) landed at `1fdf3a3d`. Its map changes were outside the published 2.0.0 tree. |
-| Preparation | [PR #139](https://github.com/suraj-singh12/gnss-android-tracking/pull/139) proposed 2.1.0. Check its live result before drawing conclusions about release or acceptance. |
-| Field evidence | Keep [physical and endurance checks](https://github.com/suraj-singh12/gnss-android-tracking/issues/7), [Windows fleet](https://github.com/suraj-singh12/gnss-android-tracking/issues/23) and [map reliability](https://github.com/suraj-singh12/gnss-android-tracking/issues/124) separate from software qualification. |
-| Next integration | The reviewed dev base was 26 commits ahead of main. Carry the guides into the next separately approved full promotion. Recheck the final diff and publication status first. |
+| Included in 2.1.0 | [PR #136](https://github.com/suraj-singh12/gnss-android-tracking/pull/136) map acquisition reliability and final map corrections. Android changes only the version. |
+| Qualified by software | CI: Android tests, emulator tour, Command race tests, browser and map suites, native smoke on Linux, Windows and macOS runners. |
+| Confirmed by the owner | Enhanced 1 km and 5 km downloads, Legacy downloads and final map appearance on macOS Command. |
+| Still open | Android phone field acceptance, Windows Command on hardware, live-provider runs of the latest changes, Enhanced 20 km (about 1.8 GB, not run locally), 20+1 fleet endurance. See [#7](https://github.com/suraj-singh12/gnss-android-tracking/issues/7), [#23](https://github.com/suraj-singh12/gnss-android-tracking/issues/23), [#124](https://github.com/suraj-singh12/gnss-android-tracking/issues/124). |
 
-The [security policy](../SECURITY.md) lists 1.1.x support. Confirm coverage with the maintainer before assuming it extends to newer pre-releases.
+Nothing here is field-stable until the owner accepts it. The [security policy](../SECURITY.md) lists 1.1.x support. Confirm coverage with the maintainer before assuming it extends to newer pre-releases.
 
 [Handoff](project-handoff.md) · [Operating procedure](SOP.md) · [Owner guides](../user-docs/README.md)

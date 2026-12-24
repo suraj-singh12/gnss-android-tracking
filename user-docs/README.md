@@ -1,6 +1,6 @@
 # GNSS Android Tracking · owner guide
 
-Phones save positions and send them over local Wi-Fi to GNSS Command on a laptop. Prepare maps before leaving internet coverage. These guides describe the 2.0.0 baseline. [Project state](../docs/PROJECT_STATE.md) separates later work and outstanding field checks.
+Phones save positions and send them over local Wi-Fi to GNSS Command on a laptop. Prepare maps before leaving internet coverage. These guides describe release 2.1.0. [Project state](../docs/PROJECT_STATE.md) lists outstanding field checks.
 
 | Guide | Use it to |
 |---|---|
