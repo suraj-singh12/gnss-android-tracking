@@ -4,7 +4,7 @@
 
 [v2.1.0](https://github.com/suraj-singh12/gnss-android-tracking/releases/tag/v2.1.0) was published as a pre-release at `691c00ca`. Start with the [live tracker](PROJECT_STATE.md) for software evidence and remaining acceptance. Preserve the operator-approved design.
 
-- **Post-release housekeeping** · Main was reconciled into `dev` through the live-tracker PR #145 (issue #144). The publication retry fix (#146) follows the normal `dev` → `main` path. No new release is planned. The [live tracker](PROJECT_STATE.md) records the landed SHAs and checks.
+- **Post-release housekeeping (completed)** · PR #145 (#144) reconciled `main` into `dev` and added the live tracker. PR #147 fixed publication recovery (#146) and PR #148 promoted it to `main` at `16d97677`. A follow-up PR reconciled `main` into `dev` again. No release was created. The [live tracker](PROJECT_STATE.md) lists SHAs and runs.
 - **Branch sync after promotion** · Rulesets require a PR for every change to `dev` and `main`. Each promotion therefore leaves one merge commit on `main` that `dev` lacks. Promotion validation in `.github/release/evidence.py` requires `main` in the ancestry of `dev`. Reconcile `main` into `dev` with a PR whose head contains the `main` tip before the next promotion. See the [operating procedure](SOP.md).
 - **Next safe action** · Operator field acceptance with the matched v2.1.0 build. Open acceptance issues stay open until the owner closes them.
 
