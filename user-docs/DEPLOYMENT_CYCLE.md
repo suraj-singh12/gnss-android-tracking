@@ -13,6 +13,6 @@ flowchart TD
   Queue --> Retry[Reconnect and verify acknowledgements]
 ```
 
-Use [Quick start](../README.md#quick-start) and the [device checklist](../android/DEVICE-ACCEPTANCE.md). Keep the dashboard local. Confirm the phone uses the laptop’s LAN address. Physical-key SOS requires the app in the foreground.
+Use [Quick start](../README.md) and the [device checklist](../android/DEVICE-ACCEPTANCE.md). Keep the dashboard local. Confirm the phone uses the laptop’s LAN address. Physical-key SOS requires the app in the foreground.
 
 Before changing versions, stop Command and privately back up its database. Preserve phone data. If a build fails, verify database and Android signing compatibility before restoring a known-good setup. Never uninstall a phone holding unsent data.

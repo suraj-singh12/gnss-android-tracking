@@ -13,7 +13,7 @@ On macOS, in the folder containing all listed release files, stop on any mismatc
 shasum -a 256 -c SHA256SUMS
 ```
 
-With the [development prerequisites](../README.md#build-and-test-from-source), run each command from the repository root. The last command exercises the Android sender and Command together.
+With the [development prerequisites](../README.md), run each command from the repository root. The last command exercises the Android sender and Command together.
 
 ```bash
 git rev-parse HEAD
@@ -23,4 +23,4 @@ git rev-parse HEAD
 test-tools/integration/run.sh --console=plain
 ```
 
-[Bridge and browser checks](../test-tools/integration/README.md) · [Field setup](../README.md#quick-start)
+[Bridge and browser checks](../test-tools/integration/README.md) · [Field setup](../README.md)

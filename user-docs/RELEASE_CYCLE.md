@@ -13,4 +13,4 @@ flowchart TD
   Publish --> Field[Record physical acceptance separately]
 ```
 
-Use the same revision for the APK and laptop build. The preparation pack has its own release process. A successful software check leaves field acceptance to the operator. [Release verification](../README.md#build-and-release-verification)
+Use the same revision for the APK and laptop build. The preparation pack has its own release process. A successful software check leaves field acceptance to the operator. [Release verification](../README.md)

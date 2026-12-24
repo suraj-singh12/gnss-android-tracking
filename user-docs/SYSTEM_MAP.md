@@ -14,4 +14,4 @@ flowchart TD
   Receiver -->|Durable receipt| Phones
 ```
 
-Field tracking uses the local network. The laptop can keep displaying saved history while a phone is out of range. Check the age of each position. [Components](../README.md#components)
+Field tracking uses the local network. The laptop can keep displaying saved history while a phone is out of range. Check the age of each position. [Components](../README.md)

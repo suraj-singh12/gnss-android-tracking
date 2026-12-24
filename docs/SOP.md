@@ -11,7 +11,7 @@
 
 ## Distribution and recovery
 
-Use the [release procedure](../README.md#build-and-release-verification) only with separate authorization. Keep publication, native evidence and operator field acceptance distinct. For failure, preserve the immutable candidate, run ID and evidence before assessing a draft or retry. For an interrupted field session, preserve queues and the stopped Command database. Follow [recovery](../user-docs/DEPLOYMENT_CYCLE.md) and report security concerns [privately](../SECURITY.md).
+Use the [release procedure](../README.md) only with separate authorization. Keep publication, native evidence and operator field acceptance distinct. For failure, preserve the immutable candidate, run ID and evidence before assessing a draft or retry. For an interrupted field session, preserve queues and the stopped Command database. Follow [recovery](../user-docs/DEPLOYMENT_CYCLE.md) and report security concerns [privately](../SECURITY.md).
 
 ## Documentation maintenance after every merge into main
 
