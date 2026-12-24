@@ -8,10 +8,11 @@
 2. Read the affected [architecture](architecture.md), [Android](../android/README.md), [Command](../command/README.md) and [wire contract](../protocol/protocol-v1.md) sections. Keep evidence synthetic. Preserve identity, offline durability, receipt before acknowledgement and the independent human SOS decision.
 3. Use the [source checks](../user-docs/COMMANDS.md) and [integration guide](../test-tools/integration/README.md). Record the actual environment, skipped tests and exact revision. For guides, resolve links, compare command paths and flags with source and render diagrams.
 4. Review the full diff and proposed merge into dev. Require owner authorization and successful **GNSS qualification**. Check the landed tree. [Promotion validation](../.github/release/evidence.py) requires this repository’s dev branch, main ancestry and an identical integrated tree. If unrelated changes are pending, hold promotion until the complete diff is separately approved. Never bypass the gate for documentation.
+5. After a promotion merges, `main` holds a merge commit that `dev` lacks. Reconcile it before further promotion. Open a PR into `dev` from a `devX` branch whose head contains the `main` tip, and merge it with a merge commit once **GNSS qualification** passes. Rulesets block direct pushes to `dev` and `main`.
 
 ## Distribution and recovery
 
-Use the [release procedure](../README.md) only with separate authorization. Keep publication, native evidence and operator field acceptance distinct. For failure, preserve the immutable candidate, run ID and evidence before assessing a draft or retry. For an interrupted field session, preserve queues and the stopped Command database. Follow [recovery](../user-docs/DEPLOYMENT_CYCLE.md) and report security concerns [privately](../SECURITY.md).
+Use the [release procedure](../README.md) only with separate authorization. Keep publication, native evidence and operator field acceptance distinct. For failure, preserve the immutable candidate, run ID and evidence before assessing a draft or retry. Re-run the failed jobs or re-dispatch the same candidate; the publish step resumes a matching draft and stops without writing when a release differs. Never delete a release tag or published asset to force a retry. For an interrupted field session, preserve queues and the stopped Command database. Follow [recovery](../user-docs/DEPLOYMENT_CYCLE.md) and report security concerns [privately](../SECURITY.md).
 
 ## Documentation maintenance after every merge into main
 

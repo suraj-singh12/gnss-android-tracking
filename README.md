@@ -184,6 +184,15 @@ releases. `integration/combined-upgrades` is a historical ref.
   version and app ID, source metadata, and the six staged files. It checks draft
   downloads before publication and downloads the published files again. Re-dispatch
   with the same candidate to recover a draft or verify an existing release.
+- Recovery after a partial publication (#146): re-run the failed jobs or re-dispatch
+  the same candidate. `.github/release/publish.py` reads releases by ID and waits up
+  to 75 seconds for GitHub's release listing to catch up, so it never creates a second
+  draft for a listing that lags. It resumes the single draft only when tag, target,
+  title and notes match the verified manifest's run and attempt. It removes uploads
+  that never completed and uploads only missing files. It stops without writing if it
+  finds duplicate releases, changed notes, extra files or a completed file whose bytes
+  differ. Inspect such a draft before deleting it. Release tags are protected, so a
+  tag is never moved or deleted. A published release is only verified.
 
 ## Known limitations
 
