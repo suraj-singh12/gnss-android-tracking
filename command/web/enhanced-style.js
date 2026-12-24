@@ -47,15 +47,50 @@ function roadLayers() {
   return [...casings, ...fills];
 }
 
+// terrainDataBounds returns where the DEM and land-cover pixels end: the
+// requested circle's envelope plus the 0.01° halo both rasters are warped with
+// (terrariumProduct and the WorldCover warp in map_prepare*.go). The
+// tile-aligned product bounds reach further, but those pixels are transparent.
+// shortcut: spherical envelope, a few metres off the geodesic one; it only
+// places the edge fade and the optional outline. Upgrade if the package ever
+// records its warp extent.
+export function terrainDataBounds(req) {
+  if (!req || !Number.isFinite(req.lat) || !Number.isFinite(req.lon) || !(req.radius_m > 0)) return undefined;
+  const dLat = (req.radius_m / 6371008.8) * (180 / Math.PI);
+  const dLon = dLat / Math.max(0.01, Math.cos((req.lat * Math.PI) / 180));
+  const halo = 0.01;
+  return [req.lon - dLon - halo, req.lat - dLat - halo, req.lon + dLon + halo, req.lat + dLat + halo];
+}
+
 // buildStyle(mapID, products, coverage) generates the enhanced cartography for
 // one immutable Format 2 revision. Tiles are served read-only from Command-owned
 // storage; zoom ranges and coverage come from the validated package metadata.
-// products: enhanced doc products map; coverage: [w,s,e,n] union bounds.
-export function buildStyle(mapID, products, coverage) {
+// products: enhanced doc products map; coverage: [w,s,e,n] union bounds;
+// terrainBounds (optional): [w,s,e,n] where the DEM and land-cover pixels really
+// end (terrainDataBounds), inside the tile-aligned product bounds.
+export function buildStyle(mapID, products, coverage, terrainBounds) {
   const tiles = (product) => [`/local/maps/${encodeURIComponent(mapID)}/tiles/${product}/{z}/{x}/{y}`];
   const vp = products.vector, lp = products.landcover, dp = products.dem;
-  const [w, s, e, n] = coverage;
+  const clip = (b) => (terrainBounds ? [Math.max(b[0], terrainBounds[0]), Math.max(b[1], terrainBounds[1]), Math.min(b[2], terrainBounds[2]), Math.min(b[3], terrainBounds[3])] : b);
+  // The optional coverage outline follows the terrain data edge when it is
+  // known: the vector product spans a whole region and would overstate detail.
+  const [w, s, e, n] = terrainBounds && (lp?.bounds || dp?.bounds) ? clip(coverage) : coverage;
   const extentRing = [[w, s], [e, s], [e, n], [w, n], [w, s]];
+  const ring = ([bw, bs, be, bn]) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[bw, bs], [be, bs], [be, bn], [bw, bn], [bw, bs]] } });
+  // Raster products (land cover, DEM) end abruptly where their pixels end. A
+  // soft stroke in the background colour, just inside that edge, fades them
+  // out. A narrow opaque stroke centred on the edge covers the shading cliff
+  // MapLibre draws there: it reads the transparent pixels beyond the edge as
+  // -32768 m. Widths double per zoom so they span the same few DEM pixels.
+  // Neither adds data; the cover reaches about 2 DEM pixels past the edge
+  // (1.5 left a dark line on the south side, where the warp snaps outward).
+  const featherProducts = [["landcover", lp], ["dem", dp]].filter(([, p]) => p?.bounds).map(([name, p]) => [name, clip(p.bounds)]);
+  // About 8 DEM pixels (z12 package, 2 screen px per DEM px at zoom 12). The
+  // rings run counter-clockwise, so a negative offset moves the stroke inward.
+  const featherWidth = ["interpolate", ["exponential", 2], Z, 10, 4, 18, 1024];
+  const featherOffset = ["interpolate", ["exponential", 2], Z, 10, -2, 18, -512];
+  const featherBlur = ["interpolate", ["exponential", 2], Z, 10, 3, 18, 768];
+  const edgeCover = ["interpolate", ["exponential", 2], Z, 10, 2, 18, 512];
   const style = {
     version: 8,
     name: "GNSS enhanced standard",
@@ -63,8 +98,13 @@ export function buildStyle(mapID, products, coverage) {
     sources: {
       ...(vp ? { osm: { type: "vector", tiles: tiles("vector"), minzoom: vp.minzoom, maxzoom: vp.maxzoom, attribution: "© OpenStreetMap contributors" } } : {}),
       ...(lp ? { landcover: { type: "raster", tiles: tiles("landcover"), tileSize: 256, minzoom: lp.minzoom, maxzoom: lp.maxzoom, attribution: "ESA WorldCover 2021 (CC BY 4.0)" } } : {}),
-      ...(dp ? { dem: { type: "raster-dem", tiles: tiles("dem"), tileSize: 256, encoding: "terrarium", minzoom: dp.minzoom, maxzoom: dp.maxzoom, attribution: "Mapzen Terrain Tiles (Skadi composite; Europe: EU-DEM © Copernicus programme) — see package provenance" } } : {}),
+      // maxzoom stops at 12: terrariumProduct warps at z12 resolution, and its
+      // z13 tiles are nearest-neighbour copies whose 2x2 blocks shade as
+      // speckle. MapLibre over-zooms z12 smoothly from the same data.
+      ...(dp ? { dem: { type: "raster-dem", tiles: tiles("dem"), tileSize: 256, encoding: "terrarium", minzoom: Math.min(dp.minzoom, 12), maxzoom: Math.min(dp.maxzoom, 12), attribution: "Mapzen Terrain Tiles (Skadi composite; Europe: EU-DEM © Copernicus programme) — see package provenance" } } : {}),
       extent: { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [extentRing] } } },
+      ...(dp ? { contours: { type: "geojson", data: { type: "FeatureCollection", features: [] } } } : {}),
+      ...Object.fromEntries(featherProducts.map(([name, b]) => [`feather-${name}`, { type: "geojson", data: ring(b) }])),
     },
     layers: [
       { id: "background", type: "background", paint: { "background-color": "#f3f2ee" } },
@@ -78,8 +118,26 @@ export function buildStyle(mapID, products, coverage) {
       { id: "landuse-residential", type: "fill", source: "osm", "source-layer": "landuse", filter: cls("residential"), paint: { "fill-color": "#ebe7e2", "fill-opacity": lin(9, 0.6, 13, 0.9) } },
       { id: "landuse-industrial", type: "fill", source: "osm", "source-layer": "landuse", filter: cls("industrial"), paint: { "fill-color": "#e8e5ee", "fill-opacity": 0.9 } },
       ...(dp ? [{ id: "hillshade", type: "hillshade", source: "dem", paint: {
-        "hillshade-exaggeration": lin(8, 0.32, 12, 0.3, 16, 0.22),
-        "hillshade-shadow-color": "#5d6d5f", "hillshade-highlight-color": "#ffffff", "hillshade-accent-color": "#879587" } }] : []),
+        // Multidirectional lighting shades slopes of every aspect (a single
+        // light source hides the ones facing it); stronger exaggeration than
+        // the first release, which was barely visible over land cover.
+        "hillshade-method": "multidirectional",
+        // Exaggeration eases off at close zoom, where 38 m DEM pixels are
+        // over-zoomed and strong shading would read as dark blotches.
+        "hillshade-exaggeration": lin(8, 0.5, 13, 0.45, 16, 0.3),
+        "hillshade-shadow-color": "#66756a", "hillshade-highlight-color": "#ffffff", "hillshade-accent-color": "#83917f" } }] : []),
+      ...featherProducts.map(([name]) => ({ id: `feather-${name}`, type: "line", source: `feather-${name}`,
+        layout: { "line-join": "round" },
+        paint: { "line-color": "#f3f2ee", "line-width": featherWidth, "line-offset": featherOffset, "line-blur": featherBlur } })),
+      ...featherProducts.map(([name]) => ({ id: `edge-${name}`, type: "line", source: `feather-${name}`,
+        layout: { "line-join": "miter" },
+        paint: { "line-color": "#f3f2ee", "line-width": edgeCover } })),
+      ...(dp ? [
+        { id: "contour-minor", type: "line", source: "contours", filter: ["!", ["get", "index"]], layout: { "line-join": "round" },
+          paint: { "line-color": "#8a6b45", "line-opacity": lin(8, 0.35, 14, 0.55), "line-width": lin(8, 0.4, 14, 0.7, 17, 1) } },
+        { id: "contour-index", type: "line", source: "contours", filter: ["get", "index"], layout: { "line-join": "round" },
+          paint: { "line-color": "#6e4f2b", "line-opacity": 0.8, "line-width": lin(8, 0.7, 14, 1.2, 17, 1.6) } },
+      ] : []),
       { id: "water", type: "fill", source: "osm", "source-layer": "water", paint: { "fill-color": "#a7d3f3" } },
       { id: "waterway", type: "line", source: "osm", "source-layer": "waterway", layout: { "line-cap": "round", "line-join": "round" },
         paint: { "line-color": "#a7d3f3", "line-width": ["interpolate", ["exponential", 1.5], Z, 8, ["match", ["get", "class"], "river", 0.8, 0.2], 12, ["match", ["get", "class"], "river", 2, 0.5], 16, ["match", ["get", "class"], "river", 7, 2]] } },
@@ -94,7 +152,10 @@ export function buildStyle(mapID, products, coverage) {
       { id: "railway", type: "line", source: "osm", "source-layer": "railway", paint: { "line-color": "#9a9a9a", "line-width": 1.2, "line-dasharray": [3, 3] } },
       { id: "aerialway", type: "line", source: "osm", "source-layer": "aerialway", paint: { "line-color": "#6c6c6c", "line-width": lin(12, 0.6, 16, 1.2), "line-dasharray": [4, 2] } },
       { id: "boundary", type: "line", source: "osm", "source-layer": "boundary", paint: { "line-color": "#a497b8", "line-width": lin(6, 0.8, 12, 1.8), "line-dasharray": [4, 2, 1, 2] } },
-      { id: "extent", type: "line", source: "extent", paint: { "line-color": "rgba(33,111,86,0.35)", "line-width": 1.2, "line-dasharray": [3, 3] } },
+      { id: "extent", type: "line", source: "extent", layout: { visibility: "none" }, paint: { "line-color": "rgba(33,111,86,0.35)", "line-width": 1.2, "line-dasharray": [3, 3] } },
+      ...(dp ? [{ id: "contour-label", type: "symbol", source: "contours", minzoom: 10, filter: ["get", "index"],
+        layout: { "symbol-placement": "line", "text-field": ["concat", ["to-string", ["get", "ele"]], " m"], "text-font": [R], "text-size": lin(10, 9.5, 16, 11.5), "symbol-spacing": 320, "text-max-angle": 30 },
+        paint: { "text-color": "#5a3f20", "text-halo-color": HALO, "text-halo-width": 1.3 } }] : []),
       // ---- labels (MapLibre collision detection; sort keys give hierarchy) ----
       { id: "waterway-label", type: "symbol", source: "osm", "source-layer": "waterway", minzoom: 13, filter: ["has", "name"],
         layout: { "symbol-placement": "line", "text-field": ["get", "name"], "text-font": [I], "text-size": lin(13, 10.5, 17, 13), "symbol-spacing": 350 },

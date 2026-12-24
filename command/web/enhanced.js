@@ -10,7 +10,8 @@
 // default-off `-enhanced-map` opt-in, (b) an enhanced (Format 2) map is the
 // active map and (c) map mode is offline. Every other state is exactly the
 // legacy experience. Rendering is flat mercator, no world copies.
-import { buildStyle, viewportOverflowsCoverage } from "/enhanced-style.js";
+import { buildStyle, viewportOverflowsCoverage, terrainDataBounds } from "/enhanced-style.js";
+import { contourSteps } from "/contours.js";
 
 const R = 6378137;
 const WORLD = 2 * Math.PI * R;
@@ -33,6 +34,8 @@ function nightize(style) {
     "#c7d0e3": "#39465e", "#97a3c0": "#2a3344",
     "#b6bdca": "#2c3136", "#c9ced7": "#2e3338", "#d3d7de": "#30353a",
     "#b4a283": "#4a4136", "#8c8172": "#3d382f",
+    // contours: lighter earth tones that stay legible on the dark ground
+    "#8a6b45": "#b39a73", "#6e4f2b": "#d0b88e", "#5a3f20": "#e2cfa9",
   };
   const ink = "#c8d4cd", halo = "rgba(20,30,26,0.92)";
   const visit = (v) => {
@@ -53,10 +56,11 @@ function nightize(style) {
     }
     if (layer.type === "hillshade") {
       layer.paint = layer.paint || {};
-      layer.paint["hillshade-shadow-color"] = "#0a1410";
-      layer.paint["hillshade-highlight-color"] = "#3d4f45";
-      layer.paint["hillshade-accent-color"] = "#152420";
-      layer.paint["hillshade-exaggeration"] = 0.5;
+      // Night keeps the day exaggeration curve; a near-black shadow at a
+      // stronger exaggeration swallowed whole valleys.
+      layer.paint["hillshade-shadow-color"] = "#0d1713";
+      layer.paint["hillshade-highlight-color"] = "#4e6257";
+      layer.paint["hillshade-accent-color"] = "#16241f";
     }
   }
   return s;
@@ -88,6 +92,8 @@ const state = {
   booted: false,
   labelsOn: true,
   hillshadeOn: true,
+  contoursOn: false,   // default off: keeps the standard view uncluttered
+  coverageOn: false,   // default off: dashed downloaded-coverage boundary
   failedIDs: new Set(),
   activating: false,
   // Capture ledger (#96): bounded record of tile requests and outcomes.
@@ -168,14 +174,108 @@ function applyLayerVisibility() {
   if (!state.map || !state.styleDay) return;
   for (const layer of state.styleDay.layers) {
     const id = layer.id;
-    if (layer.type === "symbol") {
+    if (id === "contour-label") {
+      try { state.map.setLayoutProperty(id, "visibility", state.contoursOn ? "visible" : "none"); } catch {}
+    } else if (layer.type === "symbol") {
       const on = state.labelsOn;
       try { state.map.setLayoutProperty(id, "visibility", on ? "visible" : "none"); } catch {}
     }
     if (id === "hillshade") {
       try { state.map.setLayoutProperty(id, "visibility", state.hillshadeOn ? "visible" : "none"); } catch {}
     }
+    if (id === "contour-minor" || id === "contour-index") {
+      try { state.map.setLayoutProperty(id, "visibility", state.contoursOn ? "visible" : "none"); } catch {}
+    }
+    if (id === "extent") {
+      try { state.map.setLayoutProperty(id, "visibility", state.coverageOn ? "visible" : "none"); } catch {}
+    }
   }
+  scheduleContours();
+}
+
+// ---- contours: computed in a worker from the package DEM, current view only ----
+const contour = { worker: null, seq: 0, tiles: new Map(), pending: new Set(), jobs: new Map(), timer: 0, pushed: new WeakSet(), lastKey: "", view: null };
+
+function contourWorker() {
+  if (contour.worker) return contour.worker;
+  const w = new Worker("/contour-worker.js", { type: "module" });
+  w.onmessage = (e) => {
+    const { id, lines } = e.data;
+    const key = contour.jobs.get(id);
+    contour.jobs.delete(id);
+    if (!key) return;
+    contour.tiles.set(key, lines);
+    if (contour.tiles.size > 160) contour.tiles.delete(contour.tiles.keys().next().value);
+    contour.pending.delete(key);
+    pushContours();
+  };
+  contour.worker = w;
+  return w;
+}
+
+function viewTiles() {
+  const vp = currentViewport(), tracks = document.getElementById("tracks");
+  if (!vp || !tracks || !Number.isFinite(vp.cx) || !tracks.clientWidth) return null;
+  const dem = state.styleDay?.sources?.dem;
+  if (!dem) return null;
+  const zoom = Math.log2(vp.scale * WORLD / 512);
+  const steps = contourSteps(zoom);
+  let z = Math.max(dem.minzoom, Math.min(dem.maxzoom, Math.round(zoom)));
+  const box = (zz) => {
+    const n = 2 ** zz, xAt = (mx) => (mx / WORLD + 0.5) * n;
+    const yAt = (my) => (0.5 - my / WORLD) * n;
+    const hw = tracks.clientWidth / 2 / vp.scale, hh = tracks.clientHeight / 2 / vp.scale;
+    return { x0: Math.max(0, Math.floor(xAt(vp.cx - hw))), x1: Math.min(n - 1, Math.floor(xAt(vp.cx + hw))),
+      y0: Math.max(0, Math.floor(yAt(vp.cy + hh))), y1: Math.min(n - 1, Math.floor(yAt(vp.cy - hh))) };
+  };
+  let b = box(z);
+  while (z > dem.minzoom && (b.x1 - b.x0 + 1) * (b.y1 - b.y0 + 1) > 36) b = box(--z);
+  const tiles = [];
+  for (let x = b.x0; x <= b.x1; x++) for (let y = b.y0; y <= b.y1; y++) tiles.push({ z, x, y });
+  return { z, steps, tiles };
+}
+
+function scheduleContours() {
+  clearTimeout(contour.timer);
+  contour.timer = setTimeout(requestContours, 200);
+}
+
+function requestContours() {
+  if (!Enhanced.active || !state.map || !state.contoursOn) return;
+  const view = viewTiles();
+  if (!view) return;
+  const base = `/local/maps/${encodeURIComponent(state.activeID)}/tiles/dem`;
+  contour.view = { ...view, id: state.activeID };
+  for (const t of view.tiles) {
+    const key = tileKey(t, view.steps);
+    if (contour.tiles.has(key) || contour.pending.has(key)) continue;
+    const id = ++contour.seq;
+    contour.pending.add(key);
+    contour.jobs.set(id, key);
+    contourWorker().postMessage({ id, base, ...t, minor: view.steps.minor, index: view.steps.index });
+  }
+  pushContours();
+}
+
+function tileKey(t, steps) {
+  return `${state.activeID}|${t.z}/${t.x}/${t.y}|${steps.minor}/${steps.index}`;
+}
+
+function pushContours() {
+  const src = state.map?.getSource?.("contours");
+  if (!src || !contour.view || contour.view.id !== state.activeID) return;
+  const features = [];
+  for (const t of contour.view.tiles) {
+    const lines = contour.tiles.get(tileKey(t, contour.view.steps));
+    if (!lines) continue;
+    for (const l of lines)
+      features.push({ type: "Feature", properties: { ele: l.ele, index: l.index }, geometry: { type: "LineString", coordinates: l.coords } });
+  }
+  const key = contour.view.tiles.map((t) => tileKey(t, contour.view.steps)).filter((k) => contour.tiles.has(k)).join(";");
+  if (key === contour.lastKey && contour.pushed.has(src)) return;
+  contour.lastKey = key;
+  contour.pushed.add(src);
+  src.setData({ type: "FeatureCollection", features });
 }
 
 // Layer preferences persist per saved map, following the existing terrain
@@ -184,6 +284,10 @@ function applyLayerVisibility() {
 function readLayerPrefs(id) {
   state.labelsOn = localStorage.getItem(`gnss-layer-${id}-enhanced-labels`) !== "false";
   state.hillshadeOn = localStorage.getItem(`gnss-layer-${id}-enhanced-hillshade`) !== "false";
+  state.contoursOn = localStorage.getItem(`gnss-layer-${id}-enhanced-contours`) === "true";
+  state.coverageOn = localStorage.getItem("gnss-layer-coverage") === "true";
+  const contoursBox = document.getElementById("layer-enhanced-contours");
+  if (contoursBox) contoursBox.checked = state.contoursOn;
   const labels = document.getElementById("layer-enhanced-labels");
   const hillshade = document.getElementById("layer-enhanced-hillshade");
   if (labels) labels.checked = state.labelsOn;
@@ -205,7 +309,7 @@ async function ensureMap(doc, id) {
     }
   }
   const coverage = coverageUnion(doc);
-  const styleDay = buildStyle(id, doc.products, coverage);
+  const styleDay = buildStyle(id, doc.products, coverage, terrainDataBounds(doc.requested));
   const fresh = !state.map || state.activeID !== id;
   state.coverage = coverage;
   state.styleDay = styleDay;
@@ -294,6 +398,8 @@ async function ensureMap(doc, id) {
       repaintProduction();
     });
     state.map.on("sourcedataloading", () => repaintProduction());
+    // A restyle (Day/Night) replaces the contour source: repopulate it.
+    state.map.on("styledata", () => { try { pushContours(); } catch {} });
     // Runtime WebGL context loss after successful initialisation: fail openly
     // — never silently — with the operational overlays unaffected by
     // construction. The context is not recoverable through MapLibre.
@@ -318,6 +424,9 @@ async function ensureMap(doc, id) {
     new MutationObserver(() => {
       if (!state.map || !state.styleDay) return;
       state.map.setStyle(nightNow() ? state.styleNight : state.styleDay, { diff: true });
+      // The diff keeps the contour source object but resets its data to the
+      // style's empty collection: forget the last push so it is refilled.
+      contour.lastKey = "";
       applyLayerVisibility();
     }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-appearance"] });
   } else if (fresh) {
@@ -374,6 +483,7 @@ Enhanced.syncCamera = function syncCamera(id, vp, width, height) {
     // MapLibre's zoom-zero world is 512 CSS pixels wide.
     const zoom = Math.log2(scale * WORLD / 512);
     state.map.jumpTo({ center: viewportLonLat(vp), zoom: Math.max(0, Math.min(24, zoom)) });
+    if (state.contoursOn) scheduleContours();
   }
 };
 
@@ -584,15 +694,15 @@ fetch("/local/enhanced-map-capability")
 // Layers dialog switches apply live, consistent with the existing terrain
 // layer switches, and persist per saved map.
 addEventListener("change", (e) => {
-  if (e.target?.id !== "layer-enhanced-labels" && e.target?.id !== "layer-enhanced-hillshade") return;
+  const kind = { "layer-enhanced-labels": "labels", "layer-enhanced-hillshade": "hillshade", "layer-enhanced-contours": "contours", "layer-coverage": "coverage" }[e.target?.id];
+  if (!kind) return;
   const id = state.activeID;
-  if (!id) return;
-  if (e.target.id === "layer-enhanced-labels") {
-    state.labelsOn = e.target.checked;
-    localStorage.setItem(`gnss-layer-${id}-enhanced-labels`, String(e.target.checked));
+  if (kind === "coverage") {
+    state.coverageOn = e.target.checked; // persisted by app.js, shared with Legacy
   } else {
-    state.hillshadeOn = e.target.checked;
-    localStorage.setItem(`gnss-layer-${id}-enhanced-hillshade`, String(e.target.checked));
+    if (!id) return;
+    state[kind + "On"] = e.target.checked;
+    localStorage.setItem(`gnss-layer-${id}-enhanced-${kind}`, String(e.target.checked));
   }
   applyLayerVisibility();
 });

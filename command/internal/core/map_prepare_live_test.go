@@ -19,6 +19,9 @@ import (
 	"time"
 )
 
+// This live verification budget is independent of dashboard approvals.
+const livePairBudget int64 = 1_000_000_000
+
 const copernicusPublic = "https://copernicus-dem-30m.s3.amazonaws.com/"
 
 func liveQualification(t *testing.T, limit int64, timeout time.Duration) (context.Context, *Store, *mapProvider, string, string) {
@@ -382,8 +385,8 @@ func TestPreparationLiveRegions(t *testing.T) {
 			const spread = .008
 			b := [4]float64{group.centre[0] - spread, group.centre[1] - spread, group.centre[0] + spread, group.centre[1] + spread}
 			_, snapshotErr := checkRegionalSnapshot(pair)
-			logLive(t, "geofabrik-pair", map[string]any{"case": group.label, "bounds": b, "within_pair_bytes": pair[0].bytes+pair[1].bytes <= maxRegionalPairBytes, "snapshot": fmt.Sprint(snapshotErr), "union_covers_halo": footprintsCoverPair(pair[0].feature.Geometry, pair[1].feature.Geometry, regionalEnvelope(b))})
-			if usedPair || snapshotErr != nil || pair[0].bytes+pair[1].bytes > maxRegionalPairBytes || !footprintsCoverPair(pair[0].feature.Geometry, pair[1].feature.Geometry, regionalEnvelope(b)) {
+			logLive(t, "geofabrik-pair", map[string]any{"case": group.label, "bounds": b, "within_pair_bytes": pair[0].bytes+pair[1].bytes <= livePairBudget, "snapshot": fmt.Sprint(snapshotErr), "union_covers_halo": footprintsCoverPair(pair[0].feature.Geometry, pair[1].feature.Geometry, regionalEnvelope(b))})
+			if usedPair || snapshotErr != nil || pair[0].bytes+pair[1].bytes > livePairBudget || !footprintsCoverPair(pair[0].feature.Geometry, pair[1].feature.Geometry, regionalEnvelope(b)) {
 				return
 			}
 			selected, err := s.planPreparationRegions(ctx, p, b)
@@ -401,7 +404,7 @@ func TestPreparationLiveRegions(t *testing.T) {
 					return
 				}
 			}
-			qualifyLiveRegionProduct(t, ctx, s, p, pack, id, selected, b, maxRegionalPairBytes, "geofabrik-paired-boundary")
+			qualifyLiveRegionProduct(t, ctx, s, p, pack, id, selected, b, livePairBudget, "geofabrik-paired-boundary")
 			usedPair = true
 		})
 	}

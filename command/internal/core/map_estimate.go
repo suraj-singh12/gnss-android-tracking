@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -26,10 +25,9 @@ import (
 // The figure is the sum of these parts, because a failing Overpass attempt can
 // be followed by the regional fallback in the same acquisition. It is an
 // estimate, not a bound: Overpass usually sends far less, DEM tile sizes vary
-// and a Retry tries Overpass again. The hard limits stay where they are: the
-// 1 GB per-map ledger (across all retries), the 1 GB source limit and disk
-// admission. Nothing is downloaded here except the publisher catalog, which is
-// cached for 24 hours; the extract size comes from one HEAD request.
+// and a Retry tries Overpass again. Explicit client allowances and disk checks still apply.
+// Nothing is downloaded here except the publisher catalog, which is
+// cached for 24 hours; the extract size comes from bounded HEAD requests.
 
 const demTileEstimateBytes = 12 << 20 // observed compressed Skadi average, conservative
 
@@ -57,16 +55,22 @@ func (s *Store) regionFor(ctx context.Context, p *mapProvider, bounds [4]float64
 	if err := json.Unmarshal(data, &root); err != nil {
 		return g, err
 	}
-	var candidates []regionFeature
-	for _, f := range root.Features {
-		if footprintCovers(f.Geometry, bounds) && f.Properties.URLs["pbf"] != "" {
-			candidates = append(candidates, f)
+	candidates, err := legacyRegions(ctx, p, root.Features, bounds, catalog)
+	if err != nil {
+		return g, err
+	}
+	if len(candidates) == 2 {
+		g.Name = candidates[0].Properties.Name + " / " + candidates[1].Properties.Name
+		for _, f := range candidates {
+			size := preparationRegionSize(ctx, p, f.Properties.URLs["pbf"])
+			if size == 0 {
+				g.Bytes = 0
+				return g, nil
+			}
+			g.Bytes = addMapBytes(g.Bytes, size)
 		}
+		return g, nil
 	}
-	if len(candidates) == 0 {
-		return g, errors.New("no regional OpenStreetMap source covers this area completely")
-	}
-	sort.Slice(candidates, func(i, j int) bool { return areaOfRegion(candidates[i]) < areaOfRegion(candidates[j]) })
 	g.Name = candidates[0].Properties.Name
 	g.Address = candidates[0].Properties.URLs["pbf"]
 	u, err := url.Parse(g.Address)
@@ -132,6 +136,10 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 	sources, _ := s.osmSources()
 	covered := 0
 	for _, ch := range plan.Chunks {
+		if _, ok := cachedLegacyPair(sources, ch.Bounds); ok {
+			covered++
+			continue
+		}
 		for _, src := range sources {
 			if sourceCovers(src, ch.Bounds) {
 				covered++
@@ -141,17 +149,20 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 	}
 	uncached := int64(len(plan.Chunks) - covered)
 	out := map[string]any{
-		"chunks":               len(plan.Chunks),
-		"chunks_cached":        covered,
-		"transfer_limit_bytes": mapTransferLimit,
-		"estimate_kind":        "estimate",
-		"estimate_note":        "estimate, not a limit: Overpass usually sends far less, the regional extract is only downloaded if Overpass fails, and a Retry tries Overpass again",
+		"chunks":                      len(plan.Chunks),
+		"chunks_cached":               covered,
+		"full_map_approval_supported": true,
+		"estimate_kind":               "estimate",
+		"estimate_note":               "estimate, not a limit: Overpass usually sends far less, the regional extract is only downloaded if Overpass fails, and a Retry tries Overpass again",
 	}
 	overpass, region := int64(0), int64(0)
 	if uncached > 0 {
 		overpass = uncached * mapLimit
 		if g, e := s.regionFor(ctx, p, plan.Bounds); e == nil {
-			partial := partialBytes(filepath.Join(s.path+".map-cache", "regional-"+g.ID+".partial"))
+			var partial int64
+			if g.ID != "" {
+				partial = partialBytes(filepath.Join(s.path+".map-cache", "regional-"+g.ID+".partial"))
+			}
 			out["region"] = g.Name
 			out["region_bytes"] = g.Bytes
 			out["region_partial_bytes"] = partial
@@ -160,9 +171,6 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 			} else {
 				out["region_size_unknown"] = true
 			}
-			if g.Bytes > pbfFileLimit {
-				out["region_exceeds_source_limit"] = true
-			}
 		} else {
 			out["region_error"] = e.Error()
 		}
@@ -170,7 +178,7 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 	out["overpass_areas"] = uncached
 	out["overpass_bytes"] = overpass
 	out["region_download_bytes"] = region
-	out["vector_bytes"] = overpass + region
+	out["vector_bytes"] = addMapBytes(overpass, region)
 	terrain := int64(0)
 	if components["hillshade"] || components["contours"] || components["elevation"] {
 		cached, remaining, retained := demTransferEstimate(p, s.path+".map-cache", plan.SourceTiles)
@@ -180,11 +188,8 @@ func (s *Store) legacyEstimate(ctx context.Context, p *mapProvider, c mapCircle,
 		terrain = remaining
 	}
 	out["terrain_bytes"] = terrain
-	total := overpass + region + terrain
+	total := addMapBytes(overpass+terrain, region)
 	out["estimated_download_bytes"] = total
-	// an estimate above the ledger limit is not refused (Overpass usually needs
-	// far less); the dashboard says the download would stop at the limit
-	out["may_exceed_limit"] = total > mapTransferLimit
 	if free, e := mapDiskFree(s.path); e == nil {
 		out["free_disk_bytes"] = free
 	}
@@ -214,6 +219,9 @@ func (s *Store) mapEstimateRequest(w http.ResponseWriter, r *http.Request, p *ma
 	if err != nil {
 		failure(w, 422, "estimate_unavailable", err)
 		return true
+	}
+	if n, ok := est["estimated_download_bytes"].(int64); ok {
+		s.rememberMapEstimate(canonicalLegacyMapID(in.mapCircle), n)
 	}
 	respond(w, 200, est)
 	return true

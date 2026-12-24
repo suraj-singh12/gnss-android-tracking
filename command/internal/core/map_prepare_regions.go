@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	pb "github.com/qedus/osmpbf/OSMPBF"
@@ -22,7 +23,11 @@ import (
 
 const regionalHalo = 0.02
 const maxRegionalCandidates = 12
-const maxRegionalPairBytes = 64 << 20 // full reference check and geometry construction before clipping
+
+// Reserve the last two counter values for unknown cost and no plan.
+// Actual source admission is based on remaining disk and explicit consent.
+const maxRegionalBytes int64 = math.MaxInt64 - 2
+const maxRegionalClipBytes = 64 << 20
 const preparationRegionFreshness = 24 * time.Hour
 
 func regionalEnvelope(b [4]float64) [4]float64 {
@@ -71,7 +76,7 @@ func verifiedRegionalCache(r preparedRegion) *pbfCacheEntry {
 	}
 	raw, err := readPreparationCacheRecord(r.file + ".json")
 	var entry pbfCacheEntry
-	if err != nil || len(raw) > 4096 || json.Unmarshal(raw, &entry) != nil || entry.Bytes <= 0 || entry.Bytes > pbfFileLimit {
+	if err != nil || len(raw) > 4096 || json.Unmarshal(raw, &entry) != nil || entry.Bytes <= 0 || entry.Bytes > maxRegionalBytes {
 		return nil
 	}
 	if hash, err := hex.DecodeString(entry.SHA256); err != nil || len(hash) != 32 {
@@ -165,22 +170,70 @@ func (s *Store) planPreparationRegions(ctx context.Context, p *mapProvider, boun
 		if r.cached != nil {
 			r.bytes = r.cached.Bytes
 		} else {
-			r.partial = partialBytes(r.file + ".partial")
+			rec, size := readSourcePartial(r.file + ".partial")
+			if final, err := regionalRedirect(address, rec.URL); err == nil && final == rec.URL && rec.ifRange() != "" && size > 0 && rec.Total <= maxRegionalBytes {
+				// A validated prefix records the size of the representation it
+				// belongs to. Keep it for planning if the short HEAD probe fails.
+				// If-Range and actual response limits still govern the transfer.
+				r.bytes, r.partial = rec.Total, size
+			}
 		}
 		candidates = append(candidates, r)
 		if len(candidates) == maxRegionalCandidates {
 			break
 		}
 	}
+	// At most maxRegionalCandidates bounded size requests; asking together
+	// keeps the estimate short enough that Download is not kept waiting.
+	var sizes sync.WaitGroup
 	for i := range candidates {
 		r := &candidates[i]
 		if r.cached == nil {
-			r.bytes = preparationRegionSize(ctx, p, r.address)
+			sizes.Add(1)
+			go func() {
+				defer sizes.Done()
+				if n := preparationRegionSize(ctx, p, r.address); n > 0 {
+					if n != r.bytes {
+						r.partial = 0
+					}
+					r.bytes = n
+				}
+			}()
 		}
 	}
+	sizes.Wait()
 	selected, err := selectPreparationRegions(candidates, envelope)
 	if err == nil && len(selected) == 1 {
 		s.revalidatePreparationRegion(ctx, p, &selected[0])
+	}
+	// A partially cached set can already contain incompatible dates. Recheck
+	// retained members before spending the remaining consent on missing ones.
+	if err == nil && len(selected) > 1 {
+		var retained []preparedRegion
+		for _, r := range selected {
+			if r.cached != nil {
+				retained = append(retained, r)
+			}
+		}
+		if len(retained) > 1 {
+			if _, mismatch := checkRegionalSnapshot(retained); mismatch != nil {
+				for i := range selected {
+					s.refreshPreparationRegion(ctx, p, &selected[i])
+				}
+				changed := false
+				remaining := int64(maxRegionalBytes)
+				for _, r := range selected {
+					changed = changed || r.refresh
+					if r.bytes > remaining {
+						return nil, errors.New("updated regional sources exceed the supported processing limit — choose a smaller area or move away from region boundaries")
+					}
+					remaining -= r.bytes
+				}
+				if !changed {
+					return nil, mismatch
+				}
+			}
+		}
 	}
 	return selected, err
 }
@@ -200,6 +253,14 @@ func (s *Store) revalidatePreparationRegion(ctx context.Context, p *mapProvider,
 	if at, err := time.Parse(time.RFC3339, date); err == nil && !at.After(now) && now.Sub(at) < preparationRegionFreshness {
 		return
 	}
+	s.refreshPreparationRegion(ctx, p, r)
+}
+
+func (s *Store) refreshPreparationRegion(ctx context.Context, p *mapProvider, r *preparedRegion) {
+	if r.cached == nil || !strings.HasSuffix(r.address, "-latest.osm.pbf") {
+		return
+	}
+	now := s.Now().UTC()
 	ctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 	defer cancel()
 	client := mapHTTPClient(ctx, p.client)
@@ -231,7 +292,7 @@ func (s *Store) revalidatePreparationRegion(ctx context.Context, p *mapProvider,
 		case http.StatusOK:
 			tag := (partialRecord{ETag: resp.Header.Get("ETag")}).ifRange()
 			if address != r.cached.URL || tag == "" || tag != r.cached.ETag || resp.ContentLength != r.cached.Bytes {
-				if resp.ContentLength > 0 && resp.ContentLength <= pbfFileLimit {
+				if resp.ContentLength > 0 && resp.ContentLength <= maxRegionalBytes {
 					r.bytes, r.refresh = resp.ContentLength, true
 				}
 				return
@@ -249,7 +310,14 @@ func (s *Store) revalidatePreparationRegion(ctx context.Context, p *mapProvider,
 }
 
 func preparationRegionSize(ctx context.Context, p *mapProvider, address string) int64 {
-	ctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+	// Keep previews quick. During an approved acquisition the publisher's
+	// redirect and the dated object can require separate TLS connections.
+	// Share one bounded deadline across the chain, without retrying a probe.
+	timeout := 2500 * time.Millisecond
+	if budget, _ := ctx.Value(mapBudgetKey{}).(*mapBudget); budget != nil {
+		timeout = 10 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	client := mapHTTPClient(ctx, p.client)
 	for i := 0; i < 3; i++ {
@@ -277,11 +345,13 @@ func preparationRegionSize(ctx context.Context, p *mapProvider, address string) 
 	return 0
 }
 
+var errRegionalCoverage = errors.New("no bounded regional source plan covers this area and its surroundings — up to three regions must cover the entire area without gaps")
+
 func selectPreparationRegions(candidates []preparedRegion, envelope [4]float64) ([]preparedRegion, error) {
 	var best []preparedRegion
 	bestCost := int64(math.MaxInt64)
 	for _, r := range candidates {
-		if !r.covers || r.bytes > pbfFileLimit {
+		if !r.covers || r.bytes > maxRegionalBytes {
 			continue
 		}
 		cost := r.remaining()
@@ -290,41 +360,66 @@ func selectPreparationRegions(candidates []preparedRegion, envelope [4]float64) 
 			if areaOfRegion(r.feature) > 100 {
 				continue
 			}
-			cost = pbfFileLimit + 1
+			cost = maxRegionalBytes + 1
 		}
 		if cost < bestCost {
 			best, bestCost = []preparedRegion{r}, cost
 		}
 	}
-	single := len(best) == 1
-	for i, a := range candidates {
-		if a.bytes <= 0 || a.bytes >= maxRegionalPairBytes || a.covers {
-			continue
+	// Compare bytes still needed, including partials. On a tie prefer fewer
+	// sources. A continent-sized parent must not hide cheaper regional clips.
+	consider := func(set []preparedRegion) {
+		remaining := int64(maxRegionalBytes)
+		var cost int64
+		cached := true
+		var raw []json.RawMessage
+		var available [][4]float64
+		for i, r := range set {
+			if r.covers || r.bytes <= 0 || r.bytes > remaining {
+				return
+			}
+			for _, other := range set[:i] {
+				if r.file != "" && r.file == other.file {
+					return
+				}
+			}
+			remaining -= r.bytes
+			cost += r.remaining()
+			cached = cached && r.cached != nil
+			raw = append(raw, r.feature.Geometry)
+			available = append(available, envelope)
 		}
+		if cost >= bestCost || !footprintsCoverAvailable(raw, envelope, available) {
+			return
+		}
+		if cached && len(best) > 0 {
+			if _, err := checkRegionalSnapshot(set); err != nil {
+				return
+			}
+		}
+		best, bestCost = set, cost
+	}
+	for i, a := range candidates {
 		for _, b := range candidates[i+1:] {
-			if b.bytes <= 0 || b.bytes > maxRegionalPairBytes-a.bytes || b.covers || (a.file != "" && a.file == b.file) {
-				continue
-			}
-			pair := []preparedRegion{a, b}
-			cost := a.remaining() + b.remaining()
-			if cost >= bestCost || !footprintsCoverPair(a.feature.Geometry, b.feature.Geometry, envelope) {
-				continue
-			}
-			// Keep the one-region path when a cheaper pair's coherence is still
-			// unknown. Unqualified downloads can consume the fallback allowance.
-			if single {
-				if a.cached == nil || b.cached == nil {
-					continue
-				}
-				if _, err := checkRegionalSnapshot(pair); err != nil {
-					continue
+			consider([]preparedRegion{a, b})
+		}
+	}
+	if bestCost > 0 {
+		for i, a := range candidates {
+			for j := i + 1; j < len(candidates); j++ {
+				for _, c := range candidates[j+1:] {
+					consider([]preparedRegion{a, candidates[j], c})
 				}
 			}
-			best, bestCost = pair, cost
 		}
 	}
 	if len(best) == 0 {
-		return nil, errors.New("no bounded regional source plan covers this area and its surroundings — choose a smaller area or move away from region boundaries")
+		for _, candidate := range candidates {
+			if candidate.bytes <= 0 {
+				return nil, errors.New("regional source size unavailable — cannot verify the boundary plan")
+			}
+		}
+		return nil, errRegionalCoverage
 	}
 	return best, nil
 }
@@ -341,15 +436,25 @@ func (s *Store) acquirePreparationRegion(ctx context.Context, p *mapProvider, jo
 	if e := ownedPreparationDir(filepath.Dir(r.file)); e != nil {
 		return entry, e
 	}
-	if e := mapDiskReserve(s.path, uint64(3*pbfFileLimit)); e != nil {
+	space, e := regionalFileSpace(s.path, r.file+".partial")
+	if e != nil {
 		return entry, e
+	}
+	limit = min(limit, space)
+	if r.bytes > limit {
+		return entry, errors.New("insufficient disk space for the regional source")
 	}
 	job.set(prepStageDownload, "downloading "+r.feature.Properties.Name+" geographical data")
 	partial := r.file + ".partial"
-	dlCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	// No fixed total deadline: a large source on a slow link must be able to
+	// finish. The stall watchdog, operator Stop and the job context bound it.
+	dlCtx, cancel := context.WithCancel(context.WithValue(ctx, mapDiskFloorKey{}, func() error {
+		_, e := regionalFileSpace(s.path, "")
+		return e
+	}))
 	defer cancel()
 	client := *p.client
-	client.Timeout = 30 * time.Minute
+	client.Timeout = 0
 	var tag string
 	address, n, err := resumableFetch(dlCtx, mapHTTPClient(dlCtx, &client), r.address, partial, limit, regionalStallTimeout, "GNSS-Command/0.1 bounded regional preparation", regionalRedirect, func(resp *http.Response) {
 		tag = (partialRecord{ETag: resp.Header.Get("ETag")}).ifRange()
@@ -435,12 +540,21 @@ func publishRegionalSnapshot(partial, target, sum string) error {
 		return err
 	}
 	defer os.Remove(file.Name())
-	size, copyErr := io.Copy(file, io.LimitReader(input, pbfFileLimit+1))
+	st, err := input.Stat()
+	if err != nil {
+		file.Close()
+		return err
+	}
+	if err = mapDiskReserve(target, uint64(st.Size())+128<<20); err != nil {
+		file.Close()
+		return err
+	}
+	size, copyErr := io.Copy(file, io.LimitReader(input, st.Size()))
 	if err := errors.Join(copyErr, file.Sync(), file.Close()); err != nil {
 		return err
 	}
-	if size > pbfFileLimit {
-		return errors.New("regional snapshot exceeds its file limit")
+	if size != st.Size() {
+		return io.ErrUnexpectedEOF
 	}
 	if actual, err := hashFile(file.Name()); err != nil || actual != sum {
 		return errors.New("regional snapshot changed during local publication")

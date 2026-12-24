@@ -26,6 +26,12 @@ import (
 
 const regionalStallTimeout = 90 * time.Second
 
+// mapJobCeiling only guards against a job that never ends. Transfer progress is
+// governed by the stall watchdog, not by total time, so a source larger than 1 GB
+// on a slow link is not cut off (#124 audit D4). shortcut: not progress-aware;
+// make it reset on received bytes if a transfer ever needs more than six hours.
+const mapJobCeiling = 6 * time.Hour
+
 // partialMaxAge bounds how long an abandoned partial transfer is retained.
 const partialMaxAge = 7 * 24 * time.Hour
 
@@ -109,8 +115,21 @@ func cleanupPartials(dir string) {
 // a transfer that receives nothing for that long; the caller's context still
 // bounds the whole operation and carries operator cancellation.
 func resumableFetch(ctx context.Context, client *http.Client, address, partial string, limit int64, stall time.Duration, userAgent string, redirect func(from, location string) (string, error), onResponse func(*http.Response), progress func(received, total int64)) (string, int64, error) {
-	return fetchSourcePartial(ctx, client, address, partial, sourceTransfer{limit: limit, stall: stall, userAgent: userAgent, redirect: redirect, name: "regional source", sizeLimit: "1 GB"}, onResponse, nil, progress)
+	// Reject an announced file that cannot fit before requesting any
+	// additional client consent. The streaming check also covers chunked bodies.
+	ctx = context.WithValue(ctx, mapAdmissionKey{}, func(resp *http.Response) error {
+		if resp.ContentLength > limit {
+			return errors.New("insufficient disk space for the regional source")
+		}
+		return nil
+	})
+	return fetchSourcePartial(ctx, client, address, partial, sourceTransfer{limit: limit, stall: stall, headers: stall, userAgent: userAgent, redirect: redirect, name: "regional source", sizeLimit: "available disk space"}, onResponse, nil, progress)
 }
+
+// mapDiskFloorKey carries an optional free-space check for a source download.
+type mapDiskFloorKey struct{}
+
+const mapDiskCheckBytes int64 = 8 << 20
 
 type sourceTransfer struct {
 	limit           int64
@@ -123,6 +142,16 @@ type sourceTransfer struct {
 
 func fetchSourcePartial(ctx context.Context, client *http.Client, address, partial string, policy sourceTransfer, onResponse func(*http.Response), onRead func(int), progress func(received, total int64)) (string, int64, error) {
 	rec, existing := readSourcePartial(partial)
+	// A full retained file can return without an HTTP request. Apply the
+	// same publisher/dataset binding here as on a network redirect.
+	if existing > 0 && rec.URL != address && policy.redirect != nil {
+		if final, err := policy.redirect(address, rec.URL); err != nil || final != rec.URL {
+			existing = 0
+		}
+	}
+	if policy.redirect != nil && existing > 0 && rec.ifRange() != "" && rec.Total > policy.limit {
+		return "", 0, errors.New("insufficient disk space for the retained regional source")
+	}
 	if rec.ifRange() == "" || rec.Total > policy.limit || (policy.redirect == nil && rec.URL != address) {
 		existing = 0
 	}
@@ -269,6 +298,10 @@ func fetchSourcePartial(ctx context.Context, client *http.Client, address, parti
 	defer timer.Stop()
 	buf := make([]byte, 64<<10)
 	received := existing
+	// Free space is checked again while the source arrives, so a download never
+	// consumes the scratch reserve that SQLite and processing depend on (#124 D3).
+	floor, _ := ctx.Value(mapDiskFloorKey{}).(func() error)
+	checked := existing
 	var copyErr error
 	for {
 		n, readErr := resp.Body.Read(buf)
@@ -277,7 +310,7 @@ func fetchSourcePartial(ctx context.Context, client *http.Client, address, parti
 			if onRead != nil {
 				onRead(n)
 			}
-			if received+int64(n) > policy.limit || (total >= 0 && received+int64(n) > total) {
+			if int64(n) > policy.limit-received || (total >= 0 && int64(n) > total-received) {
 				copyErr = tooLarge
 				break
 			}
@@ -286,6 +319,13 @@ func fetchSourcePartial(ctx context.Context, client *http.Client, address, parti
 				break
 			}
 			received += int64(n)
+			if floor != nil && received-checked >= mapDiskCheckBytes {
+				checked = received
+				if ferr := floor(); ferr != nil {
+					copyErr = ferr
+					break
+				}
+			}
 			if progress != nil {
 				progress(received, total)
 			}

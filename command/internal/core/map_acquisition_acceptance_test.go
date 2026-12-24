@@ -136,7 +136,7 @@ func TestMapApprovalAPIRefusalInsufficientRepeatedAndRestart(t *testing.T) {
 		t.Fatal(state)
 	}
 	approveAPI(t, s, p, m.ID, 7_999_999, 400)
-	approveAPI(t, s, p, m.ID, mapTransferLimit+1, 400)
+	approveAPI(t, s, p, m.ID, -1, 400)
 	unchanged, _ := s.transferState(m.ID)
 	if state != unchanged {
 		t.Fatal("refused/insufficient approval mutated ledger", unchanged)
@@ -629,15 +629,15 @@ func verifyRealPBFCoordinates(t *testing.T, pbf []byte, features []json.RawMessa
 	t.Logf("independent PBF reference: all %d crop ways / %d original nodes match geographic coordinates", len(decoded), len(nodes))
 }
 
-func TestMapCumulativeLimitCannotOfferImpossibleApproval(t *testing.T) {
+func TestMapTransferCounterCannotOfferImpossibleApproval(t *testing.T) {
 	s := extensionStore(t)
 	m, err := s.createMapJob(mapCircle{Lat: .1, Lon: .1, Radius: 373}, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = s.changeTransfer(m.ID, func(state *mapTransfer) error {
-		state.Allowance = mapTransferLimit
-		state.Charged = mapTransferLimit - 5
+		state.Allowance = math.MaxInt64
+		state.Charged = math.MaxInt64 - 5
 		state.Received = state.Charged
 		return nil
 	})
@@ -658,7 +658,7 @@ func TestMapCumulativeLimitCannotOfferImpossibleApproval(t *testing.T) {
 	if err != nil || state.Required != 0 {
 		t.Fatal(state, err)
 	}
-	_, err = s.changeTransfer(m.ID, func(state *mapTransfer) error { state.Charged = mapTransferLimit; return nil })
+	_, err = s.changeTransfer(m.ID, func(state *mapTransfer) error { state.Charged = math.MaxInt64; return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -670,5 +670,90 @@ func TestMapCumulativeLimitCannotOfferImpossibleApproval(t *testing.T) {
 	state, err = s.transferState(m.ID)
 	if err != nil || state.Required != 0 {
 		t.Fatal(state, err)
+	}
+}
+
+// A finite API client budget for fixtures, independent of dashboard consent.
+const testMapAllowance int64 = 1_000_000_000
+
+func TestMapFullApprovalAcrossFormerCap(t *testing.T) {
+	s := extensionStore(t)
+	m, err := s.createMapJob(mapCircle{Lat: .1, Lon: .1, Radius: 373}, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newMapProvider()
+	approveAPI(t, s, p, m.ID, 1_725_209_808, 200)
+	if tr, err := s.transferState(m.ID); err != nil || tr.FullMap || tr.Allowance != 1_725_209_808 {
+		t.Fatal(tr, err)
+	}
+	mapAPICall(t, mapAcceptanceHandler(s, p), "/local/maps/"+m.ID+"/approve-transfer", map[string]any{"approve_full_map": true, "approved_bytes": 42}, 400)
+	mapAPICall(t, mapAcceptanceHandler(s, p), "/local/maps/"+m.ID+"/approve-transfer", map[string]bool{"approve_full_map": true}, 200)
+	_, err = s.changeTransfer(m.ID, func(tr *mapTransfer) error { tr.Received = 999_999_995; tr.Charged = tr.Received; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(context.Background(), mapBudgetKey{}, &mapBudget{s: s, id: m.ID, fixed: true})
+	for _, length := range []int64{10, -1, 1_725_209_808} {
+		client := mapHTTPClient(ctx, &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Header: make(http.Header), ContentLength: length, Body: io.NopCloser(strings.NewReader("1234567890"))}, nil
+		})})
+		req, _ := http.NewRequestWithContext(ctx, "GET", "https://example.invalid/source", nil)
+		resp, e := client.Do(req)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if length <= 10 {
+			n, e := io.Copy(io.Discard, resp.Body)
+			if n != 10 || e != nil {
+				t.Fatal(n, e)
+			}
+		}
+		resp.Body.Close()
+	}
+	path := s.path
+	s.Close()
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if tr, e := s.transferState(m.ID); e != nil || !tr.FullMap || tr.Received != 1_000_000_015 || tr.Charged != tr.Received || tr.Required != 0 {
+		t.Fatal(tr, e)
+	}
+}
+
+func TestMapEnhancedFullApprovalPreservesEarlierCharges(t *testing.T) {
+	s := extensionStore(t)
+	in := preparationRequest{Lat: 27.37681, Lon: 88.77247, RadiusM: 20000, ApprovedBytes: 1_725_209_808}
+	if err := in.validate(); err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := s.beginPreparationTransfer(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.changeTransfer(id, func(tr *mapTransfer) error {
+		tr.Charged = 1_000_000_001
+		tr.Received = tr.Charged
+		tr.Required = 2_000_000_000
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.ApproveFullMap = true
+	if in.validate() == nil {
+		t.Fatal("ambiguous approval")
+	}
+	in.ApprovedBytes = 0
+	if err := in.validate(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		again, tr, e := s.beginPreparationTransfer(in)
+		if e != nil || again != id || !tr.FullMap || tr.Required != 0 || tr.Received != 1_000_000_001 || tr.Charged != tr.Received {
+			t.Fatal(again, tr, e)
+		}
 	}
 }

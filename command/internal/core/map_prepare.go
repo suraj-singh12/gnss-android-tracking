@@ -11,6 +11,7 @@ package core
 // progress uses the approved four plain-language stages.
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -187,6 +188,12 @@ func (j *prepJob) set(stage, detail string) {
 	j.mu.Unlock()
 }
 
+// repeatsDeterministicFailure reports whether Retry would repeat a failure
+// already proven deterministic for this exact source, pack and processing route.
+func (st prepJobState) repeatsDeterministicFailure(sourceSHA, pack string) bool {
+	return st.DeterministicFailure && st.FailedSourceSHA != "" && st.FailedSourceSHA == sourceSHA && st.Diagnostic != nil && st.Diagnostic.Route == prepRoute && st.Diagnostic.PackVersion == pack
+}
+
 func (j *prepJob) fail(err error) {
 	j.mu.Lock()
 	j.closeActiveLocked("failed")
@@ -196,6 +203,7 @@ func (j *prepJob) fail(err error) {
 	var extErr *prepExtractionError
 	if errors.As(err, &extErr) {
 		d := extErr.Diagnostic
+		d.Route = prepRoute
 		j.state.Diagnostic = &d
 		j.state.DeterministicFailure = d.Deterministic
 		if d.SourceSHA256 != "" {
@@ -363,7 +371,7 @@ func hashFile(path string) (string, error) {
 	}
 	defer f.Close()
 	h := sha256.New()
-	if _, e := io.Copy(h, io.LimitReader(f, pbfFileLimit+1)); e != nil {
+	if _, e := io.Copy(h, f); e != nil {
 		return "", e
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
@@ -414,6 +422,28 @@ func osmiumToGeoJSONSeq(ctx context.Context, packDir, pbfPath string, bounds [4]
 	envelope := regionalEnvelope(bounds)
 	bbox := fmt.Sprintf("%g,%g,%g,%g", envelope[0], envelope[1], envelope[2], envelope[3])
 	emit("cropping regional data to your area")
+	// The streaming crop is the normal route: its memory follows the requested
+	// area. The native extract below remains as the fallback for an archive
+	// the streaming crop cannot read, and keeps its full diagnostics.
+	started := time.Now()
+	opl, compact := filepath.Join(work, "crop.opl"), filepath.Join(work, "crop-compact.opl")
+	clipErr := clipRegionalPBF(ctx, pbfPath, envelope, opl, maxRegionalOPL)
+	if clipErr == nil {
+		if clipErr = renumberOPL(ctx, opl, compact); clipErr == nil {
+			clipErr = runPack(ctx, packDir, "osmium", "cat", "--overwrite", "-o", crop, compact)
+		}
+	}
+	_, _ = os.Remove(opl), os.Remove(compact)
+	if clipErr == nil {
+		return exportPreparationFeatures(ctx, packDir, crop, work, false, emit)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(clipErr, errClipBudget) || errors.Is(clipErr, errRegionalOPLBudget) {
+		diag := prepDiagnostic{Stage: prepStageFeatures, Tool: "command-crop", Strategy: "streaming", ExitCode: -1, Reason: "area_budget", ElapsedMS: time.Since(started).Milliseconds(), PackVersion: filepath.Base(packDir), Stderr: clipErr.Error()}
+		return &prepExtractionError{Message: "this area holds more geographical detail than one map supports — choose a smaller radius", Diagnostic: diag, Err: clipErr}
+	}
 	e := runPack(ctx, packDir, "osmium", "extract", "-b", bbox, "-s", "smart", "--overwrite", "-o", crop, pbfPath)
 	if e != nil {
 		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(e, context.Canceled) {
@@ -504,17 +534,15 @@ func exportPreparationFeatures(ctx context.Context, packDir, pbf string, work st
 		return e
 	}
 	if verifyRefs {
-		if err := runPack(ctx, packDir, "osmium", "check-refs", "-r", filt); err != nil {
+		// Every way kept from a combined boundary crop must have all its nodes.
+		// Relations legitimately reference members outside the cropped area.
+		if err := runPack(ctx, packDir, "osmium", "check-refs", filt); err != nil {
 			return fmt.Errorf("regional sources have incomplete geographical references; choose a smaller area or move away from the boundary: %w", err)
 		}
 	}
 	seq := filepath.Join(work, "all.geojsonseq")
 	emit("assembling map geometry")
-	args := []string{"export", "--overwrite", "-f", "geojsonseq", "-o", seq, filt}
-	if verifyRefs {
-		args = append(args, "--stop-on-error")
-	}
-	return runPack(ctx, packDir, "osmium", args...)
+	return runPack(ctx, packDir, "osmium", "export", "--overwrite", "-f", "geojsonseq", "-o", seq, filt)
 }
 
 // classifyBands reads the osmium geojsonseq, applies the ported classifier and
@@ -1328,12 +1356,11 @@ func (s *Store) publishPreparedMap(ctx context.Context, jobRowID, source, styleI
 // publishPreparedMapRevision atomically publishes a compatible immutable Format 2
 // revision. When finalize is false (intermediate vector-first or partial
 // enrichment publication), the job's transfer ledger and hidden prep-* marker
-// remain intact so remaining layers or Retry share the same cumulative 1 GB
+// remain intact so remaining layers or Retry share the same cumulative
 // ledger. Previously published revisions remain immutable so an active map
 // opened via Open map or pinned by a recording is never deleted out from under
 // the operator.
-func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMapID, source, styleID string, products map[string]*admittedProduct, gterr []byte, missing []string, provenance map[string]string, attribution string, requested json.RawMessage, finalize bool) (savedMap, error) {
-	_ = prevMapID
+func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, _, source, styleID string, products map[string]*admittedProduct, gterr []byte, missing []string, provenance map[string]string, attribution string, requested json.RawMessage, finalize bool) (savedMap, error) {
 	d := enhancedMapDoc{
 		Type: "GNSS-enhanced-map", Version: 2, Style: styleID,
 		Products: map[string]enhancedProduct{}, Missing: missing,
@@ -1388,6 +1415,12 @@ func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMa
 		}
 	}
 	if exists > 0 {
+		// Deduplication must not turn a corrupt retained tile into a
+		// successful Retry. Only restore the exact bytes committed by this
+		// content-addressed descriptor. Never replace a different revision.
+		if e = restorePreparedBytes(ctx, tx, id, doc, products, gterr); e != nil {
+			return m, e
+		}
 		if e = tx.QueryRow(`SELECT source,created FROM offline_maps WHERE id=?`, id).Scan(&m.Source, &m.Created); e != nil {
 			return m, e
 		}
@@ -1407,6 +1440,9 @@ func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMa
 	if _, e = tx.Exec(`INSERT INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, id, m.Source, doc, m.Created); e != nil {
 		return m, e
 	}
+	if _, e = tx.Exec(`INSERT INTO offline_map_publications(map_id,job_id) VALUES(?,?)`, id, jobRowID); e != nil {
+		return m, e
+	}
 	if len(gterr) > 0 {
 		if _, e = tx.Exec(`INSERT INTO offline_terrain(map_id,data) VALUES(?,?)`, id, gterr); e != nil {
 			return m, e
@@ -1423,6 +1459,42 @@ func (s *Store) publishPreparedMapRevision(ctx context.Context, jobRowID, prevMa
 	return m, e
 }
 
+func restorePreparedBytes(ctx context.Context, tx *sql.Tx, id string, doc []byte, products map[string]*admittedProduct, gterr []byte) error {
+	var actual []byte
+	if err := tx.QueryRowContext(ctx, "SELECT data FROM offline_maps WHERE id=?", id).Scan(&actual); err != nil {
+		return err
+	}
+	if !bytes.Equal(actual, doc) {
+		return errors.New("saved map descriptor differs from the prepared revision")
+	}
+	// Compare in SQLite so the healthy path never copies a second tile set into Go.
+	for name, product := range products {
+		for _, t := range product.tiles {
+			var identical bool
+			err := tx.QueryRowContext(ctx, "SELECT data=? AND sha=? FROM offline_map_tiles WHERE map_id=? AND product=? AND z=? AND x=? AND y=?", t.data, t.sha, id, name, t.z, t.x, t.y).Scan(&identical)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if identical {
+				continue
+			}
+			if shaMap(t.data) != t.sha {
+				return errors.New("replacement tile failed verification")
+			}
+			if _, err = tx.ExecContext(ctx, `INSERT INTO offline_map_tiles(map_id,product,z,x,y,data,sha) VALUES(?,?,?,?,?,?,?)
+ ON CONFLICT(map_id,product,z,x,y) DO UPDATE SET data=excluded.data,sha=excluded.sha`, id, name, t.z, t.x, t.y, t.data, t.sha); err != nil {
+				return err
+			}
+		}
+	}
+	if len(gterr) > 0 {
+		_, err := tx.ExecContext(ctx, `INSERT INTO offline_terrain(map_id,data) VALUES(?,?)
+ ON CONFLICT(map_id) DO UPDATE SET data=excluded.data WHERE data<>excluded.data`, id, gterr)
+		return err
+	}
+	return nil
+}
+
 // loadPublishedProducts reloads verified immutable products from an already
 // published Format 2 revision so stage-aware Retry/Resume skips finished work.
 func (s *Store) loadPublishedProducts(ctx context.Context, mapID string) (map[string]*admittedProduct, []byte, map[string]string, string, error) {
@@ -1434,38 +1506,57 @@ func (s *Store) loadPublishedProducts(ctx context.Context, mapID string) (map[st
 		return nil, nil, nil, "", errors.New("published revision unavailable")
 	}
 	products := map[string]*admittedProduct{}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	db := s.viewDB
+	if db == nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		db = s.db
+	}
 	for name, meta := range doc.Products {
 		if name == productGterr {
 			continue
 		}
-		rows, err := s.db.QueryContext(ctx, `SELECT z,x,y,data,sha FROM offline_map_tiles WHERE map_id=? AND product=?`, mapID, name)
+		rows, err := db.QueryContext(ctx, `SELECT z,x,y,data,sha FROM offline_map_tiles WHERE map_id=? AND product=?`, mapID, name)
 		if err != nil {
 			return nil, nil, nil, "", err
 		}
 		ap := &admittedProduct{minzoom: meta.Minzoom, maxzoom: meta.Maxzoom, bounds: meta.Bounds, setHash: meta.SHA}
 		var hashRows [][5]any
+		damaged := false
 		for rows.Next() {
 			var t admittedTile
 			if err := rows.Scan(&t.z, &t.x, &t.y, &t.data, &t.sha); err != nil {
 				rows.Close()
 				return nil, nil, nil, "", err
 			}
+			if shaMap(t.data) != t.sha {
+				damaged = true
+				break
+			}
 			ap.tiles = append(ap.tiles, t)
 			ap.bytes += len(t.data)
 			hashRows = append(hashRows, [5]any{t.z, t.x, t.y, t.sha, len(t.data)})
 		}
 		rows.Close()
-		if len(ap.tiles) != meta.Tiles || tileSetHash(hashRows) != meta.SHA {
+		if err := rows.Err(); err != nil {
+			return nil, nil, nil, "", err
+		}
+		if damaged || ap.bytes != meta.Bytes || len(ap.tiles) != meta.Tiles || tileSetHash(hashRows) != meta.SHA {
+			if name != productVector {
+				continue
+			}
 			return nil, nil, nil, "", errors.New("published product integrity mismatch")
 		}
 		products[name] = ap
 	}
 	var gterr []byte
-	if _, ok := doc.Products[productGterr]; ok {
-		if err := s.db.QueryRowContext(ctx, `SELECT data FROM offline_terrain WHERE map_id=?`, mapID).Scan(&gterr); err != nil {
+	if _, ok := doc.Products[productGterr]; ok && products[productDEM] != nil {
+		if err := db.QueryRowContext(ctx, `SELECT data FROM offline_terrain WHERE map_id=?`, mapID).Scan(&gterr); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, nil, "", err
+		}
+		if meta := doc.Products[productGterr]; len(gterr) != meta.Bytes || shaMap(gterr) != meta.SHA {
+			gterr = nil
+			delete(products, productDEM)
 		}
 	}
 	prov := map[string]string{}
@@ -1531,6 +1622,10 @@ func (s *Store) basicWork(ctx context.Context, plan mapPlan) (*basicVectorWork, 
 }
 
 func (st *prepJobState) basicReady(id string, ready, total int) {
+	if st.EnhancedReady {
+		// A verified Enhanced revision already owns the usable map.
+		return
+	}
 	st.BasicMapID = id
 	st.basicProgress = coverage(ready, total)
 	st.UsableMapID = id
@@ -1571,8 +1666,11 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, job *pre
 	}
 	fastCtx, cancel := context.WithTimeout(ctx, basicVectorMaxTotalBudget)
 	defer cancel()
+	// Completed chunks leave w.missing so a later attempt in the same job
+	// (for example the failure fallback) never fetches them again.
 	ready := len(plan.Chunks) - len(w.missing)
-	for i, ch := range w.missing {
+	for i := 0; len(w.missing) > 0; i++ {
+		ch := w.missing[0]
 		if i > 0 && sleepWithContext(fastCtx, spacing) != nil {
 			break
 		}
@@ -1592,6 +1690,13 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, job *pre
 			b, err = fetch()
 		}
 		if err != nil {
+			// A provider gap leaves Enhanced free to proceed, but the operator
+			// must be able to see why no basic map arrived.
+			if ctx.Err() == nil {
+				job.mu.Lock()
+				job.state.BasicPreviewError = "basic vector provider unavailable: " + err.Error()
+				job.mu.Unlock()
+			}
 			break
 		}
 		var src struct {
@@ -1601,17 +1706,66 @@ func (s *Store) tryFastBasicVector(ctx context.Context, p *mapProvider, job *pre
 			return err
 		}
 		ev := chunkEvidence{Status: "complete", Attempts: ch.Vector.Attempts + 1, Bytes: len(b), At: s.Now().UTC().Format(wireTime), SourceURL: p.overpass, SourceBytes: src.Bytes}
+		ready++
+		// The Enhanced pipeline updates other fields of the same state while
+		// this runs, so only the basic fields change under the lock.
 		next := job.snapshot()
-		next.basicReady(w.id, ready+i+1, len(plan.Chunks))
+		next.basicReady(w.id, ready, len(plan.Chunks))
 		if err := s.publishBasicChunk(ctx, plan, w.id, !w.exists, maxExisting, ch.Key, b, ev, next); err != nil {
 			return fmt.Errorf("saving verified basic geography: %w", err)
 		}
 		w.exists = true
+		w.missing = w.missing[1:]
 		job.mu.Lock()
-		job.state = next
+		job.state.basicReady(w.id, ready, len(plan.Chunks))
 		job.mu.Unlock()
 	}
 	return ctx.Err()
+}
+
+// startBasicVector runs the basic Overpass route beside regional download and
+// processing. The returned function stops it and waits. It reports a failure
+// that must stop the job; capacity gaps and provider gaps are recorded for the
+// operator and leave Enhanced free to continue. An attempt that this function
+// interrupted stays retryable so the failure fallback can finish the areas.
+func (s *Store) startBasicVector(parent, ctx context.Context, abort context.CancelCauseFunc, p *mapProvider, job *prepJob, plan mapPlan) func(bool) error {
+	bctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	var result error
+	go func() {
+		defer close(done)
+		result = s.tryFastBasicVector(bctx, p, job, plan, true)
+		if result != nil && !errors.Is(result, context.Canceled) && !errors.Is(result, errChunkCapacity) && !errors.Is(result, errPreviewSlot) {
+			abort(result)
+		}
+	}()
+	var once sync.Once
+	var out error
+	return func(interrupt bool) error {
+		once.Do(func() {
+			if interrupt {
+				cancel()
+			}
+			<-done
+			cancel()
+			switch {
+			case result == nil || parent.Err() != nil:
+			case errors.Is(result, context.Canceled):
+				job.basic.attempted = false
+			case errors.Is(result, errChunkCapacity) || errors.Is(result, errPreviewSlot):
+				// A GeoJSON preview can exceed the library quota even when
+				// the indexed Enhanced revision fits. Never suppress I/O,
+				// integrity or cancellation errors as optional capacity.
+				job.mu.Lock()
+				job.state.BasicPreviewError = result.Error()
+				job.mu.Unlock()
+				out = s.saveMapJobRecord(job.snapshot().ID, "enhanced", job.snapshot())
+			default:
+				out = result
+			}
+		})
+		return out
+	}
 }
 
 // For a new radius, the first verified body creates the library entry.
@@ -1650,6 +1804,9 @@ func (s *Store) publishBasicChunk(ctx context.Context, plan mapPlan, id string, 
 		if _, err := tx.ExecContext(ctx, `INSERT INTO offline_maps(id,source,data,created) VALUES(?,?,?,?)`, m.ID, m.Source, doc, m.Created); err != nil {
 			return err
 		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO offline_map_publications(map_id,job_id) VALUES(?,?)`, id, next.ID); err != nil {
+			return err
+		}
 	}
 	if err := writeMapChunk(ctx, tx, id, key, "vector", data, evidence); err != nil {
 		return err
@@ -1675,10 +1832,11 @@ func (s *Store) SweepPrepJobRows() {
 }
 
 type preparationRequest struct {
-	Lat           float64 `json:"lat"`
-	Lon           float64 `json:"lon"`
-	RadiusM       float64 `json:"radius_m"`
-	ApprovedBytes int64   `json:"approved_bytes"`
+	Lat            float64 `json:"lat"`
+	Lon            float64 `json:"lon"`
+	RadiusM        float64 `json:"radius_m"`
+	ApprovedBytes  int64   `json:"approved_bytes"`
+	ApproveFullMap bool    `json:"approve_full_map,omitempty"`
 }
 
 func (in preparationRequest) circle() mapCircle {
@@ -1686,8 +1844,8 @@ func (in preparationRequest) circle() mapCircle {
 }
 
 func (in preparationRequest) validate() error {
-	if in.ApprovedBytes <= 0 || in.ApprovedBytes > mapTransferLimit {
-		return errors.New("approved bytes outside supported limit")
+	if in.ApprovedBytes < 0 || (in.ApprovedBytes == 0) != in.ApproveFullMap {
+		return errors.New("approve the full map or specify a positive transfer allowance")
 	}
 	p, err := planCircle(mapCircle{Lat: in.Lat, Lon: in.Lon, Radius: in.RadiusM})
 	if err != nil {
@@ -1699,11 +1857,15 @@ func (in preparationRequest) validate() error {
 	return nil
 }
 
-func (s *Store) beginPreparationTransfer(in preparationRequest) (string, mapTransfer, error) {
-	c := in.circle()
+func prepJobID(c mapCircle) string {
 	identity, _ := json.Marshal(c)
 	h := sha256.Sum256(identity)
-	jobID := "prep-" + hex.EncodeToString(h[:16])
+	return "prep-" + hex.EncodeToString(h[:16])
+}
+
+func (s *Store) beginPreparationTransfer(in preparationRequest) (string, mapTransfer, error) {
+	jobID := prepJobID(in.circle())
+	c := in.circle()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
@@ -1718,6 +1880,24 @@ func (s *Store) beginPreparationTransfer(in preparationRequest) (string, mapTran
 	initial := mustJSON(mapTransfer{Allowance: in.ApprovedBytes})
 	if _, err = tx.Exec(`INSERT OR IGNORE INTO offline_map_transfers(map_id,data) VALUES(?,?)`, jobID, string(initial)); err != nil {
 		return jobID, mapTransfer{}, err
+	}
+	// A new explicit full-map approval can upgrade a paused numeric job.
+	// Keep its counters and source across pack installation, retries and restarts.
+	if in.ApproveFullMap {
+		var raw string
+		if err = tx.QueryRow("SELECT data FROM offline_map_transfers WHERE map_id=?", jobID).Scan(&raw); err != nil {
+			return jobID, mapTransfer{}, err
+		}
+		var tr mapTransfer
+		if err = json.Unmarshal([]byte(raw), &tr); err != nil {
+			return jobID, mapTransfer{}, err
+		}
+		shown, _ := mapEstimates.Load(s.path + "|" + jobID)
+		n, _ := shown.(int64)
+		tr.approveFullMap(n)
+		if _, err = tx.Exec("UPDATE offline_map_transfers SET data=? WHERE map_id=?", string(mustJSON(tr)), jobID); err != nil {
+			return jobID, mapTransfer{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return jobID, mapTransfer{}, err
@@ -1825,7 +2005,7 @@ func checkPreparationDir(path string) error {
 }
 
 // prepPipeline is the single-attempt pipeline body.
-func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, plan mapPlan, packDir, work string) error {
+func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, plan mapPlan, packDir, work string) (retErr error) {
 	// subprocess paths must stay valid even when the daemon was launched with
 	// relative -db paths: pack commands resolve against absolute locations only
 	if abs, e := filepath.Abs(work); e == nil {
@@ -1851,13 +2031,16 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		}
 	}}
 	ctx = context.WithValue(ctx, mapBudgetKey{}, budget)
+	// A failure of the concurrent basic route that must stop the job (I/O or
+	// integrity) aborts the regional route through this context.
+	parent := ctx
+	ctx, abort := context.WithCancelCause(ctx)
+	defer abort(nil)
 
 	// Check if this job is resuming a previously published vector-first or
 	// partially enriched revision so completed stages are never redone.
 	prevSnap := job.snapshot()
 	prevMapID := prevSnap.UsableMapID
-	prevFailedSHA := prevSnap.FailedSourceSHA
-	prevDeterministic := prevSnap.DeterministicFailure
 
 	// 1. OSM acquisition & vector pipeline (skip if verified vector revision exists)
 	job.mu.Lock()
@@ -1906,12 +2089,26 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 			job.state.UsableMapID = prevMapID
 			job.mu.Unlock()
 			job.persist()
+		} else {
+			// The checkpoint alone is not proof of usable data.
+			job.mu.Lock()
+			job.state.VectorReady, job.state.EnhancedReady = false, false
+			job.state.MapID, job.state.UsableMapID = "", ""
+			job.mu.Unlock()
+			job.persist()
 		}
 	}
 
 	var regions []preparedRegion
 	var entries []pbfCacheEntry
 	var err error
+	// stopBasic cancels and joins the concurrent basic route, if one started.
+	stopBasic := func(bool) error { return nil }
+	defer func() {
+		if berr := stopBasic(true); berr != nil && (retErr == nil || errors.Is(retErr, context.Canceled)) {
+			retErr = berr
+		}
+	}()
 	if !havePublishedVector {
 		// Prioritize immediate reuse of existing valid basic geography for this
 		// area before regional catalog/planning, download, or extraction.
@@ -1929,6 +2126,20 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		job.set(prepStageDownload, "locating geographical data for your area")
 		job.part("map_data")
 		regions = p.rememberedPreparationRegions(plan.Bounds)
+		if len(regions) > 1 {
+			// A remembered set that cannot be combined is planned again so
+			// the publisher check there can replace the outdated extract.
+			if _, mismatch := checkRegionalSnapshot(regions); mismatch != nil {
+				regions = nil
+			} else {
+				for _, r := range regions {
+					if r.refresh {
+						regions = nil
+						break
+					}
+				}
+			}
+		}
 		if regions == nil {
 			regions, err = s.planPreparationRegions(ctx, p, plan.Bounds)
 			if err != nil {
@@ -1946,32 +2157,31 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 				break
 			}
 		}
+		// Basic geography is fetched from Overpass while the regional source
+		// downloads and processes, so a slow regional transfer never delays the
+		// first usable map. Both routes keep drawing on this job's one ledger.
 		if (needsRegionalDownload || basic.exists) && len(basic.missing) > 0 {
-			job.set(prepStageDownload, "acquiring missing basic vector areas")
-			if err := s.tryFastBasicVector(ctx, p, job, plan, true); err != nil {
-				// A GeoJSON preview can exceed the library quota even when
-				// the indexed Enhanced revision fits. Never suppress I/O,
-				// integrity or cancellation errors as optional capacity.
-				if !errors.Is(err, errChunkCapacity) && !errors.Is(err, errPreviewSlot) {
-					return err
-				}
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				job.mu.Lock()
-				job.state.BasicPreviewError = err.Error()
-				job.mu.Unlock()
-				if err := s.saveMapJobRecord(id, "enhanced", job.snapshot()); err != nil {
-					return err
-				}
-			}
+			stopBasic = s.startBasicVector(parent, ctx, abort, p, job, plan)
 		}
 
-		entries = make([]pbfCacheEntry, 0, len(regions))
-		regionalRemaining := pbfFileLimit
+		// Account for earlier attempts and preview traffic before fetching
+		// the first of several sources. The transport enforces the actual
+		// byte limit even if validators or sizes change after planning.
 		if len(regions) > 1 {
-			regionalRemaining = maxRegionalPairBytes
+			tr, err := s.transferState(id)
+			if err != nil {
+				return err
+			}
+			var need int64
+			for _, r := range regions {
+				need += r.remaining()
+			}
+			if need > tr.remaining() {
+				return fmt.Errorf("regional sources need %d more bytes but only %d remain under the approved map transfer limit", need, tr.remaining())
+			}
 		}
+		entries = make([]pbfCacheEntry, 0, len(regions))
+		regionalRemaining := int64(maxRegionalBytes)
 		for i, r := range regions {
 			if r.bytes > regionalRemaining && r.cached == nil {
 				return errors.New("regional sources exceed the supported processing limit")
@@ -1987,14 +2197,12 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 
 		// Refuse blind deterministic re-extraction of the exact same failing
 		// regional source SHA unless the source or pack changed.
-		sourceSHA := ""
-		if len(entries) > 0 {
-			sourceSHA = entries[0].SHA256
-			if len(entries) > 1 {
-				sourceSHA += "+" + entries[1].SHA256
-			}
+		var hashes []string
+		for _, entry := range entries {
+			hashes = append(hashes, entry.SHA256)
 		}
-		if prevDeterministic && prevFailedSHA != "" && sourceSHA == prevFailedSHA && prevSnap.Diagnostic != nil && prevSnap.Diagnostic.PackVersion == filepath.Base(packDir) {
+		sourceSHA := strings.Join(hashes, "+")
+		if prevSnap.repeatsDeterministicFailure(sourceSHA, filepath.Base(packDir)) {
 			diag := *prevSnap.Diagnostic
 			return &prepExtractionError{
 				Message:    "same verified regional extract previously failed extraction deterministically — refusing blind retry; inspect diagnostics or change area/pack",
@@ -2003,19 +2211,21 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 			}
 		}
 
-		if len(regions) == 2 {
-			if err := mapDiskReserve(s.path, uint64(3*pbfFileLimit)); err != nil {
+		if len(regions) > 1 {
+			if err := mapDiskReserve(s.path, uint64(len(regions)+2)*maxRegionalOPL+4*maxRegionalClipBytes); err != nil {
 				return err
 			}
-			var available [2][4]float64
+			available := make([][4]float64, len(regions))
+			var geometries []json.RawMessage
 			for i, r := range regions {
 				material, err := pbfHeader(r.sourcePath())
 				if err != nil {
 					return err
 				}
 				available[i] = material.Bounds
+				geometries = append(geometries, r.feature.Geometry)
 			}
-			if !footprintsCoverAvailablePair(regions[0].feature.Geometry, regions[1].feature.Geometry, regionalEnvelope(plan.Bounds), available) {
+			if !footprintsCoverAvailable(geometries, regionalEnvelope(plan.Bounds), available) {
 				return errors.New("local regional extracts do not cover the requested area and its surroundings")
 			}
 		}
@@ -2079,6 +2289,9 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		// the operator can open and use it right away. When only one library
 		// slot remains (63/64), reserve that final slot for the end-of-pipeline
 		// publication so enrichment or partial-failure publication still succeeds.
+		if err := stopBasic(true); err != nil {
+			return err
+		}
 		s.mu.Lock()
 		var libCount int
 		_ = s.db.QueryRow(`SELECT count(*) FROM offline_maps WHERE id NOT LIKE 'prep-%'`).Scan(&libCount)
@@ -2186,6 +2399,9 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		}
 	}
 
+	if products[productDEM] != nil && len(gterr) == 0 && !slices.Contains(missing, productGterr) {
+		missing = append(missing, productGterr)
+	}
 	// 4. land cover (optional enrichment)
 	var wcPaths []string
 	var wcIdentities []string
@@ -2234,6 +2450,19 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 		}
 	}
 
+	// Native encoding errors can occur after a successful download. Do
+	// not let part("quality") turn a failed layer into a completed one.
+	job.mu.Lock()
+	for _, key := range failedParts {
+		part := job.state.Products[key]
+		if part.State == "active" {
+			part.Received = max(job.state.Received-part.base, 0)
+		}
+		part.State = "failed"
+		job.state.Products[key] = part
+	}
+	job.mu.Unlock()
+
 	// 5. validation + atomic publication
 	job.part("quality")
 	job.set(prepStageQuality, "checking map quality")
@@ -2271,7 +2500,7 @@ func (s *Store) prepPipeline(ctx context.Context, p *mapProvider, job *prepJob, 
 	// succeeded enrichment) is published and usable. Keep the job recoverable
 	// so Retry only finishes the missing optional parts under the same ledger.
 	job.mu.Lock()
-	job.closeActiveLocked("failed")
+	job.closeActiveLocked("done") // validation passed; only failedParts are incomplete
 	job.state.Stage = prepStageFailed
 	job.state.MapID = m.ID
 	job.state.UsableMapID = m.ID
@@ -2390,10 +2619,10 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	if err != nil {
 		return nil, err
 	}
-	download := regionRemaining + demRemaining + landcoverBytes
+	download := addMapBytes(regionRemaining, demRemaining+landcoverBytes)
 	// storage: compressed source retained in cache plus finished map products;
 	// the products scale with density — conservative fixed class estimates
-	storage := cacheBytes + regionBytes + int64(demTiles)*demRawSize + 240<<20
+	storage := addMapBytes(cacheBytes+regionBytes, int64(demTiles)*demRawSize+240<<20)
 	out["region"] = strings.Join(names, " / ")
 	out["region_cached"] = cached
 	out["estimated_download_bytes"] = download
@@ -2410,7 +2639,7 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 	out["dem_download_bytes"] = demRemaining
 	out["dem_retained_bytes"] = demRetained
 	out["landcover_download_bytes"] = landcoverBytes
-	out["transfer_limit_bytes"] = mapTransferLimit
+	out["full_map_approval_supported"] = true
 	// one approval covers the one-time preparation tools too
 	tools := int64(0)
 	if pack == nil {
@@ -2424,7 +2653,7 @@ func (s *Store) prepEstimate(ctx context.Context, p *mapProvider, c mapCircle) (
 		out["tools_required"] = true
 	}
 	out["tools_download_bytes"] = tools
-	out["estimated_download_bytes"] = download + tools
+	out["estimated_download_bytes"] = addMapBytes(download, tools)
 	if free, e := mapDiskFree(s.path); e == nil {
 		out["free_disk_bytes"] = free
 	}
@@ -2466,15 +2695,24 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 		defer cancel()
+		estimateSlot.Lock()
+		defer estimateSlot.Unlock()
 		if !terrainPreparation.TryLock() {
 			failure(w, 409, "map_busy", errors.New("another map preparation is active"))
 			return true
 		}
-		defer terrainPreparation.Unlock()
 		est, err := s.prepEstimate(ctx, p, in)
+		terrainPreparation.Unlock()
+		if errors.Is(err, errRegionalCoverage) {
+			respond(w, 200, map[string]any{"unsupported": err.Error()})
+			return true
+		}
 		if err != nil {
 			failure(w, 422, "estimate_unavailable", err)
 			return true
+		}
+		if n, ok := est["estimated_download_bytes"].(int64); ok {
+			s.rememberMapEstimate(prepJobID(mapCircle{Lat: in.Lat, Lon: wrapLongitude(in.Lon), Radius: in.Radius}), n)
 		}
 		respond(w, 200, est)
 		return true
@@ -2499,7 +2737,7 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 			failure(w, 400, "invalid_request", err)
 			return true
 		}
-		if !terrainPreparation.TryLock() {
+		if !lockAfterEstimates() {
 			failure(w, 409, "map_busy", errors.New("another map preparation is active"))
 			return true
 		}
@@ -2509,6 +2747,10 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 				terrainPreparation.Unlock()
 			}
 		}()
+		if r.Context().Err() != nil {
+			// Stopped while waiting for an estimate: start nothing.
+			return true
+		}
 		pack := s.activePrepPack()
 		if pack == nil {
 			failure(w, 422, "pack_required", errors.New("preparation tools are not installed — set them up first"))
@@ -2558,7 +2800,7 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 		}
 		job := &prepJob{owner: s, done: make(chan struct{}), state: initState}
 		job.persist()
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), mapJobCeiling)
 		job.cancel = cancel
 		prepJobs.Lock()
 		select {
@@ -2625,4 +2867,16 @@ func (s *Store) mapPrepareHTTP(w http.ResponseWriter, r *http.Request, p *mapPro
 		return true
 	}
 	return false
+}
+
+// estimateSlot serializes size estimates. The dashboard estimates on every
+// edit of the form and an estimate holds the preparation slot for a bounded
+// time, so a request that meets one waits for it instead of reporting that a
+// map download is running. Real preparation work is still refused at once.
+var estimateSlot sync.Mutex
+
+func lockAfterEstimates() bool {
+	estimateSlot.Lock()
+	defer estimateSlot.Unlock()
+	return terrainPreparation.TryLock()
 }

@@ -191,7 +191,7 @@ func TestLegacyRegionalFallbackResumesInterruptedExtract(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e := s.approveMapTransfer(m.ID, mapTransferLimit); e != nil {
+	if e := s.approveMapTransfer(m.ID, testMapAllowance); e != nil {
 		t.Fatal(e)
 	}
 	j, _ := s.readMapJob(m.ID)
@@ -250,11 +250,11 @@ func TestLegacyEstimateSumsOverpassAttemptsAndRegionalFallback(t *testing.T) {
 	want := int64(mapLimit) + int64(len(data)) + demTileEstimateBytes
 	if est["region"] != "fixture region" || est["overpass_areas"].(int64) != 1 || est["overpass_bytes"].(int64) != mapLimit ||
 		est["region_download_bytes"].(int64) != int64(len(data)) || est["terrain_bytes"].(int64) != demTileEstimateBytes ||
-		est["estimated_download_bytes"].(int64) != want || est["estimate_kind"] != "estimate" || est["may_exceed_limit"] != false {
+		est["estimated_download_bytes"].(int64) != want || est["estimate_kind"] != "estimate" || est["full_map_approval_supported"] != true || est["transfer_limit_bytes"] != nil {
 		t.Fatalf("estimate %+v", est)
 	}
 	m, _ := s.createMapJob(c, nil, true)
-	s.approveMapTransfer(m.ID, mapTransferLimit)
+	s.approveMapTransfer(m.ID, testMapAllowance)
 	j, _ := s.readMapJob(m.ID)
 	if e := s.acquireMapChunk(context.Background(), p, m.ID, j.Plan.Chunks[0].Key, "vector", nil); e != nil {
 		t.Fatal(e)
@@ -595,7 +595,7 @@ func TestLegacyRegionalFallbackRecoversFromInconsistentRange(t *testing.T) {
 	p.catalog = address + "/index"
 	p.client = server.Client()
 	m, _ := s.createMapJob(mapCircle{.1, .1, 373}, nil, true)
-	s.approveMapTransfer(m.ID, mapTransferLimit)
+	s.approveMapTransfer(m.ID, testMapAllowance)
 	j, _ := s.readMapJob(m.ID)
 	key := j.Plan.Chunks[0].Key
 	for attempt := 1; attempt <= 2; attempt++ {
@@ -638,5 +638,43 @@ func TestPackDownloadRangeNotSatisfiableDiscardsPartial(t *testing.T) {
 	}
 	if _, e := os.Stat(partial); !os.IsNotExist(e) {
 		t.Fatal("unusable partial kept")
+	}
+}
+
+// Audit D3/D4 (#124): free space is checked while a source arrives, the partial
+// survives the stop, and the next call resumes. A client with no total timeout
+// still completes a transfer that takes longer than a short client deadline.
+func TestResumableFetchStopsAtDiskFloorAndResumes(t *testing.T) {
+	data := randomBytes(t, 40<<20)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"v1"`)
+		http.ServeContent(w, r, "x.osm.pbf", time.Time{}, bytes.NewReader(data))
+	}))
+	defer server.Close()
+	partial := filepath.Join(t.TempDir(), "x.partial")
+	var checks atomic.Int32
+	floorCtx := context.WithValue(context.Background(), mapDiskFloorKey{}, func() error {
+		if checks.Add(1) >= 2 {
+			return fmt.Errorf("insufficient disk space for regional processing")
+		}
+		return nil
+	})
+	_, _, err := resumableFetch(floorCtx, server.Client(), server.URL, partial, 1<<30, time.Minute, "test", noRedirect, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "insufficient disk space") {
+		t.Fatalf("download must stop at the floor: %v", err)
+	}
+	st, statErr := os.Stat(partial)
+	if statErr != nil || st.Size() < mapDiskCheckBytes || st.Size() >= int64(len(data)) {
+		t.Fatalf("partial must be kept for Retry: %v %v", st, statErr)
+	}
+	if checks.Load() > 6 {
+		t.Fatalf("floor should stop the transfer within a few intervals, checked %d times", checks.Load())
+	}
+	_, n, err := resumableFetch(context.Background(), server.Client(), server.URL, partial, 1<<30, time.Minute, "test", noRedirect, nil, nil)
+	if err != nil || n != int64(len(data)) {
+		t.Fatalf("resume after space is freed: %d %v", n, err)
+	}
+	if got, _ := os.ReadFile(partial); !bytes.Equal(got, data) {
+		t.Fatal("resumed file differs")
 	}
 }

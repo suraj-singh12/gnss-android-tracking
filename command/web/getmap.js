@@ -10,7 +10,6 @@
 "use strict";
 
 const GetMap = (() => {
-  const LIMIT = 1_000_000_000; // the per-map transfer ceiling enforced by Command
   const state = {
     config: null, // preview tile configuration
     estimate: null, // {mode, key, request, components, data}
@@ -217,12 +216,18 @@ const GetMap = (() => {
       state.estimate.data = { unknown: true, error: e.message };
       const u = card();
       u.append(head("Download size", "unknown"));
-      u.append(node("p", "getmap-note", `The size could not be estimated: ${e.message}. Download map still approves at most the ${mb(LIMIT)} limit for this map.`));
+      u.append(node("p", "getmap-note", `The size could not be estimated: ${e.message}. Download map approves the full transfer without a byte cap. You can stop it at any time.`));
       primary("Download map");
       return;
     }
     if (state.estimate?.key !== key) return;
     state.estimate.data = data;
+    if (data.unsupported) {
+      const u = card();
+      u.append(node("p", "getmap-note getmap-error", data.unsupported));
+      primary("Download map", { disabled: true });
+      return;
+    }
     if (mode === "enhanced") enhancedPrep.estimate = data;
     renderEstimate();
   }
@@ -276,7 +281,7 @@ const GetMap = (() => {
         data.dem_cached ? `${data.dem_cached} terrain tile${data.dem_cached === 1 ? "" : "s"}` : "",
       ].filter(Boolean);
       if (reused.length) list.push(["Already on this Command", reused.join(", "), "reused"]);
-      disk = `Regional processing requires 3 GB of free disk${data.free_disk_bytes ? `; ${mb(data.free_disk_bytes)} free` : ""}.`;
+      disk = `Regional processing needs 3 GB of workspace plus the source file${data.free_disk_bytes ? `; ${mb(data.free_disk_bytes)} free` : ""}.`;
       c.append(head("Estimated download", "about " + mb(total)));
     }
     if (data.dem_retained_bytes)
@@ -288,22 +293,10 @@ const GetMap = (() => {
         "p",
         "getmap-note",
         legacy
-          ? `This is an estimate, not a limit. Overpass usually sends much less; the regional extract is downloaded only if Overpass fails, and a Retry tries Overpass again. ${disk} Download map approves this once: Command never asks again and stops at the ${mb(LIMIT)} limit per map, keeping every verified area.`
-          : `${disk} Download map approves this once: if the area needs more than estimated, Command continues without asking again, up to the ${mb(LIMIT)} limit per map.`,
+          ? `This estimate includes the regional fallback if Overpass fails. Actual usage may vary by area and retry. ${disk} Download map approves the full transfer without a byte cap. You can stop it at any time.`
+          : `${disk} Download map approves the full transfer without a byte cap. Actual usage may exceed the estimate. You can stop it at any time.`,
       ),
     );
-    if (legacy && data.region_exceeds_source_limit) {
-      c.append(node("p", "getmap-note getmap-strong", `The regional extract for this area is larger than the ${mb(LIMIT)} source limit, so this map can only be completed while Overpass is available.`));
-    } else if (legacy && total > LIMIT) {
-      // not refused: Overpass normally needs far less than this estimate
-      c.append(node("p", "getmap-note getmap-strong", `If Overpass fails for many of these areas, the download would reach the ${mb(LIMIT)} limit and stop, keeping the verified areas. A smaller radius avoids this.`));
-    }
-    if (!legacy && total > LIMIT) {
-      c.classList.add("error");
-      c.append(node("p", "getmap-note getmap-error", `This area needs more than the ${mb(LIMIT)} limit for one map. Choose a smaller radius or a centre away from the region boundary.`));
-      primary("Download map", { disabled: true });
-      return;
-    }
     primary(`Download map · about ${mb(total)}`);
   }
   // reset follows an area change. A failed acquisition stays retryable only
@@ -316,6 +309,8 @@ const GetMap = (() => {
       persist();
     }
     if (areaChanged || !state.failed) $("getmap-status")?.replaceChildren();
+    // The size on the button belonged to the previous selection.
+    if (!state.failed) primary("Download map");
     clearPreview();
   }
 
@@ -386,7 +381,7 @@ const GetMap = (() => {
     c.append(head(title, right), bar, legend);
     const over = parts.find((p) => p.state === "active" && p.expected && got(p) > p.expected);
     if (over && !opts.failed)
-      c.append(node("p", "getmap-note getmap-strong", `This area needs more than estimated. Command continues without asking again; the map stays within the ${mb(LIMIT)} limit.`));
+      c.append(node("p", "getmap-note getmap-strong", `This area needs more than estimated. Command continues without asking again. You can stop the download at any time.`));
     if (opts.total > received) c.append(node("p", "getmap-note", `Transferred for this map across attempts: ${mb(opts.total)}.`));
     if (opts.detail) c.append(node("p", "getmap-note", opts.detail));
     if (opts.usableMapId) {
@@ -395,7 +390,9 @@ const GetMap = (() => {
       const unfinishedWhat = isEnhanced ? "Enhanced preparation did not finish" : "remaining layers did not finish";
       const partialBasic = !opts.enhancedReady && opts.basicCoverage === "partial" && opts.basicChunksReady && opts.basicChunksTotal;
       const label = opts.enhancedReady
-        ? "Enhanced vector map ready — verified map is saved in My Maps."
+        ? opts.failed
+          ? "Enhanced vector map ready — remaining layers did not finish."
+          : "Enhanced vector map ready — preparing additional layers."
         : partialBasic
           ? opts.failed
             ? `Partial basic vector map ready (${opts.basicChunksReady} of ${opts.basicChunksTotal} areas verified) — ${unfinishedWhat}; open this partial basic map or inspect details.`
@@ -448,7 +445,7 @@ const GetMap = (() => {
     const retry = state.failed;
     const est = state.estimate;
     const job = retry || est;
-    if (!job) return;
+    if (!job || job.data?.unsupported) return;
     // The single approval: pressing Download map for this exact acquisition.
     // Retry of the unchanged acquisition reuses it and asks nothing.
     state.approved.add(job.key);
@@ -547,12 +544,16 @@ const GetMap = (() => {
       basicChunksTotal: f.basicChunksTotal,
       title: f.stopped ? "Map download stopped" : f.pausedOnRestart ? "Map download paused on restart" : "Map download did not finish",
     });
-    c.append(node("p", "getmap-note getmap-strong", f.stopped ? "You stopped the download." : `${plainCause(f.message)}`));
+    c.append(node("p", "getmap-note getmap-strong", f.stopped
+      ? "You stopped the download."
+      : f.pausedOnRestart
+        ? `Command restarted while this map was in progress (${f.request.lat}, ${f.request.lon} · ${f.request.radius_m / 1000} km). Resume continues from the data already downloaded.`
+        : `${plainCause(f.message)}`));
     c.append(
       node(
         "p",
         "getmap-note",
-        "Your saved maps are unchanged. Retry uses verified areas and any partial source the provider can safely continue, with the original approval." +
+        `Your saved maps are unchanged. ${f.pausedOnRestart ? "Resume" : "Retry"} approves the full map without a byte cap and reuses verified data and any safe partial download.` +
           (f.usableMapId ? " Your verified map is ready in My Maps and can be opened now." : f.mode === "legacy" && f.id ? " The partly downloaded map stays in My Maps marked as partial until Retry completes it." : ""),
       ),
     );
@@ -582,7 +583,11 @@ const GetMap = (() => {
       return "The map data provider could not continue the part already downloaded, so that part was discarded. Retry downloads it again from the start.";
     if (/cooldown/i.test(m)) return "A map data provider asked Command to wait before the next request. Retry in a minute.";
     if (/insufficient disk|disk space/i.test(m)) return "There is not enough free disk space on this computer for this map.";
-    if (/1 GB|approved map transfer limit/i.test(m)) return `This map would need more than its approved transfer limit of ${mb(LIMIT)}. Choose a smaller area.`;
+    if (/regional source size unavailable/i.test(m))
+      return "Command could not verify the size of the regional map data. Retry when the provider responds.";
+    if (/no bounded regional source plan/i.test(m))
+      return "Command could not find regional sources covering the full area. Try a smaller area.";
+    if (/approved map transfer limit/i.test(m)) return "This transfer exceeds the allowance set by the requesting client.";
     if (/interrupted|EOF|reset|timeout|deadline|dial|lookup|connection|unreachable|no data for/i.test(m))
       return "The connection to the map data provider was lost.";
     if (/HTTP 5\d\d|returned HTTP/i.test(m)) return "A map data provider is not responding properly right now.";
@@ -601,8 +606,8 @@ const GetMap = (() => {
     const manifest = await (await fetch(`/local/maps/${encodeURIComponent(run.id)}/manifest`)).json();
     // Persist the single approval once. A restarted or retried job already
     // has the approval and continues charging the same durable ledger.
-    if ((manifest.transfer?.approved_bytes || 0) < LIMIT)
-      await mapPost(`maps/${encodeURIComponent(run.id)}/approve-transfer`, { approved_bytes: LIMIT });
+    if (!manifest.transfer?.full_map_approved)
+      await mapPost(`maps/${encodeURIComponent(run.id)}/approve-transfer`, { approve_full_map: true });
     const terrainWanted = Object.values(manifest.components || {}).some(Boolean);
     const est = run.estimate || {};
     const parts = [{ key: "vector", label: "Map data", expected: est.vector_bytes || 0, received: 0, state: "waiting" }];
@@ -628,7 +633,7 @@ const GetMap = (() => {
     const bgStart = await fetch(`/local/maps/${encodeURIComponent(run.id)}/acquire`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ approved_bytes: LIMIT }),
+      body: JSON.stringify({ approve_full_map: true }),
     });
     if (bgStart.ok || bgStart.status === 409) {
       return followLegacy(run, parts, terrainWanted, draw);
@@ -852,7 +857,7 @@ const GetMap = (() => {
       const r = await fetch("/local/preparation-pack-download", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...run.request, approved_bytes: LIMIT }),
+        body: JSON.stringify({ ...run.request, approve_full_map: true }),
       });
       if (!r.ok && r.status !== 409) throw Error((await r.json().catch(() => ({}))).message || "tool download failed to start");
       for (;;) {
@@ -872,7 +877,7 @@ const GetMap = (() => {
     const started = await fetch("/local/map-prepare", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...run.request, approved_bytes: LIMIT }),
+      body: JSON.stringify({ ...run.request, approve_full_map: true }),
     });
     const sbody = await started.json().catch(() => ({}));
     if (!started.ok) throw Error(sbody.message || `HTTP ${started.status}`);
@@ -1004,6 +1009,15 @@ const GetMap = (() => {
       if (previous?.id && (previous.stage === "cancelled" || previous.stage === "paused" || (previous.stage === "failed" && previous.recoverable)))
         selected = { mode: "enhanced", state: previous };
     }
+    // A dashboard left open while Command was killed stored only its own
+    // failed poll. Command's paused record for that job is the truth.
+    if (last?.failed?.mode === "enhanced" && !last.failed.stopped && !current?.active && isEnhanced) {
+      const { state: previous } = await fetch("/local/map-prepare-status")
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}));
+      if (previous?.id && previous.id === last.failed.id && (previous.paused_on_restart || previous.stage === "paused"))
+        selected = { mode: "enhanced", state: previous };
+    }
     const mode = selected?.mode || last?.running?.mode;
     const request = job?.request || (selected?.state?.centre && {
       lat: selected.state.centre[1], lon: selected.state.centre[0], radius_m: selected.state.radius_m,
@@ -1013,6 +1027,11 @@ const GetMap = (() => {
       $("map-lon").value = request.lon;
       $("map-radius").value = request.radius_m;
       $("radius-unit").value = "1";
+      if (!$("map-search").value) $("map-search").value = `${request.lat}, ${request.lon}`;
+      // Discard the startup plan for the default coordinates. A recovered
+      // selection must never show that plan's area count or preview.
+      invalidatePreparation(false);
+      $("map-preparation-status").textContent = `${request.radius_m} m radius`;
       // Reflect the worker's selection without firing a new estimate.
       const presets = document.querySelectorAll("#map-settings .map-radius-presets button");
       const preset = [...presets].find(b => b.dataset.radiusM === String(request.radius_m));
@@ -1069,7 +1088,7 @@ const GetMap = (() => {
           return;
         }
         if (st.paused_on_restart || st.stage === "paused" || st.stage === "cancelled" || (st.stage === "failed" && st.recoverable)) {
-          state.failed = { mode: "enhanced", key: job?.key || keyOf("enhanced", req, {}), request: req, components: {}, id: st.id, message: st.error || "Command restarted while this map was in progress.", diagnostic: preparationDiagnostic(st), usableMapId: st.usable_map_id || null, enhancedReady: !!st.enhanced_ready, basicCoverage: st.basic_coverage || null, basicChunksReady: st.basic_chunks_ready || 0, basicChunksTotal: st.basic_chunks_total || 0, pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps, total: st.received_bytes || 0 };
+          state.failed = { mode: "enhanced", key: job?.key || keyOf("enhanced", req, {}), request: req, components: {}, id: st.id, stopped: st.stage === "cancelled", message: st.error || "Command restarted while this map was in progress.", diagnostic: preparationDiagnostic(st), usableMapId: st.usable_map_id || null, enhancedReady: !!st.enhanced_ready, basicCoverage: st.basic_coverage || null, basicChunksReady: st.basic_chunks_ready || 0, basicChunksTotal: st.basic_chunks_total || 0, pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps, total: st.received_bytes || 0 };
           persist();
           showFailure();
           return;
@@ -1117,7 +1136,7 @@ const GetMap = (() => {
           return;
         }
         if (st.paused_on_restart || st.stage === "paused" || st.stage === "cancelled" || (st.stage === "failed" && st.recoverable)) {
-          state.failed = { mode: "legacy", key: job?.key || keyOf("legacy", req, components), request: req, components, id: st.id, message: st.error || "Command restarted while this map was in progress.", usableMapId: st.usable_map_id || null, ...basicCounts(st), pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps: [], total: st.received_bytes || 0 };
+          state.failed = { mode: "legacy", key: job?.key || keyOf("legacy", req, components), request: req, components, id: st.id, stopped: st.stage === "cancelled", message: st.error || "Command restarted while this map was in progress.", usableMapId: st.usable_map_id || null, ...basicCounts(st), pausedOnRestart: !!st.paused_on_restart || st.stage === "paused", parts, steps: [], total: st.received_bytes || 0 };
           persist();
           showFailure();
           return;
@@ -1174,6 +1193,9 @@ const GetMap = (() => {
   // Preview follows the selection: a changed centre or radius redraws the map
   // and the estimate shortly after the operator stops changing it.
   let previewTimer = 0;
+  // An explicit preview (Download pressed before the scheduled one ran)
+  // replaces the scheduled one, which would otherwise discard it.
+  const unschedulePreview = () => clearTimeout(previewTimer);
   function schedulePreview() {
     clearTimeout(previewTimer);
     previewTimer = setTimeout(() => {
@@ -1183,7 +1205,7 @@ const GetMap = (() => {
     }, 450);
   }
 
-  return { syncResults, watchResults, schedulePreview, drawPreview, clearPreview, estimate, start, stop, reset, restore, keyOf, get busy() { return !!state.run; }, get runId() { return state.run?.id || state.failed?.id || null; }, get last() { return state.lastFinished || null; }, get failed() { return state.failed; }, get armed() { return !!(state.estimate?.data || state.failed); }, mb };
+  return { syncResults, watchResults, schedulePreview, unschedulePreview, drawPreview, clearPreview, estimate, start, stop, reset, restore, keyOf, get busy() { return !!state.run; }, get runId() { return state.run?.id || state.failed?.id || null; }, get last() { return state.lastFinished || null; }, get failed() { return state.failed; }, get armed() { return !!(state.estimate?.data || state.failed); }, mb };
 })();
 globalThis.GetMap = GetMap;
 GetMap.watchResults();

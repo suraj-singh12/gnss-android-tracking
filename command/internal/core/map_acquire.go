@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -37,10 +38,16 @@ type prepDiagnosticAttempt struct {
 	Error     string `json:"error,omitempty"`
 }
 
+// prepRoute names the processing route. A recorded deterministic failure
+// only blocks Retry for the route that produced it, so a corrected Command
+// retries a source that an earlier route could not process.
+const prepRoute = "streaming-crop-1"
+
 type prepDiagnostic struct {
 	Stage         string                  `json:"stage,omitempty"`
 	Tool          string                  `json:"tool,omitempty"`
 	Strategy      string                  `json:"strategy,omitempty"`
+	Route         string                  `json:"route,omitempty"`
 	ExitCode      int                     `json:"exit_code"`
 	Reason        string                  `json:"reason,omitempty"`
 	ElapsedMS     int64                   `json:"elapsed_ms,omitempty"`
@@ -495,7 +502,7 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 		job.mu.Unlock()
 		s.saveMapJobRecord(id, "legacy", job.snapshot())
 
-		var layerErr error
+		var layerErr, areaErr error
 		for i := 0; i < len(todo); i++ {
 			if ctx.Err() != nil {
 				layerErr = ctx.Err()
@@ -567,6 +574,11 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 					break
 				}
 				if waitDur, ok := parseCooldownWait(err); ok && cooldownRetries < 2 {
+					if errors.Is(err, errMapCooldown) {
+						// The local request spacing, not a fixed 10.5 s, decides how
+						// long the next area waits.
+						waitDur = p.areaCooldownRemaining()
+					}
 					cooldownRetries++
 					until := time.Now().UTC().Add(waitDur)
 					job.mu.Lock()
@@ -583,7 +595,16 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 					job.mu.Unlock()
 					continue
 				}
-				layerErr = err
+				// A provider or coverage gap belongs to this area. Keep the
+				// first cause while other areas use their own verified sources.
+				var gap areaAcquisitionError
+				if ctx.Err() == nil && errors.As(err, &gap) {
+					if areaErr == nil {
+						areaErr = fmt.Errorf("area %s: %w", c.Key, err)
+					}
+				} else {
+					layerErr = err
+				}
 				break
 			}
 			if layerErr != nil {
@@ -592,6 +613,9 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 		}
 		if layerErr == nil {
 			layerErr = ctx.Err()
+		}
+		if layerErr == nil {
+			layerErr = areaErr
 		}
 
 		job.mu.Lock()
@@ -625,7 +649,10 @@ func (s *Store) runLegacyJob(ctx context.Context, p *mapProvider, job *legacyJob
 	}
 
 	// Finalize status from authoritative chunk state in SQLite.
-	finalChunks, _ := s.mapChunkStatuses(id, j)
+	finalChunks, finalErr := s.mapChunkStatuses(id, j)
+	if firstErr == nil {
+		firstErr = finalErr
+	}
 	allVectorDone := len(finalChunks) > 0
 	allTerrainDone := true
 	voids := 0
@@ -774,23 +801,23 @@ func (s *Store) legacyAcquireHTTP(w http.ResponseWriter, r *http.Request, p *map
 			return true
 		}
 		var in struct {
-			ApprovedBytes int64 `json:"approved_bytes"`
+			ApprovedBytes  int64 `json:"approved_bytes"`
+			ApproveFullMap bool  `json:"approve_full_map"`
 		}
 		if r.Body != nil {
-			_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in)
+			if e := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); e != nil && e != io.EOF {
+				failure(w, 400, "invalid_approval", e)
+				return true
+			}
 		}
 		j, err := s.readMapJob(id)
 		if err != nil {
 			failure(w, 404, "map_unavailable", err)
 			return true
 		}
-		if in.ApprovedBytes > 0 {
-			if tr, terr := s.transferState(id); terr == nil && tr.Allowance < in.ApprovedBytes {
-				if aerr := s.approveMapTransfer(id, min(in.ApprovedBytes, mapTransferLimit)); aerr != nil {
-					failure(w, 400, "invalid_approval", aerr)
-					return true
-				}
-			}
+		if in.ApprovedBytes < 0 || (in.ApproveFullMap && in.ApprovedBytes != 0) {
+			failure(w, 400, "invalid_approval", errors.New("choose one transfer approval"))
+			return true
 		}
 		if !terrainPreparation.TryLock() {
 			failure(w, 409, "map_busy", errors.New("another map preparation is active"))
@@ -802,6 +829,21 @@ func (s *Store) legacyAcquireHTTP(w http.ResponseWriter, r *http.Request, p *map
 				terrainPreparation.Unlock()
 			}
 		}()
+		// Approval changes the ledger only once this request owns the slot,
+		// so a refused start (409) leaves the job's approval untouched (D6).
+		if in.ApproveFullMap {
+			if aerr := s.approveFullMap(id); aerr != nil {
+				failure(w, 400, "invalid_approval", aerr)
+				return true
+			}
+		} else if in.ApprovedBytes > 0 {
+			if tr, terr := s.transferState(id); terr == nil && !tr.FullMap && tr.Allowance < in.ApprovedBytes {
+				if aerr := s.approveMapTransfer(id, in.ApprovedBytes); aerr != nil {
+					failure(w, 400, "invalid_approval", aerr)
+					return true
+				}
+			}
+		}
 		now := time.Now().UTC().Format(wireTime)
 		transfer, _ := s.transferState(id)
 		job := &legacyJob{
@@ -822,7 +864,7 @@ func (s *Store) legacyAcquireHTTP(w http.ResponseWriter, r *http.Request, p *map
 				Recoverable: true,
 			},
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), mapJobCeiling)
 		job.cancel = cancel
 		legacyJobs.Lock()
 		select {
