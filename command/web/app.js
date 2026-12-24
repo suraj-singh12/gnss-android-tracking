@@ -3403,9 +3403,12 @@ function drawRadiusCoverage(root, xy) {
       )
         .map((p) => xy(GeoMap.project(...p)).join(","))
         .join(" "),
+      // Opt-in outline (Show downloaded coverage): subtle and dashed.
       fill: "none",
       stroke: "#277bb8",
-      "stroke-width": 2,
+      "stroke-opacity": 0.6,
+      "stroke-width": 1.2,
+      "stroke-dasharray": "6 5",
     }),
   );
   root.append(group);
