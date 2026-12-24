@@ -12,11 +12,16 @@ builds tracks and travelled distance, raises SOS alerts and shows everything on 
 map with saved terrain. Field operation needs no internet, SIM, cloud service or online
 map: the map and terrain for an area are downloaded once, before deployment.
 
-**Current source version:** 2.0.0, open source under GPL-3.0-only.
+**Current source version:** 2.1.0, open source under GPL-3.0-only.
 Published downloads are listed under [Releases](https://github.com/suraj-singh12/gnss-android-tracking/releases).
 A source version is not a published or field-qualified release until its matched assets and acceptance evidence are available.
 
-## What's new in 2.0.0
+## What's new in 2.1.0
+
+- Faster, more reliable Get a Map: vector-first maps, no total download deadline, resumable transfers and no re-approval when an estimate grows. Enhanced maps gain contours and stronger hillshade; Legacy and Enhanced coverage can be shown on request.
+- Android is unchanged apart from the version (2.1.0, versionCode 5).
+
+### Earlier: 2.0.0
 
 - Eight-character secure phone enrollment with recovery of interrupted authorization.
 - Authenticated SOS operator acknowledgement on the originating phone, persistent SOS banner, stable Sync now and a readable Command alert cue/history.
@@ -154,7 +159,7 @@ promotion. Main represents the approved baseline. Reconcile release-only
 corrections into `dev` before further development. See [AGENTS.md](AGENTS.md).
 
 `release-1.0.0` preserves the pre-2.0 snapshot (`3e2d5f6`, Android 1.1.1).
-`release-2.0.0` is the compatibility alias for 2.0.0. Use `release/vX.Y.Z` for new
+`release-2.0.0` is the compatibility alias for 2.0.0 (2.1.0 uses `release/v2.1.0`). Use `release/vX.Y.Z` for new
 releases. `integration/combined-upgrades` is a historical ref.
 
 ## Build and release verification
@@ -180,7 +185,7 @@ releases. `integration/combined-upgrades` is a historical ref.
 
 ## Known limitations
 
-2.0.0 follows the software-qualified pre-release process. Physical field acceptance remains open. See the GitHub release for exact-revision qualification evidence. Outstanding checks include:
+2.1.0 follows the software-qualified pre-release process. Physical field acceptance remains open. See the GitHub release for exact-revision qualification evidence. Outstanding checks include:
 
 - Physical macOS and Windows Command use, including the sustained 20+1 phone Windows run ([#23](https://github.com/suraj-singh12/gnss-android-tracking/issues/23))
 - Physical Android field acceptance: GNSS accuracy, Doze/OEM behaviour, multi-day offline
