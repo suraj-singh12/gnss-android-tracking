@@ -1,5 +1,7 @@
 # GNSS Android Tracking
 
+[Owner guides](user-docs/README.md) · [Handoff](docs/project-handoff.md) · [Operating procedure](docs/SOP.md) · [Project state](docs/PROJECT_STATE.md)
+
 [![CI](https://github.com/suraj-singh12/gnss-android-tracking/actions/workflows/ci.yml/badge.svg)](https://github.com/suraj-singh12/gnss-android-tracking/actions/workflows/ci.yml)
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
@@ -121,9 +123,9 @@ For a first real phone → Command run, follow [device acceptance](android/DEVIC
 Requirements: Go 1.26.12 (see `command/go.mod`), JDK 17, Android SDK platform 35, build-tools 35.0.0 and NDK 28.2.13676358 for Android pairing JNI.
 
 ```sh
-cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug --console=plain
-cd command && go test -race ./... && go vet ./...
-cd test-tools && go test -race ./... && go vet ./...
+(cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug --console=plain)
+(cd command && go test -race ./... && go vet ./...)
+(cd test-tools && go test -race ./... && go vet ./...)
 test-tools/integration/run.sh --console=plain   # real Android Room/Sender → Command bridge
 ```
 
