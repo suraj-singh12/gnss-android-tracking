@@ -235,10 +235,10 @@ least one second before the response Date. A weak ETag is never sent and makes t
 prefix non-resumable. A changed publisher object restarts from zero. A 206 response
 that does not continue the prefix exactly (start, total, length, URL or ETag) and an
 HTTP 416 discard the partial file, so the next Retry downloads the object again. A transfer receiving nothing
-for 90 seconds stops; the whole transfer is bounded at 55 minutes. Abandoned partial
+for 90 seconds stops. Regional downloads have no fixed total transfer deadline. Background map jobs have a six-hour ceiling and can be stopped by the operator. Abandoned partial
 files are removed after seven days. A non-success publisher response sets a one-minute
 cooldown, extended by Retry-After. Overpass retains its ten-second cooldown; Skadi retains
-three bounded attempts and its independent six-minute/processing limits. Chunk
+its own retry and processing limits (see terrain acquisition below). Chunk
 requests have a 60-minute deadline (to fit a slow regional transfer; Stop cancels at
 any time) and import indexing a ten-minute deadline. These extensions apply only
 to local preparation routes, not GNSS ingestion. Regional transfer/indexing requires
