@@ -57,7 +57,7 @@ class SettingsDiagnosticsTest {
                 requestFocus()
                 setSelection(6)
             }
-            field("Address").setText("http://192.168.12.3:8080")
+            field("Command address").setText("http://192.168.12.3:8080")
             app.operational.value = Operational(health = Health(wifi_connected = true))
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals("Unfinished field edit", field("Party name").text.toString())

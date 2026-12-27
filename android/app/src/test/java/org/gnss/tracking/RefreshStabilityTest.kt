@@ -77,6 +77,48 @@ class RefreshStabilityTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h800dp-port-xhdpi")
+    fun trackingExposesStorageFaultAndJumpsToExistingRecoveryControls() = runBlocking {
+        withContext(Dispatchers.IO) {
+            app.repository.settings("A-07", "Alpha Patrol", "http://192.168.0.10:8080", 10, false)
+        }
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val a = controller.get()
+            until { owner(a, "startButton").isEnabled }
+            val problem = "Storage needs attention"
+            app.operational.value = Operational(tracking = true, error = problem)
+            until { owner(a, "trackingError").text.toString() == problem }
+            settle()
+            val content = a.findViewById<ViewGroup>(android.R.id.content)
+            fun frame() {
+                content.measure(View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY))
+                content.layout(0, 0, 720, 1600)
+                content.viewTreeObserver.dispatchOnGlobalLayout()
+            }
+            fun top(view: View) = Rect().also { content.offsetDescendantRectToMyCoords(view, it) }.top
+            frame()
+            val fault = owner(a, "trackingError")
+            val start = owner(a, "startButton")
+            assertTrue(fault.isShown && top(fault) >= 0 && top(fault) + fault.height <= top(start))
+            val shortcut = owner(a, "commandSummary").parent as View
+            assertTrue(shortcut.contentDescription.contains("Saved data & sync"))
+            assertTrue(shortcut.performClick())
+            frame()
+            settle()
+            frame()
+            val retry = button(a, "Retry saved messages")
+            val hold = button(a, "Hold to activate SOS")
+            assertTrue("Recovery action must be above SOS", top(retry) >= 0 && top(retry) + retry.height <= top(hold))
+            assertTrue(button(a, "Health").isSelected)
+        } finally {
+            controller.pause().stop().destroy()
+            app.finishForTests()
+        }
+    }
+
+    @Test
     fun readinessKeepsMountedActionsThroughTicksAndMovesOnlyTheChangedRequirement() = runBlocking {
         withContext(Dispatchers.IO) {
             app.repository.settings("A-07", "Alpha Patrol", "http://192.168.0.10:8080", 10, false)
@@ -110,6 +152,9 @@ class RefreshStabilityTest {
             background.isFocusableInTouchMode = true
             assertTrue("Fix accepts keyboard focus", background.requestFocus())
             val scroll = shown(activity).filterIsInstance<ScrollView>().single()
+            // The compact footer can now expose the entire button at scrollY=0.
+            // Exercise a real nonzero offset regardless of whether Android has to reveal it.
+            scroll.scrollBy(0, background.height / 4)
             background.requestRectangleOnScreen(Rect(0, 0, background.width, background.height), true)
             settle()
             val scrollBefore = scroll.scrollY
