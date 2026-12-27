@@ -10,7 +10,6 @@ import android.widget.LinearLayout
 internal class HealthRow(
     context: Context,
     private val label: String,
-    @Suppress("UNUSED_PARAMETER") icon: Int,
 ) : LinearLayout(context) {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -22,21 +21,11 @@ internal class HealthRow(
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = dp(54)
+        minimumHeight = ui.px(R.dimen.control_height)
         setPadding(dp(10), dp(7), dp(10), dp(7))
         if (Build.VERSION.SDK_INT >= 28) isScreenReaderFocusable = true
-        addView(
-            android.widget.ImageView(context).apply {
-                setImageDrawable(ui.icon(when (label) {
-                    "GNSS" -> R.drawable.ic_health_gnss
-                    "Command", "Sync" -> R.drawable.ic_health_transfer
-                    "Storage", "Device space" -> R.drawable.ic_health_storage
-                    else -> R.drawable.ic_health_trust
-                }, 22))
-                scaleType = android.widget.ImageView.ScaleType.CENTER
-            },
-            LayoutParams(dp(29), dp(24)),
-        )
+        state.maxWidth = (resources.displayMetrics.widthPixels * .42).toInt()
+        state.gravity = Gravity.END
         addView(
             ui.column().apply {
                 addView(ui.label(displayLabel, TextRole.Label))
@@ -52,8 +41,10 @@ internal class HealthRow(
     }
 
     fun update(value: String, detail: String = "", tone: Int = R.color.muted) {
+        if (state.text == value && metadata.text == detail && state.tag == tone) return
+        state.tag = tone
         state.text = value
-        ui.statusPill(
+        ui.statusText(
             state,
             when (tone) {
                 R.color.accent -> StatusTone.POSITIVE

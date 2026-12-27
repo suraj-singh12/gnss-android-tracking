@@ -179,6 +179,30 @@ class VisualRegressionTest(private val profile: Profile) {
             withTimeout(15000) {
                 while (nativeViews(root).filterIsInstance<Button>().none { it.text == "Start Tracking" && it.isEnabled }) idle(1)
             }
+            // Like RefreshStabilityTest, drive the Sender fact independently of Wi-Fi.
+            // A reachable receiver must not erase the real pending Room observation.
+            val reachability = Sender::class.java.getDeclaredField("commandReachable").apply { isAccessible = true }
+            val wasVisible = app.activityVisible
+            app.activityVisible = false
+            try {
+                reachability.set(app.sender, true)
+                app.operational.value = Operational(tracking = true, gnss = "fix", accuracy = 4.0,
+                    ageMillis = 2000, health = Health(wifi_connected = true, battery_percent = 82))
+                settle()
+                assertTrue(nativeViews(root).any { it.isShown && it is android.widget.TextView && it.text == "Reachable" })
+                check("tracking-reachable", "Tracking")
+                shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+                app.operational.value = Operational()
+                settle()
+                assertTrue(nativeViews(root).any { it.isShown && it is android.widget.TextView && it.text == "Precise location required" })
+                check("tracking-permission", "Tracking")
+            } finally {
+                shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+                reachability.set(app.sender, false)
+                app.activityVisible = wasVisible
+                app.operational.value = Operational(health = Health(wifi_connected = false))
+                settle()
+            }
             // Tracking states.
             for ((name, op) in listOf(
                 "tracking-stopped" to Operational(),

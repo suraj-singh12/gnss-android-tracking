@@ -1,20 +1,21 @@
 <resources>
-    <color name="surface">#1C2C33</color>
-    <color name="background">#111C22</color>
-    <color name="ink">#E6EEF0</color>
-    <color name="muted">#AEC0C5</color>
-    <color name="line">#36494E</color>
-    <color name="control_line">#607885</color>
-    <color name="accent">#8CDABF</color>
-    <color name="danger">#E9A6B2</color>
-    <color name="warning">#EFD09C</color>
-    <color name="disabled_ink">#899AA5</color>
+    <color name="surface">#18262E</color>
+    <color name="background">#0D161C</color>
+    <color name="ink">#F2F7FA</color>
+    <color name="muted">#B8CBD3</color>
+    <color name="line">#30424C</color>
+    <color name="control_line">#829AA6</color>
+    <color name="accent">#85E5CC</color>
+    <color name="danger">#FFB5C1</color>
+    <color name="warning">#FFD391</color>
+    <color name="disabled_ink">#9CAFB9</color>
+    <color name="disabled_surface">#24323C</color>
     <color name="ripple">#338DDBBD</color>
     <color name="emergency_action">#833C4A</color>
     <color name="emergency_surface">#412A32</color>
-    <color name="action">#176D60</color>
+    <color name="action">#087568</color>
     <color name="secondary">#8CDABF</color>
-    <color name="secondary_surface">#17242A</color>
+    <color name="secondary_surface">#203F40</color>
     <color name="positive_surface">#233C35</color>
     <color name="warning_surface">#393022</color>
     <!-- Text and numerals drawn on an accent fill. -->

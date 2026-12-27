@@ -613,19 +613,18 @@ locked/OEM/Doze behavior remain NOT TESTED without actual hardware.
 
 Tracked in [#39](https://github.com/suraj-singh12/gnss-android-tracking/issues/39).
 
-The production presentation follows the immutable operator-approved
-[Android V4.6](https://github.com/suraj-singh12/gnss-android-tracking/blob/8d95eafe6fdcd1423027194ea128ae7a8b91236d/docs/design/approved/android-v4.6-interactive.html).
-The two approved preservation clarifications and minimal Day secondary-text contrast
-correction are recorded in [acceptance](../docs/ui-acceptance.md). Earlier V3/PDF/V4.1
-renders in the repository are historical evidence, not the implementation specification.
-The [60-group preservation matrix](../docs/ui-preservation-matrix.md) identifies owners
-and verification. Command V5.14, protocol and approved artifacts are unchanged.
+The [#150 Android review](https://github.com/suraj-singh12/gnss-android-tracking/issues/150)
+builds on the released v3 navigation. See [design](../docs/design-system.md),
+[acceptance](../docs/ui-acceptance.md) and [preservation](../docs/ui-preservation-matrix.md).
+Owner visual approval is pending.
 
-- **Tracking:** Needs attention row, status card, Position tiles (Fix, Accuracy, Last fix,
+- **Tracking** shows the collection state as the title, actionable notices, a full-width
+  Start or confirmed Stop action, one Position group (Fix, Accuracy, Last fix,
   Battery) and one Delivery card (Command status, Room On phone → Delivered counts, last
   durable Command ACK) with Sync now always present and enabled for eligible work, protected Start/Stop
   and the approved pale-red Stop in both themes. Sync while stopped uses the existing bounded dataSync service, never GNSS.
-  Larger text and short windows scroll; urgent alerts and failures remain reachable.
+  Tap the Command row to reach Saved data & sync in Health. Collection errors appear
+  before Start or Stop. Large text and short windows scroll above the protected SOS dock.
 - **Global safety:** the same 1.2-second hold/Room SOS engine is available throughout
   navigation. Release, movement, multi-touch, route/window-focus loss or Activity pause
   cancels incomplete touch holds. Committed events survive Activity destruction.
@@ -646,7 +645,7 @@ and verification. Command V5.14, protocol and approved artifacts are unchanged.
   Command access keeps an Identity group (each public ID once, with Copy), the Evidence &
   rejection reasons disclosure and Change access rows (confirmed Re-enroll and Disable).
   Enrollment is distinct from fresh contact. Secrets never enter saved state or exports.
-- **Diagnostics:** four independent health facts and seven task destinations. Recent
+- **Diagnostics** has Health (seven facts and saved data), Activity and Tools. Recent
   instructions and full paginated/searchable journal share Room; Filter history has
   transactional outcome switches and a secondary Canonical categories action retaining
   all original types/outcomes/time ranges. Policy, storage, security and raw evidence,

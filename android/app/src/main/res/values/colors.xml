@@ -1,24 +1,24 @@
 <resources>
     <color name="surface">#FFFFFF</color>
-    <color name="background">#F3F6F6</color>
-    <color name="ink">#23363C</color>
-    <color name="muted">#61747A</color>
-    <color name="line">#DCE6E6</color>
-    <color name="control_line">#B2C2BC</color>
-    <color name="accent">#176D60</color>
-    <color name="danger">#833C4A</color>
-    <color name="warning">#936020</color>
-    <color name="disabled_ink">#829189</color>
+    <color name="background">#F1F4F6</color>
+    <color name="ink">#122830</color>
+    <color name="muted">#475F69</color>
+    <color name="line">#DDE5E9</color>
+    <color name="control_line">#788D96</color>
+    <color name="accent">#006557</color>
+    <color name="danger">#902D41</color>
+    <color name="warning">#804300</color>
+    <color name="disabled_ink">#586972</color>
     <color name="ripple">#3317654C</color>
     <color name="emergency_action">#833C4A</color>
     <color name="emergency_surface">#F7E9EC</color>
-    <color name="action">#176D60</color>
-    <color name="secondary">#176D60</color>
-    <color name="secondary_surface">#F7FAF9</color>
-    <color name="positive_surface">#E5F3ED</color>
-    <color name="warning_surface">#FDF0DC</color>
+    <color name="action">#006557</color>
+    <color name="secondary">#005E53</color>
+    <color name="secondary_surface">#E1F0ED</color>
+    <color name="positive_surface">#D9F2EA</color>
+    <color name="warning_surface">#FFF0D6</color>
     <!-- Semantic aliases; each resolves through the active Day/Night palette. -->
-    <color name="disabled_surface">@color/background</color>
+    <color name="disabled_surface">#E5EBEF</color>
     <color name="disabled_line">@color/line</color>
     <!-- Operator-approved pale caution Stop Tracking (correction 43/44): identical in Day and Night. -->
     <!-- V4.6 .sos-progress: white 26% over the SOS fill while holding. -->

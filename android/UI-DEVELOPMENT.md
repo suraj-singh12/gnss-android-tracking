@@ -4,7 +4,9 @@ This is the canonical engineering guide for Android user-interface work. It cove
 where styling lives, how to inspect the rendered app, how the automated visual
 regression suite works, and the self-review every UI change must pass before delivery.
 
-Design authority: the operator-approved
+The #150 review candidate follows the [field UI changes](../docs/design-system.md).
+The owner requested autonomous implementation on this branch and retains visual approval before merge.
+The baseline design authority is the operator-approved
 [Android v3 prototype](../docs/design/approved/android-v3-simplified-interactive.html)
 ([Issue #68](https://github.com/suraj-singh12/gnss-android-tracking/issues/68)), which
 supersedes the [Android V4.6 reference](https://github.com/suraj-singh12/gnss-android-tracking/blob/8d95eafe6fdcd1423027194ea128ae7a8b91236d/docs/design/approved/android-v4.6-interactive.html)
@@ -27,8 +29,7 @@ layered for historical reasons:
    into the V4.6 destinations. **The V4.6 layer is what users see.** It never creates a
    second state owner; it moves and restyles existing views. Since Issue #68 the same
    layer lays out the v3 hierarchy: root tabs get a large in-page title (`rootTitle`) and
-   the app bar shows only on nested pages; Tracking is a status card plus grouped
-   `valueRow` lists; the Settings landing is rebuilt from current state by
+   the app bar shows only on nested pages; Tracking uses a state heading and grouped readings; the Settings landing is rebuilt from current state by
    `renderSettingsLanding`; Diagnostics embeds the existing Saved data, Tools,
    Instructions, Phone Alerts and SOS history pages into Health / Activity / Tools
    segments. Old route names stay as aliases (`navigate` maps them to their v3 owner).
@@ -68,27 +69,29 @@ To restyle the whole app, change a token or a `NativeUi` component. Examples:
 |---|---|---|
 | `label(text, TextRole, tone?)`, `text(view, role)` | Every TextView | `label(text, size: Float, …)` is a legacy overload that snaps to the nearest role; new code must pass a `TextRole`. |
 | `shape(tone, radiusToken, stroke?)` | Any rounded surface | `stroke = null` for borderless. `surface(tone, radiusDp)` remains for legacy call sites. |
-| `card(parent, gap, tone)` | Grouped content | 16dp radius, 1dp `line` border, 14dp padding. |
+| `card(parent, gap, tone)` | Grouped content | 10dp radius, borderless, 14dp padding. |
 | `section(parent, title)` | Uppercase group heading | 18dp above, 8dp below; accessibility heading. |
-| `menu(parent, title, subtitle, status?, value?, action)` | Navigation rows | Title + muted subtitle + optional trailing value or status pill + right chevron; 60dp minimum. Grouped rows share one bordered list with dividers only between peers. The Settings landing uses `value` for the current setting ("10 s", "System"). |
+| `menu(parent, title, subtitle, status?, value?, action)` | Navigation rows | Title + muted subtitle + optional trailing value or status pill + right chevron; 56dp minimum. Grouped rows share one surface with dividers only between peers. The Settings landing uses `value` for the current setting ("10 s", "System"). |
 | `fact(parent, label, value)` | Read-only label/value | Selectable value, end-aligned. |
 | `pill(view, positive)` | Status | Borderless full pill; teal positive, amber degraded/unknown. |
+| `statusText(view, tone)` | Inline statuses | No badge or border. Use words and a semantic colour together. |
+| `segment(view, selected)` | Diagnostics and interval options | Shared selected surface and foreground, native state and ripple. |
 | `statusPill(view, StatusTone)` | Status with a neutral option | `POSITIVE`, `WARNING`, `NEUTRAL` (quiet informational, e.g. "Test inactive"). |
 | `iconPill(view, icon, positive)` | Status with an icon | Legacy; v3 Tracking shows Command reachability as a plain value row. |
-| `style(button, primary, danger)` | Actions | Secondary (wash + border), primary (filled `action`), danger (caution wash). Disabled uses `disabled_*` with readable `disabled_ink`. |
+| `style(button, primary, danger)` | Actions | Secondary (tinted fill), primary (filled `action`), danger (caution wash). Disabled uses `disabled_*` with readable `disabled_ink`. |
 | `stopStyle(button)` | Stop Tracking (hero and its confirmation) | Approved pale-red treatment in both themes. Do not replace. |
 | `quiet(button)` | Cancel/Close/inline links | Text action with ripple. |
 | `iconButton(button, icon, description)` | App bar actions | Borderless 48dp target, centred 24dp vector. |
 | `equalHeights(row)` | Peer actions in one row | Keeps row actions the same height when large text wraps a label. |
-| `input(editText)`, `formField(parent, label, editor)` | Text fields | 48dp target with a 44dp visual outline (`fieldOutline`), 9dp radius, `Input` 14sp, 1.5dp accent focus stroke, disabled state, sans even for password types; `formField` applies label and gap tokens. |
-| `list(parent)`, `menu(…, status)` , `rowRipple()` | Record lists | One bordered list with peer dividers; rows may carry a trailing `statusPill`. Used by Command Instructions and History search. |
+| `input(editText)`, `formField(parent, label, editor)` | Text fields | 48dp target with a 44dp visual outline (`fieldOutline`), 8dp radius, `Input` 16sp, 1.5dp accent focus stroke, disabled state, sans even for password types; `formField` applies label and gap tokens. |
+| `list(parent)`, `menu(…, status)` , `rowRipple()` | Record lists | One shared list with peer dividers; rows may carry a trailing `statusPill`. Used by Command Instructions and History search. |
 | `selector(spinner)` + `selectorAdapter(items)` / `selectorItem(view)` | Exclusive choices | Outlined field, single down-chevron at a fixed 12dp end inset, Body type in field and popup. |
 | `switchRow(switch)` | Binary settings | Label start, Switch end, 48dp. Use a Switch, never a CheckBox, for a binary setting. |
 | `intervalPicker(card, editor, …)` (in `installV46Screens`) | Reporting interval | Segmented `RadioGroup` (5/10/30/60 s, Custom) + Custom field on Tracking policy, with its own Save bar over the same canonical draft. |
 | `metric(parent, value, caption)` | Large counts | 26sp autosizing value with caption. |
-| `tileRow(parent, gap)` + `tile(row, caption, value)` | Tracking home values | Equal-width bordered tiles (12dp radius, `tile_padding_v`), caption over a 20sp `Tile` value; each tile is one TalkBack item. Used for Position (Fix, Accuracy, Last fix, Battery). |
+| `tileRow(parent, gap)` + `tile(row, caption, value)` | Tracking home values | Equal-width readings sharing a surface (`tile_padding_v`), caption over a 20sp `Tile` value; each tile is one TalkBack item. Used for Position (Fix, Accuracy, Last fix, Battery). |
 | `feedback(view)`, `collapsingLabel(role)` | Status/error text | A collapsing label measures 0 height while empty, so an idle slot leaves no gap. |
-| `dialog(alertDialog)`, `dialogContent`, `dialogListAdapter` | App-owned dialogs | 18dp radius, 18sp title, 14sp body, quiet negative, primary or caution positive (`CAUTION_ACTIONS`), 12dp bottom inset, 64dp minimum action width. |
+| `dialog(alertDialog)`, `dialogContent`, `dialogListAdapter` | App-owned dialogs | 16dp radius, 18sp title, 14sp body, quiet negative, primary or caution positive (`CAUTION_ACTIONS`), 12dp bottom inset, 64dp minimum action width. |
 | `evidence(source)` | Structured read-only evidence | Presentation adapter over an existing bound TextView. |
 | `menu(…)` + `expand(row, open)` | In-place disclosure row in a list | The menu row's chevron points down while open, right while closed; TalkBack reads Expanded/Collapsed. Expanded content is peer rows of the same list, never a nested card (Command access › Evidence & rejection reasons, #90). |
 | `icon(resource, size, tint)` | Vector artwork | Tinted with a semantic colour. Navigation chevrons point right; selectors use the down chevron. |
@@ -181,7 +184,7 @@ fixtures at a fixed instant (`FIXTURE_TIME`, UTC), a fixed test-only phone UUID
 | `day-480x960-1.0` | Large phone |
 | `night-800x360-1.0` | Landscape |
 
-Each profile visits four Tracking states, SOS pending, an urgent alert (top and
+Each profile visits six Tracking states, SOS pending, an urgent alert (top and
 scrolled), every Settings and Diagnostics destination (top and scrolled end),
 instruction details, the physical-key listening and real key-event result states, the
 keyboard state (300dp IME inset) and, where marked, nine app-owned dialogs. Synthetic 24dp status and navigation
@@ -259,7 +262,7 @@ and visual inspection complement each other; neither replaces the other.
 2. Open the contact sheets for at least `day-360x800-1.0`, `night-360x800-1.0`,
    `day-360x800-1.5` and `night-800x360-1.0`. Inspect every changed screen and its
    neighbours yourself.
-3. For each changed screen check: alignment to the 17dp page margin and 14dp card
+3. For each changed screen check: alignment to the 16dp page margin and 14dp card
    inset; consistent type roles; spacing rhythm; borders only where the pattern has
    them; corner radii; icon size/weight/alignment; chevron placement; action hierarchy
    (one primary per group, caution for destructive); disabled controls look disabled;
@@ -286,7 +289,7 @@ and visual inspection complement each other; neither replaces the other.
 
 | Surface | day 360 1.0 | night 360 1.0 | day 360 1.5 | night 360×640 1.3 | day 480 | night landscape |
 |---|---|---|---|---|---|---|
-| Tracking: stopped / active / offline / error | ● | ● | ● | ● | ● | ● |
+| Tracking: stopped / active / offline / reachable / permission / error | ● | ● | ● | ● | ● | ● |
 | Tracking: SOS pending, urgent alert (+ scrolled) | ● | ● | ● | ● | ● | ● |
 | Settings landing and its nested pages (Party & Command, Command access, Tracking policy, Field readiness, Emergency, Appearance) | ● | ● | ● | ● | ● | ● |
 | Diagnostics Health / Activity / Tools (legacy routes open the owning segment), record details | ● | ● | ● | ● | ● | ● |
@@ -316,6 +319,5 @@ OEM rendering.
 - With the keyboard open, the SOS dock and navigation stay above it by design, which
   leaves a small form viewport on short screens. Real-device IME behaviour must be
   checked.
-- Nested-page app-bar titles and the SOS dock caption are bounded single lines; at large
-  text they ellipsize. Root tabs use a wrapping in-page title. The full text stays available (screen content, content descriptions,
+- Nested app-bar titles can ellipsize. The SOS caption wraps. Root tabs use a wrapping in-page title. The full text stays available (screen content, content descriptions,
   SOS history).

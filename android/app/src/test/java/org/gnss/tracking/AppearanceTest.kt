@@ -16,8 +16,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TrackingApp::class)
 class AppearanceTest {
     private val app = ApplicationProvider.getApplicationContext<TrackingApp>()
-    private val dayInk = 0xff23363c.toInt()
-    private val nightInk = 0xffe6eef0.toInt()
+    private val dayInk = 0xff122830.toInt()
+    private val nightInk = 0xfff2f7fa.toInt()
 
     private fun prefs() = app.getSharedPreferences("appearance", 0)
 

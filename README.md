@@ -145,9 +145,9 @@ See the Build and release verification section.
 - [Changelog](CHANGELOG.md), [security policy](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md)
 - [Agent and contributor rules](AGENTS.md)
 
-The current interfaces follow the approved designs: Command V5.14 (mode picker, Parties,
+The published interfaces follow the approved designs: Command V5.14 (mode picker, Parties,
 map, Details, recording/playback rail, centred windows) and Android v3 (Tracking,
-Settings, Diagnostics).
+Settings, Diagnostics). The [Android review candidate](docs/design-system.md) keeps these destinations and awaits owner acceptance.
 
 ## Branches and contributions
 

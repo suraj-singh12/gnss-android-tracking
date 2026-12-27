@@ -31,7 +31,7 @@ internal enum class TextRole(val size: Int, val weight: Int, val muted: Boolean 
     Body(R.dimen.text_body, TextWeight.REGULAR),
     Input(R.dimen.text_input, TextWeight.REGULAR),
     Button(R.dimen.text_button, TextWeight.MEDIUM),
-    RowTitle(R.dimen.text_row_title, TextWeight.BOLD),
+    RowTitle(R.dimen.text_row_title, TextWeight.MEDIUM),
     Value(R.dimen.text_value, TextWeight.REGULAR),
     Label(R.dimen.text_label, TextWeight.BOLD),
     Caption(R.dimen.text_caption, TextWeight.REGULAR, muted = true),
@@ -96,15 +96,14 @@ internal class NativeUi(private val context: Context) {
     fun color(id: Int) = context.getColor(id)
 
     /** Shared rounded surface. [radius] is in dp; prefer [shape] with a radius token. */
-    fun surface(tone: Int = R.color.surface, radius: Int = 16) =
+    fun surface(tone: Int = R.color.surface, radius: Int = 10) =
         GradientDrawable().apply {
             setColor(color(tone))
             cornerRadius = dp(radius).toFloat()
-            setStroke(px(R.dimen.stroke), color(R.color.line))
         }
 
     /** Token-based surface: fill, radius token and optional semantic stroke (null = borderless). */
-    fun shape(tone: Int, radius: Int = R.dimen.radius_card, stroke: Int? = R.color.line) =
+    fun shape(tone: Int, radius: Int = R.dimen.radius_card, stroke: Int? = null) =
         GradientDrawable().apply {
             setColor(color(tone))
             cornerRadius = px(radius).toFloat()
@@ -204,8 +203,8 @@ internal class NativeUi(private val context: Context) {
         text(button, TextRole.Button)
         button.minHeight = px(R.dimen.control_height)
         button.minimumHeight = px(R.dimen.control_height)
-        button.minimumWidth = 0
-        button.minWidth = 0
+        button.minimumWidth = px(R.dimen.control_height)
+        button.minWidth = px(R.dimen.control_height)
         button.includeFontPadding = false
         button.stateListAnimator = null
         button.elevation = 0f
@@ -232,8 +231,8 @@ internal class NativeUi(private val context: Context) {
         button.background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_enabled),
                 RippleDrawable(ColorStateList.valueOf(color(R.color.ripple)),
-                    shape(fill, R.dimen.radius_button, if (primary) R.color.action else R.color.line), null))
-            addState(intArrayOf(), shape(R.color.disabled_surface, R.dimen.radius_button, R.color.disabled_line))
+                    shape(fill, R.dimen.radius_button), null))
+            addState(intArrayOf(), shape(R.color.disabled_surface, R.dimen.radius_button))
         }
     }
 
@@ -283,7 +282,7 @@ internal class NativeUi(private val context: Context) {
         android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE))
 
     /**
-     * Bordered list surface: one rounded group, rows separated by hairlines inset to the
+     * Shared list surface: one rounded group, rows separated by hairlines inset to the
      * row text ([inset] adds the width of a leading icon). Rows draw no border of their own.
      */
     fun list(parent: LinearLayout, gap: Int = 0, inset: Int = 0): LinearLayout =
@@ -303,11 +302,10 @@ internal class NativeUi(private val context: Context) {
     fun tileRow(parent: LinearLayout, gap: Int = 0): LinearLayout =
         LinearLayout(context).apply { add(parent, this, gap) }
 
-    /** Bordered tile: a caption over a large value. TalkBack reads it as one item. */
+    /** Reading inside a shared group: a caption over a large value. TalkBack reads it as one item. */
     fun tile(row: LinearLayout, caption: String, value: TextView): LinearLayout =
         column().apply {
-            background = shape(R.color.surface, R.dimen.radius_button)
-            val h = px(R.dimen.space_md)
+            val h = px(R.dimen.list_row_padding_h)
             val v = px(R.dimen.tile_padding_v)
             setPadding(h, v, h, v)
             isFocusable = true
@@ -315,6 +313,7 @@ internal class NativeUi(private val context: Context) {
             addView(label(caption, TextRole.Caption))
             (value.parent as? ViewGroup)?.removeView(value)
             text(value, TextRole.Tile)
+            value.fontFeatureSettings = "tnum"
             value.background = null
             value.includeFontPadding = false
             value.setPadding(0, 0, 0, 0)
@@ -323,20 +322,17 @@ internal class NativeUi(private val context: Context) {
             val max = value.textSize.toInt()
             val line = value.paint.fontMetricsInt.let { it.descent - it.ascent }
             value.maxLines = 1
-            value.setAutoSizeTextTypeUniformWithConfiguration(px(R.dimen.text_value).coerceAtMost(max), max, 1, TypedValue.COMPLEX_UNIT_PX)
-            addView(value, LinearLayout.LayoutParams(-1, line).apply { topMargin = dp(3) })
-            row.addView(this, LinearLayout.LayoutParams(0, -1, 1f).apply {
-                if (row.childCount > 0) marginStart = px(R.dimen.space_sm)
-            })
+            value.setAutoSizeTextTypeUniformWithConfiguration(px(R.dimen.text_value).coerceAtMost(px(R.dimen.reading_floor)).coerceAtMost(max), max, 1, TypedValue.COMPLEX_UNIT_PX)
+            addView(value, LinearLayout.LayoutParams(-1, line).apply { topMargin = px(R.dimen.reading_gap) })
+            row.addView(this, LinearLayout.LayoutParams(0, -1, 1f))
         }
 
     /** Width a [menu] icon tile adds before the row text, for [list] divider insets. */
     fun iconInset() = px(R.dimen.icon_tile) + px(R.dimen.space_md)
 
-    /** Rounded tinted tile holding a row's leading icon. */
-    fun iconTile(resource: Int, surface: Int, ink: Int): View =
+    /** A leading icon uses the row surface. */
+    fun iconTile(resource: Int, ink: Int): View =
         FrameLayout(context).apply {
-            background = shape(surface, R.dimen.radius_button, null)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             addView(ImageView(context).apply { setImageDrawable(icon(resource, 20, ink)) },
                 FrameLayout.LayoutParams(px(R.dimen.icon_sm), px(R.dimen.icon_sm), Gravity.CENTER))
@@ -355,7 +351,7 @@ internal class NativeUi(private val context: Context) {
         subtitle: String,
         status: Pair<String, StatusTone>? = null,
         value: String? = null,
-        icon: Triple<Int, Int, Int>? = null,
+        icon: Pair<Int, Int>? = null,
         action: () -> Unit,
     ) =
         LinearLayout(context).apply {
@@ -368,35 +364,33 @@ internal class NativeUi(private val context: Context) {
             background =
                 if (grouped) rowRipple()
                 else RippleDrawable(ColorStateList.valueOf(color(R.color.ripple)), shape(R.color.surface), null)
-            icon?.let { (resource, surface, ink) ->
-                addView(iconTile(resource, surface, ink), LinearLayout.LayoutParams(px(R.dimen.icon_tile), px(R.dimen.icon_tile)).apply { marginEnd = px(R.dimen.space_md) })
+            icon?.let { (resource, ink) ->
+                addView(iconTile(resource, ink), LinearLayout.LayoutParams(px(R.dimen.icon_tile), px(R.dimen.icon_tile)).apply { marginEnd = px(R.dimen.space_md) })
             }
             isClickable = true
             isFocusable = true
             contentDescription = listOfNotNull(title, subtitle.ifEmpty { null }, value, status?.first).joinToString(". ") + ". Open"
             if (android.os.Build.VERSION.SDK_INT >= 28) isScreenReaderFocusable = true
-            addView(
-                column().apply {
-                    addView(label(title, TextRole.RowTitle))
-                    if (subtitle.isNotEmpty()) add(this, label(subtitle, TextRole.Meta).apply { setLineSpacing(dp(1).toFloat(), 1f) }, 3)
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                },
-                LinearLayout.LayoutParams(0, -2, 1f),
-            )
-            value?.let {
-                addView(label(it, TextRole.Value, R.color.muted).apply {
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    // A long value (e.g. party name) never takes the title's width.
-                    maxWidth = (context.resources.displayMetrics.widthPixels * .38).toInt()
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(R.dimen.space_sm) })
+            val copy = column().apply {
+                addView(label(title, TextRole.RowTitle))
+                if (subtitle.isNotEmpty()) add(this, label(subtitle, TextRole.Meta), 3)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }
-            status?.let { (statusText, tone) ->
-                addView(label(statusText, TextRole.Pill).apply {
-                    statusPill(this, tone)
+            addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
+            // Keep long identities and scaled status text out of the title's column.
+            val trailing = status?.first ?: value
+            if (trailing != null) {
+                val detail = label(trailing, TextRole.Value, R.color.muted).apply {
+                    status?.let { statusText(this, it.second) }
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(R.dimen.space_sm) })
+                }
+                val config = context.resources.configuration
+                if ((value != null && subtitle.isNotEmpty()) || config.fontScale > 1.25f || config.screenWidthDp < 350) {
+                    addPx(copy, detail, px(R.dimen.space_xs))
+                } else {
+                    detail.maxWidth = (context.resources.displayMetrics.widthPixels * .36).toInt()
+                    addView(detail, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(R.dimen.space_sm) })
+                }
             }
             addView(
                 ImageView(context).apply {
@@ -504,6 +498,26 @@ internal class NativeUi(private val context: Context) {
         )
         view.compoundDrawablePadding = dp(4)
         view.gravity = Gravity.CENTER_VERTICAL
+    }
+
+    /** Inline states always use words. Reserve tinted containers for actionable notices. */
+    fun statusText(view: TextView, tone: StatusTone) {
+        text(view, TextRole.Pill, when (tone) {
+            StatusTone.POSITIVE -> R.color.accent
+            StatusTone.WARNING -> R.color.warning
+            StatusTone.NEUTRAL -> R.color.muted
+        })
+        view.background = null
+        view.includeFontPadding = false
+        view.setPadding(0, 0, 0, 0)
+    }
+
+    fun segment(view: TextView, selected: Boolean) {
+        view.isSelected = selected
+        view.setTextColor(color(if (selected) R.color.on_accent else R.color.muted))
+        view.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+        view.background = RippleDrawable(ColorStateList.valueOf(color(R.color.ripple)),
+            shape(if (selected) R.color.accent else R.color.secondary_surface, R.dimen.radius_button), null)
     }
 
     /** Status pill with an explicit tone; NEUTRAL is a quiet informational state. */
@@ -635,7 +649,7 @@ internal class NativeUi(private val context: Context) {
     /** Native actions retain their handlers and IDs; only typography/emphasis is shared. */
     fun dialog(dialog: AlertDialog) {
         dialog.window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(
-            shape(R.color.surface, R.dimen.radius_dialog), px(R.dimen.dialog_inset)))
+            shape(R.color.surface, R.dimen.radius_dialog, null), px(R.dimen.dialog_inset)))
         val titleId = context.resources.getIdentifier("alertTitle", "id", "android")
         dialog.findViewById<TextView>(titleId)?.let { text(it, TextRole.DialogTitle) }
         dialog.findViewById<TextView>(android.R.id.message)?.apply {

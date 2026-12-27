@@ -1,3 +1,7 @@
+# Android review candidate · #150, #151 and #152
+
+The v3 owners and IDs below still apply. In this branch the live state replaces the duplicate Tracking title. Position is one surface with four readings. The Delivery Command row jumps to Diagnostics → Health → Saved data & sync. Sync stays mounted even with no eligible messages (#125). Unresolved SOS keeps its original event and timestamp in the saved step. Critical failures appear above Start or Stop. The hold target and status stay above navigation on every route. Settings values wrap. Activity keeps Filters beside Search and the same record, alert and SOS actions. The owner has reserved visual acceptance and merge.
+
 # Issue #68 — Android v3 placement (operator-approved 22 November 2026)
 
 Parent: `b59b08340254f9188f0b4d296ed9dab473acb608` (latest `integration/combined-upgrades`
