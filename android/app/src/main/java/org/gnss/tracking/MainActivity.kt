@@ -83,6 +83,7 @@ class MainActivity : Activity() {
     private lateinit var cancelStartButton: Button
     private var v46Layout = false
     private var v46Refresh: (() -> Unit)? = null
+    private var savedDataHeading: View? = null
     private var v3Segment: ((String) -> Unit)? = null
     private var diagnosticsSegment = "Health"
     private var diagnosticsActivity = "All"
@@ -381,7 +382,22 @@ class MainActivity : Activity() {
                 )
                 tab.contentDescription = "$key${if (key == destination) ", selected" else ""}"
             }
-            scroll.post { scroll.scrollTo(0, routeScrolls[name] ?: 0) }
+            val anchor = savedDataHeading?.takeIf { normalized == "Saved data & sync" }
+            if (anchor == null) {
+                scroll.post { if (route == name) scroll.scrollTo(0, routeScrolls[name] ?: 0) }
+            } else {
+                // The Health segment may have been GONE. Wait for its actual bounds.
+                scroll.viewTreeObserver.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+                    override fun onGlobalLayout() {
+                        scroll.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                        if (route != name || !anchor.isShown) return
+                        val rect = android.graphics.Rect()
+                        anchor.getDrawingRect(rect)
+                        scroll.offsetDescendantRectToMyCoords(anchor, rect)
+                        scroll.scrollTo(0, rect.top)
+                    }
+                })
+            }
             if (destination == "Diagnostics") refreshConsole?.invoke()
             segment?.let { v3Segment?.invoke(it) }
             if (name == "Physical Button Test" || name == "Diagnostic tools")
@@ -620,17 +636,8 @@ class MainActivity : Activity() {
                     }
             }
         content.addView(healthPanel, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
-        for ((name, icon) in
-            listOf(
-                "GNSS" to android.R.drawable.ic_menu_mylocation,
-                "Storage" to android.R.drawable.ic_menu_save,
-                "Command" to android.R.drawable.ic_menu_send,
-                "Sync" to android.R.drawable.stat_notify_sync,
-                "SOS" to android.R.drawable.ic_dialog_alert,
-                "Device space" to android.R.drawable.ic_menu_manage,
-                "Remote control" to android.R.drawable.ic_lock_lock,
-            )) {
-            healthRows[name] = HealthRow(this, name, icon).also { healthPanel.addView(it) }
+        for (name in listOf("GNSS", "Storage", "Command", "Sync", "SOS", "Device space", "Remote control")) {
+            healthRows[name] = HealthRow(this, name).also { healthPanel.addView(it) }
         }
         content = group("Health details", false)
         diagnosticsSummary = text("Loading…", 14f)
@@ -1089,7 +1096,7 @@ class MainActivity : Activity() {
                 AlertDialog.Builder(this)
                     .setTitle("Retry pending delivery?")
                     .setMessage(
-                        "Retry saved messages after correcting a receiver or delivery error. Current Command enrollment and reporting override remain applied."
+                        "Fix the delivery problem first. Retrying keeps your Command access and reporting override."
                     )
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Retry") { _, _ ->
@@ -3418,13 +3425,11 @@ class MainActivity : Activity() {
         fun section(p: LinearLayout, title: String) {
             ui.section(p, title)
         }
-        fun pagePadding(p: View) =
-            p.setPadding(
-                ui.px(R.dimen.page_margin),
-                ui.px(R.dimen.page_top),
-                ui.px(R.dimen.page_margin),
-                ui.px(R.dimen.page_bottom),
-            )
+        fun pagePadding(p: View) {
+            val side = maxOf(ui.px(R.dimen.page_margin),
+                (resources.displayMetrics.widthPixels - ui.px(R.dimen.wide_page_limit)) / 2)
+            p.setPadding(side, ui.px(R.dimen.page_top), side, ui.px(R.dimen.page_bottom))
+        }
         fun page(name: String, parent: String): LinearLayout {
             val p =
                 routes[name]
@@ -3539,28 +3544,18 @@ class MainActivity : Activity() {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        val subtitle = ui.label("Operator device", TextRole.AppBarSubtitle).apply {
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }
+        if (Build.VERSION.SDK_INT >= 28) heading.isAccessibilityHeading = true
         appbar.addView(back, LinearLayout.LayoutParams(ui.px(R.dimen.control_height), ui.px(R.dimen.control_height)).apply { rightMargin = dp(4) })
-        appbar.addView(
-            ui.column().apply {
-                addView(heading)
-                addView(subtitle)
-            },
-            LinearLayout.LayoutParams(0, -2, 1f),
-        )
+        appbar.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
         // v3: Day/Night lives in Settings › Appearance; no app-bar theme control.
         headerThemeToggle?.let { detach(it) }
         headerThemeToggle = null
-        // v3: root tabs use a large in-page title; nested pages show Back, title and parent.
+        // v3: root tabs use a large in-page title; Back names the parent for accessibility.
         v46Header = { name ->
             val nested = routeParents.containsKey(name)
             appbar.visibility = if (nested) View.VISIBLE else View.GONE
             back.visibility = if (nested) View.VISIBLE else View.GONE
             heading.text = name
-            subtitle.text = routeParents[name].orEmpty()
             back.contentDescription = "Back to ${routeParents[name].orEmpty()}"
         }
         fun rootTitle(p: LinearLayout, title: String, lead: String = ""): TextView {
@@ -3575,7 +3570,9 @@ class MainActivity : Activity() {
             }
         }
         fun statusDot(view: TextView, tone: Int) {
-            val size = dp(10)
+            if (view.tag == tone) return
+            view.tag = tone
+            val size = ui.px(R.dimen.status_dot)
             view.setCompoundDrawablesRelative(
                 android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -3617,7 +3614,20 @@ class MainActivity : Activity() {
                 (it.layoutParams as LinearLayout.LayoutParams).marginStart = dp(2)
             }
         val tracking = routes.getValue("Tracking")
-        val partyLine = rootTitle(tracking, "Tracking")
+        // The actual collection state is the heading. Avoid a second "Tracking" label.
+        tracking.removeAllViews()
+        pagePadding(tracking)
+        detach(trackingSummary)
+        trackingSummary.includeFontPadding = false
+        trackingSummary.background = null
+        trackingSummary.setPadding(0, 0, 0, 0)
+        if (Build.VERSION.SDK_INT >= 28) trackingSummary.isAccessibilityHeading = true
+        ui.text(trackingSummary, TextRole.Display)
+        add(tracking, trackingSummary)
+        val partyLine = ui.label("", TextRole.Caption)
+        add(tracking, partyLine, 4)
+        val trackingCopy = ui.label("", TextRole.Caption)
+        add(tracking, trackingCopy, 4)
         // SOS active: three separate checkpoints; transport delivery is never shown as
         // a human acknowledgement.
         val sosCard = ui.card(tracking, 15, R.color.emergency_surface).apply { visibility = View.GONE }
@@ -3626,8 +3636,6 @@ class MainActivity : Activity() {
         }
         statusDot(sosTitle, R.color.danger)
         add(sosCard, sosTitle)
-        val sosRaised = ui.label("", TextRole.Caption)
-        add(sosCard, sosRaised, 4)
         fun sosStep(title: String): Pair<TextView, TextView> {
             val row = LinearLayout(this).apply { gravity = android.view.Gravity.TOP }
             val mark = ui.label("…", TextRole.Pill).apply {
@@ -3653,7 +3661,7 @@ class MainActivity : Activity() {
             step.first.background = ui.shape(if (done) R.color.positive_surface else R.color.surface, R.dimen.radius_pill, null)
             step.second.updateText(detail)
         }
-        // Needs attention: one tinted row above the status card.
+        // Actionable setup cue above the start or stop control.
         val attentionList = ui.list(tracking, 12).apply {
             background = ui.shape(R.color.warning_surface, R.dimen.radius_card, null)
         }
@@ -3665,43 +3673,52 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         var alertCueShown: Triple<String, String, Int>? = null
-        val hero = ui.card(tracking, 12)
-        detach(trackingSummary)
-        trackingSummary.setPadding(0, 0, 0, 0)
-        trackingSummary.includeFontPadding = false
-        add(hero, trackingSummary)
-        val trackingCopy =
-            ui.label("Reading collection state", TextRole.Caption).apply {
-                minLines = if (resources.configuration.fontScale > 1.25f) 2 else 1
-            }
-        add(hero, trackingCopy, 4)
+        // Surface collection and storage failures before the actions and measurements.
+        add(tracking, trackingContext, 8)
+        add(tracking, trackingError, 8)
+        for (banner in listOf(trackingContext, trackingError)) {
+            ui.text(banner, TextRole.Value, if (banner === trackingError) R.color.danger else R.color.ink)
+            val inset = ui.px(R.dimen.space_md)
+            banner.setPadding(inset, inset, inset, inset)
+            banner.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         detach(startButton)
-        add(hero, startButton, 12)
+        add(tracking, startButton, 12)
         add(tracking, cancelStartButton)
         // Position: four value tiles over the existing GNSS owners.
         section(tracking, "Position")
-        val tilesTop = ui.tileRow(tracking)
+        val readings = ui.column().apply { background = ui.shape(R.color.surface) }
+        add(tracking, readings)
+        val tilesTop = ui.tileRow(readings)
         ui.tile(tilesTop, "Fix", gnssSummary)
         ui.tile(tilesTop, "Accuracy", fixAccuracy)
-        val tilesBottom = ui.tileRow(tracking, 8)
+        val tilesBottom = ui.tileRow(readings)
         ui.tile(tilesBottom, "Last fix", fixAge)
         val batteryValue = ui.label("—", TextRole.Tile)
         val batteryCaption = ui.tile(tilesBottom, "Battery", batteryValue).getChildAt(0) as TextView
         // Delivery: Command status, then real Room counts on phone → delivered (Command ACK).
         section(tracking, "Delivery")
         val deliveryCard = ui.card(tracking, 0)
-        val commandRow = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+        deliveryCard.setPadding(deliveryCard.paddingLeft, 0, deliveryCard.paddingRight, ui.px(R.dimen.space_md))
+        val commandRow = LinearLayout(this).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = ui.px(R.dimen.control_height)
+            isFocusable = true
+            background = ui.rowRipple()
+            setOnClickListener { navigate("Saved data & sync") }
+        }
         commandRow.addView(ui.label("Command", TextRole.RowTitle), LinearLayout.LayoutParams(0, -2, 1f))
         detach(commandSummary)
+        commandSummary.setCompoundDrawablesRelative(null, null, null, null)
+        commandSummary.maxWidth = (resources.displayMetrics.widthPixels * .48).toInt()
         commandRow.addView(commandSummary, LinearLayout.LayoutParams(-2, -2))
+        commandRow.addView(android.widget.ImageView(this).apply {
+            setImageDrawable(ui.icon(R.drawable.ic_chevron_right, 20))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(ui.px(R.dimen.icon_sm), ui.px(R.dimen.icon_sm)).apply {
+            marginStart = ui.px(R.dimen.space_sm)
+        })
         deliveryCard.addView(commandRow, LinearLayout.LayoutParams(-1, -2))
-        deliveryCard.addView(
-            View(this).apply { setBackgroundColor(getColor(R.color.line)) },
-            LinearLayout.LayoutParams(-1, ui.px(R.dimen.stroke)).apply {
-                topMargin = ui.px(R.dimen.space_md)
-                bottomMargin = ui.px(R.dimen.space_md)
-            },
-        )
         val flow = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
         fun deliveryCount(value: TextView, caption: String) {
             val node = ui.column().apply {
@@ -3716,6 +3733,7 @@ class MainActivity : Activity() {
             value.includeFontPadding = false
             value.setPadding(0, 0, 0, 0)
             value.gravity = android.view.Gravity.CENTER
+            value.fontFeatureSettings = "tnum"
             node.addView(value, LinearLayout.LayoutParams(-1, -2))
             node.addView(
                 ui.label(caption, TextRole.Caption).apply { gravity = android.view.Gravity.CENTER },
@@ -3739,23 +3757,15 @@ class MainActivity : Activity() {
         ui.style(syncNowButton)
         syncNowButton.text = "Sync now"
         add(deliveryCard, syncNowButton, 12)
-        add(tracking, trackingContext, 12)
-        add(tracking, trackingError, 12)
-        for (banner in listOf(trackingContext, trackingError)) {
-            ui.text(banner, TextRole.Value, if (banner === trackingError) R.color.danger else R.color.ink)
-            banner.setPadding(ui.px(R.dimen.space_md), dp(10), ui.px(R.dimen.space_md), dp(10))
-        }
         var shownSos: Outbound? = null
         fun renderSosCard() {
             val installation = savedInstallation
             val latest = SosAcknowledgement.unresolved(sosAll, sosAcknowledgements)
             shownSos = latest
             sosCard.visibility = if (latest != null) View.VISIBLE else View.GONE
-            hero.visibility = View.VISIBLE
             if (latest == null) return
             val raised = shortCommandTime(latest.capturedMillis)
-            sosRaised.updateText("Raised $raised on this phone")
-            markStep(sosSaved, true, raised)
+            markStep(sosSaved, true, "Raised $raised on this phone")
             markStep(
                 sosDelivered,
                 latest.deliveredAt != null,
@@ -3804,35 +3814,29 @@ class MainActivity : Activity() {
             if (signature == settingsSignature) return
             settingsSignature = signature
             settingsGroups.removeAllViews()
-            val teal = Triple(0, R.color.positive_surface, R.color.accent)
-            fun icon(resource: Int, tone: Triple<Int, Int, Int> = teal) = tone.copy(first = resource)
+            fun icon(resource: Int, ink: Int = R.color.accent) = resource to ink
             val inset = ui.iconInset()
             ui.list(settingsGroups, inset = inset).also { g ->
                 ui.menu(g, "Party & Command", if (configured) state!!.endpoint else "Not set up", value = if (configured) state!!.partyName else null, icon = icon(R.drawable.ic_person)) { navigate("Party & Command") }
                 ui.menu(g, "Command access", "", accessStatus, icon = icon(R.drawable.ic_health_trust)) { navigate("Command access") }
-            }
-            ui.list(settingsGroups, 20, inset).also { g ->
+
                 ui.menu(g, "Tracking policy", "", value = intervalValue, icon = icon(R.drawable.ic_tracking)) { navigate("Tracking policy") }
                 ui.menu(
                     g, "Field readiness", "",
                     if (issues == 0) "Ready" to StatusTone.POSITIVE
                     else "$issues ${if (issues == 1) "issue" else "issues"}" to StatusTone.WARNING,
-                    icon = icon(R.drawable.ic_check, if (issues == 0) teal else Triple(0, R.color.warning_surface, R.color.warning)),
+                    icon = icon(R.drawable.ic_check, if (issues == 0) R.color.accent else R.color.warning),
                 ) { navigate("Field readiness") }
-            }
-            ui.list(settingsGroups, 20, inset).also { g ->
-                ui.menu(g, "Emergency", "", icon = icon(R.drawable.ic_warning, Triple(0, R.color.emergency_surface, R.color.danger))) { navigate("Emergency") }
-                ui.menu(g, "Appearance", "", value = mode, icon = icon(R.drawable.ic_appearance, Triple(0, R.color.background, R.color.muted))) { navigate("Appearance") }
+
+                ui.menu(g, "Emergency", "", icon = icon(R.drawable.ic_warning, R.color.danger)) { navigate("Emergency") }
+                ui.menu(g, "Appearance", "", value = mode, icon = icon(R.drawable.ic_appearance, R.color.muted)) { navigate("Appearance") }
             }
         }
         val party = page("Party & Command", "Settings")
-        section(party, "Party")
         val form = ui.card(party, 0)
         field(form, "Party ID", partyId)
         field(form, "Party name", partyName)
-        section(party, "Command")
-        val commandForm = ui.card(party, 0)
-        field(commandForm, "Address", endpoint)
+        field(form, "Command address", endpoint)
         partyId.hint = "e.g. alpha-2"
         partyName.hint = "e.g. Field team"
         endpoint.hint = "e.g. http://192.168.1.10:8080"
@@ -3933,9 +3937,7 @@ class MainActivity : Activity() {
                 choices.forEachIndexed { i, choice ->
                     val on = i == index
                     if (choice.isChecked != on) choice.isChecked = on
-                    choice.setTextColor(getColor(if (on) R.color.ink else R.color.muted))
-                    choice.setTypeface(null, if (on) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-                    choice.background = if (on) ui.shape(R.color.surface, R.dimen.radius_button, R.color.line) else null
+                    ui.segment(choice, on)
                 }
                 val custom = index == 4
                 customLabel.visibility = if (custom) View.VISIBLE else View.GONE
@@ -4097,7 +4099,6 @@ class MainActivity : Activity() {
             add(text, detail, 3)
             row.addView(text, LinearLayout.LayoutParams(0, -2, 1f))
             val state = ui.label("Checking", TextRole.Pill)
-            ui.statusPill(state, StatusTone.NEUTRAL)
             row.addView(state, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
             val fix = ui.button("Fix") { owner.performClick() }.apply {
                 ui.style(this)
@@ -4111,7 +4112,7 @@ class MainActivity : Activity() {
         val gpsRow = readinessRow("Location (GPS)", gpsAction, "Open Location settings", "Turn on location to collect GNSS fixes.")
         val notifyRow = readinessRow("Notifications", notificationAction, "Allow notifications", "Tracking and phone alerts need notifications.")
         val saverRow = readinessRow("Battery Saver", saverAction, "Open Battery Saver settings", "Battery Saver can stop background tracking.")
-        val backgroundRow = readinessRow("Background activity", backgroundAction, "Open battery settings", "Android may limit background tracking and alerts.")
+        val backgroundRow = readinessRow("Background activity", backgroundAction, "Open battery settings", "Check battery restrictions for tracking and alerts.")
         action(ready, "Recheck") {
             renderReadiness?.invoke()
             v46Refresh?.invoke()
@@ -4126,10 +4127,10 @@ class MainActivity : Activity() {
                 val index = if (ok) readyIndex++ else attentionIndex++
                 if (row.view.parent === group && row.state.text == value) return
                 row.state.text = value
-                ui.statusPill(row.state, StatusTone.POSITIVE)
+                ui.statusText(row.state, StatusTone.POSITIVE)
                 row.state.visibility = if (ok) View.VISIBLE else View.GONE
                 row.action.visibility = if (ok) View.GONE else View.VISIBLE
-                row.detail.text = value
+                row.detail.text = if (ok) value else "$value · ${row.issue}"
                 row.detail.visibility = if (ok) View.GONE else View.VISIBLE
                 if (row.view.parent !== group) {
                     detach(row.view)
@@ -4494,7 +4495,7 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this)
                 .setTitle("Disable remote control?")
                 .setMessage(
-                    "New instructions will be unavailable; pending results remain retained."
+                    "This phone will stop accepting new instructions. Pending results stay on the phone."
                 )
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Disable") { _, _ ->
@@ -4530,12 +4531,9 @@ class MainActivity : Activity() {
         val segmentButtons = linkedMapOf<String, Button>()
         fun styleChoice(button: Button, selected: Boolean) {
             ui.quiet(button)
-            button.isSelected = selected
-            button.gravity = android.view.Gravity.CENTER
             button.minHeight = ui.px(R.dimen.control_height)
-            button.setTextColor(getColor(if (selected) R.color.ink else R.color.muted))
-            button.setTypeface(null, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-            button.background = if (selected) ui.shape(R.color.surface, R.dimen.radius_button, R.color.line) else null
+            button.setPadding(ui.px(R.dimen.space_xs), 0, ui.px(R.dimen.space_xs), 0)
+            ui.segment(button, selected)
         }
         fun selectSegment(name: String) {
             if (diagnosticsSegment == "Tools" && name != "Tools") app.physicalButtonTest.activityPaused()
@@ -4557,7 +4555,7 @@ class MainActivity : Activity() {
         healthPanel.removeAllViews()
         overviewRows.forEach { detach(it); healthPanel.addView(it) }
         add(healthSeg, healthPanel)
-        // Same bordered list surface as every other grouped list; dividers only between peers.
+        // One surface with separators only between peer health rows.
         healthPanel.background = ui.shape(R.color.surface)
         healthPanel.setPadding(dp(4), 0, dp(4), 0)
         healthPanel.showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
@@ -4582,7 +4580,9 @@ class MainActivity : Activity() {
                 setText(activityQuery)
             }
         ui.input(activitySearch)
-        add(activitySeg, activitySearch)
+        val searchRow = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+        searchRow.addView(activitySearch, LinearLayout.LayoutParams(0, -2, 1f))
+        add(activitySeg, searchRow)
         activitySearch.addTextChangedListener(
             object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -4609,7 +4609,7 @@ class MainActivity : Activity() {
                 chip.minWidth = ui.px(R.dimen.control_height)
                 chip.minimumWidth = ui.px(R.dimen.control_height)
                 chip.maxLines = 1
-                chip.background = ui.shape(if (key == kind) R.color.positive_surface else R.color.surface, R.dimen.radius_pill, if (key == kind) null else R.color.line)
+                chip.background = ui.shape(if (key == kind) R.color.positive_surface else R.color.surface, R.dimen.radius_button)
                 chip.setTextColor(getColor(if (key == kind) R.color.accent else R.color.ink))
                 chip.contentDescription = "$key${if (key == kind) ", selected" else ""}"
             }
@@ -4621,8 +4621,8 @@ class MainActivity : Activity() {
             activityFilterChip.setPadding(dp(12), 0, dp(12), 0)
             activityFilterChip.minWidth = ui.px(R.dimen.control_height)
             activityFilterChip.minimumWidth = ui.px(R.dimen.control_height)
-            activityFilterChip.maxLines = 1
-            activityFilterChip.background = ui.shape(R.color.surface, R.dimen.radius_pill, R.color.line)
+            activityFilterChip.maxWidth = (resources.displayMetrics.widthPixels * .42).toInt()
+            activityFilterChip.background = ui.rowRipple()
             activityFilterChip.setTextColor(getColor(R.color.ink))
             activityFilterChip.contentDescription = "${activityFilterChip.text}. Filter activity by outcome"
         }
@@ -4632,7 +4632,9 @@ class MainActivity : Activity() {
             activityChips.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { if (kind != "All") marginStart = dp(6) })
         }
         activityFilterChip = ui.button("Filters") { openActivityFilter() }
-        activityChips.addView(activityFilterChip, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+        searchRow.addView(activityFilterChip, LinearLayout.LayoutParams(-2, -2).apply {
+            marginStart = ui.px(R.dimen.space_sm)
+        })
         styleFilterChip()
         v3Segment = { target ->
             when (target) {
@@ -4737,8 +4739,8 @@ class MainActivity : Activity() {
         add(physicalCard, results, 14)
         physicalResults = results
         // Diagnostic export: one action, one line of context, real success/failure feedback.
-        val exportCard = ui.card(tools)
-        add(exportCard, ui.label("Diagnostic export", TextRole.Heading))
+        val exportCard = ui.column()
+        add(tools, exportCard)
         detach(exportButton)
         ui.style(exportButton)
         add(exportCard, exportButton, 12)
@@ -4759,8 +4761,7 @@ class MainActivity : Activity() {
             ui.label("Physical test evidence loading…", 12f, true).also {
                 add(routes.getValue("Advanced logs"), it, 12)
             }
-        section(tools, "Advanced")
-        menu(tools, "Advanced logs", "")
+        ui.menu(ui.list(tools, 12), "Advanced logs", "") { navigate("Advanced logs") }
         // Keep the canonical full console as the advanced history workflow.
         val console = routes.getValue("Command Instructions")
         routes["History search & filters"] = console
@@ -4981,9 +4982,8 @@ class MainActivity : Activity() {
                 latestAlert?.let {
                     runCatching { PhoneAlertSpec.parse(Protocol.parse(it.requested)) }.getOrNull()
                 }
-            alertTitle.text =
-                if (latestAlert == null) "Phone alerts"
-                else if (latestSpec?.mode == "urgent") "Urgent alert" else "Phone alert"
+            alertHeading.visibility = if (latestAlert == null) View.GONE else View.VISIBLE
+            alertTitle.text = if (latestSpec?.mode == "urgent") "Urgent alert" else "Phone alert"
             // Semantic tone only: amber = needs the recipient; teal = acknowledged; neutral = none/history.
             val (badge, tone) =
                 when {
@@ -5161,7 +5161,8 @@ class MainActivity : Activity() {
                 header?.let { section(target, it) }
                 add(target, page)
             }
-            embed(healthSeg, saved, "Saved data & sync")
+            savedDataHeading = ui.section(healthSeg, "Saved data & sync")
+            embed(healthSeg, saved, null)
             embed(toolsSeg, tools, null)
             embed(activityBoxes.getValue("Instructions"), recentPage, "Command instructions")
             embed(activityBoxes.getValue("Alerts"), alertsPage, "Phone alerts")
@@ -5265,8 +5266,7 @@ class MainActivity : Activity() {
             val intervalSeconds = state?.overrideSeconds ?: state?.localInterval ?: 10
             trackingCopy.updateText(
                 when {
-                    op.stopping -> "Stopping…"
-                    op.starting -> "Starting…"
+                    op.stopping || op.starting -> ""
                     !op.tracking -> ""
                     collection.writeFailures > 0 ||
                         collection.overflow > 0 ||
@@ -5278,9 +5278,6 @@ class MainActivity : Activity() {
                 }
             )
             trackingCopy.visibility = if (trackingCopy.text.isEmpty()) View.GONE else View.VISIBLE
-            ui.text(trackingSummary, TextRole.Hero)
-            trackingSummary.background = null
-            trackingSummary.setPadding(0, 0, 0, 0)
             trackingSummary.updateText(
                 when {
                     op.starting -> "Starting tracking"
@@ -5309,7 +5306,8 @@ class MainActivity : Activity() {
                     else -> "Unavailable"
                 }
             )
-            ui.text(gnssSummary, TextRole.Tile, if (!op.tracking) null else if (fresh) R.color.accent else R.color.warning)
+            val fixInk = getColor(if (!op.tracking) R.color.ink else if (fresh) R.color.accent else R.color.warning)
+            if (gnssSummary.currentTextColor != fixInk) gnssSummary.setTextColor(fixInk)
             fixAccuracy.updateText(
                 if (op.tracking)
                     op.accuracy?.let { "±%.1f m".format(java.util.Locale.ROOT, it) } ?: "—"
@@ -5327,17 +5325,22 @@ class MainActivity : Activity() {
                     else -> "Not checked yet" to StatusTone.NEUTRAL
                 }
             commandSummary.updateText(commandText)
-            commandSummary.setCompoundDrawablesRelative(null, null, null, null)
-            ui.statusPill(commandSummary, commandTone)
-            commandSummary.contentDescription =
-                "Command, $commandText" + if (unreachable) "; saved data retries automatically" else ""
+            if (commandSummary.tag != commandTone) {
+                commandSummary.tag = commandTone
+                ui.statusText(commandSummary, commandTone)
+            }
+            val description = "Command, $commandText" + if (unreachable) "; saved data retries automatically" else ""
+            if (commandSummary.contentDescription != description) {
+                commandSummary.contentDescription = description
+                commandRow.contentDescription = "$description. Open Saved data & sync"
+            }
             lastAckValue.updateText(
                 when {
                     (currentQueueCounts?.blocked ?: 0) > 0 || state?.deliveryPaused == true ->
                         "Delivery needs attention · see Saved data"
                     unreachable && (currentQueueCounts?.gnss ?: 0) > 0 -> "Sends automatically when reachable"
                     state?.lastAck != null -> "Last ACK ${shortUtcTime(state.lastAck)}"
-                    else -> "No ACK yet"
+                    else -> "No receipt yet"
                 }
             )
             renderSosCard()
@@ -5429,11 +5432,10 @@ class MainActivity : Activity() {
             )
             detach(trackingActions)
             emergencyDock.removeAllViews()
-            emergencyDock.setPadding(dp(12), dp(8), dp(12), dp(4))
-            val dock = ui.card(emergencyDock, 0, R.color.emergency_surface)
-            // V4.6 `.sosbox`: borderless burgundy wash, 12dp radius, compact caption row.
-            dock.background = ui.shape(R.color.emergency_surface, R.dimen.radius_dock, null)
-            dock.setPadding(dp(9), dp(7), dp(9), dp(7))
+            emergencyDock.setBackgroundColor(getColor(R.color.surface))
+            emergencyDock.setPadding(ui.px(R.dimen.page_margin), dp(8), ui.px(R.dimen.page_margin), dp(4))
+            val dock = ui.column()
+            add(emergencyDock, dock)
             sosStatus.minHeight = 0
             sosStatus.minLines = 1
             // Safety caption wraps at large text instead of truncating ("Release to can…").
@@ -5441,12 +5443,9 @@ class MainActivity : Activity() {
             ui.text(sosStatus, TextRole.Micro, R.color.danger)
             sosStatus.setPadding(0, 0, 0, 0)
             sosStatus.ellipsize = null
-            peerRow(dock, "Emergency SOS", sosStatus)
-            (dock.getChildAt(0).layoutParams as LinearLayout.LayoutParams).topMargin = 0
-            ((dock.getChildAt(0) as LinearLayout).getChildAt(0) as TextView).let {
-                ui.text(it, TextRole.Micro, R.color.danger)
-                it.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            }
+            // The button names SOS. Use the whole caption width for hold and receipt status.
+            sosStatus.gravity = android.view.Gravity.CENTER
+            add(dock, sosStatus)
             ui.style(sosButton)
             ui.text(sosButton, TextRole.Button, android.R.color.white)
             sosButton.typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -5477,17 +5476,11 @@ class MainActivity : Activity() {
                 emergencyDock.setPadding(dp(12), dp(4), dp(12), dp(2))
                 // Documented compact landscape footer: caption beside the same protected
                 // button, so the short viewport keeps room for content. Same views/gesture.
-                val caption = dock.getChildAt(0) as LinearLayout
-                listOfNotNull(caption, sosButton, progress).forEach(::detach)
-                caption.orientation = LinearLayout.VERTICAL
-                caption.gravity = android.view.Gravity.CENTER_VERTICAL
-                (0 until caption.childCount).map { caption.getChildAt(it) }.forEach {
-                    it.layoutParams = LinearLayout.LayoutParams(-1, -2)
-                    (it as? TextView)?.gravity = android.view.Gravity.START
-                }
+                listOfNotNull(sosStatus, sosButton, progress).forEach(::detach)
+                sosStatus.gravity = android.view.Gravity.START
                 dock.orientation = LinearLayout.HORIZONTAL
                 dock.gravity = android.view.Gravity.CENTER_VERTICAL
-                dock.addView(caption, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(10) })
+                dock.addView(sosStatus, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(10) })
                 dock.addView(
                     ui.column().apply {
                         ui.add(this, sosButton)
@@ -5617,7 +5610,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(if (spec?.mode == "urgent") "Urgent phone alert" else "Phone alert")
             .setMessage(
-                "${spec?.message?.takeIf { it.isNotBlank() } ?: "No message text"}\n${row.reason}\nActual sound/vibration is unverified."
+                "${spec?.message?.takeIf { it.isNotBlank() } ?: "No message text"}\n\n${row.reason}\nSound and vibration are unverified."
             )
             .setNegativeButton("Close", null)
             .setPositiveButton("Acknowledge") { _, _ ->
@@ -5666,7 +5659,7 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this)
                 .setTitle("Unsaved settings")
                 .setMessage(
-                    "Keep editing to Save settings, or discard these local form edits and close. Applied policy and saved observations are retained."
+                    "Discard changes to this form? Your current policy and saved positions will stay on this phone."
                 )
                 .setNegativeButton("Keep editing", null)
                 .setPositiveButton("Discard edits") { _, _ -> super.onBackPressed() }
@@ -5700,7 +5693,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Stop tracking on this phone?")
             .setMessage(
-                "Location collection will stop. Saved pending messages remain on this phone and can synchronize while the app is open, without restarting GNSS."
+                "This stops GNSS collection. Saved messages stay on this phone and can still sync while the app is open."
             )
             .setNegativeButton("Keep tracking", null)
             .setPositiveButton("Stop Tracking") { _, _ ->

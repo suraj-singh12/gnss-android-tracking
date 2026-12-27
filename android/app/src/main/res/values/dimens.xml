@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Android V4.6 design tokens. This file is the single source for shared dimensions.
+  Android field UI tokens. This file is the single source for shared dimensions.
   Programmatic views read these through NativeUi (TextRole, Dimen helpers); do not
   hard-code a size in a screen when a token below expresses the intent.
-  Values follow the approved V4.6 reference (docs/design-system.md, android/UI-DEVELOPMENT.md).
+  Review history (docs/design-system.md, android/UI-DEVELOPMENT.md).
 -->
 <resources>
     <!-- Spacing steps in use (4dp base). Add a step here only when a screen needs it. -->
@@ -12,15 +12,15 @@
     <dimen name="space_md">12dp</dimen>
 
     <!-- Layout. -->
-    <dimen name="page_margin">17dp</dimen>
-    <dimen name="page_top">11dp</dimen>
-    <dimen name="page_bottom">17dp</dimen>
+    <dimen name="page_margin">16dp</dimen>
+    <dimen name="page_top">12dp</dimen>
+    <dimen name="page_bottom">16dp</dimen>
     <dimen name="card_padding">14dp</dimen>
-    <dimen name="section_top">18dp</dimen>
-    <dimen name="section_bottom">8dp</dimen>
+    <dimen name="section_top">14dp</dimen>
+    <dimen name="section_bottom">6dp</dimen>
     <dimen name="list_row_padding_h">14dp</dimen>
-    <dimen name="list_row_padding_v">11dp</dimen>
-    <dimen name="list_row_min_height">60dp</dimen>
+    <dimen name="list_row_padding_v">9dp</dimen>
+    <dimen name="list_row_min_height">56dp</dimen>
     <dimen name="appbar_padding_start">8dp</dimen>
     <dimen name="appbar_padding_end">12dp</dimen>
     <dimen name="brand_size">34dp</dimen>
@@ -29,20 +29,20 @@
 
     <!-- Shape. -->
     <dimen name="stroke">1dp</dimen>
-    <dimen name="radius_card">16dp</dimen>
-    <dimen name="radius_dialog">18dp</dimen>
-    <dimen name="radius_button">12dp</dimen>
-    <dimen name="radius_input">9dp</dimen>
+    <dimen name="radius_card">10dp</dimen>
+    <dimen name="radius_dialog">16dp</dimen>
+    <dimen name="radius_button">8dp</dimen>
+    <dimen name="radius_input">8dp</dimen>
     <dimen name="radius_dock">12dp</dimen>
     <dimen name="radius_sos">9dp</dimen>
-    <dimen name="radius_nav">10dp</dimen>
+    <dimen name="radius_nav">8dp</dimen>
     <dimen name="radius_brand">9dp</dimen>
     <dimen name="radius_pill">999dp</dimen>
 
     <!-- Controls and touch targets. -->
     <dimen name="control_height">48dp</dimen>
     <dimen name="nav_height">49dp</dimen>
-    <dimen name="button_padding_h">16dp</dimen>
+    <dimen name="button_padding_h">12dp</dimen>
     <dimen name="button_padding_v">8dp</dimen>
     <!-- Text fields and selectors: 48dp touch target, outline inset to a compact 44dp. -->
     <dimen name="field_height">48dp</dimen>
@@ -64,28 +64,28 @@
     <dimen name="icon_pill">14dp</dimen>
 
     <!-- Type scale (scalable sp). Roles are defined in NativeUi.TextRole. -->
-    <dimen name="text_display">23sp</dimen>
+    <dimen name="text_display">26sp</dimen>
     <dimen name="text_dialog_title">18sp</dimen>
-    <dimen name="text_appbar_title">16sp</dimen>
-    <dimen name="text_hero">15sp</dimen>
-    <dimen name="text_heading">14sp</dimen>
+    <dimen name="text_appbar_title">18sp</dimen>
+    <dimen name="text_hero">18sp</dimen>
+    <dimen name="text_heading">16sp</dimen>
     <dimen name="text_body">14sp</dimen>
-    <dimen name="text_button">13sp</dimen>
-    <dimen name="text_input">14sp</dimen>
-    <dimen name="text_row_title">12.5sp</dimen>
-    <dimen name="text_value">12.5sp</dimen>
-    <dimen name="text_label">12sp</dimen>
+    <dimen name="text_button">14sp</dimen>
+    <dimen name="text_input">16sp</dimen>
+    <dimen name="text_row_title">15sp</dimen>
+    <dimen name="text_value">14sp</dimen>
+    <dimen name="text_label">14sp</dimen>
     <dimen name="text_mono">12sp</dimen>
-    <dimen name="text_caption">11.5sp</dimen>
-    <dimen name="text_small">11sp</dimen>
-    <dimen name="text_meta">10.5sp</dimen>
-    <dimen name="text_micro">10sp</dimen>
+    <dimen name="text_caption">13sp</dimen>
+    <dimen name="text_small">13sp</dimen>
+    <dimen name="text_meta">12sp</dimen>
+    <dimen name="text_micro">12sp</dimen>
     <dimen name="text_metric">26sp</dimen>
     <!-- Tracking home value tiles and delivery counts. -->
     <dimen name="text_tile">20sp</dimen>
-    <dimen name="tile_padding_v">10dp</dimen>
+    <dimen name="tile_padding_v">8dp</dimen>
     <!-- Leading tiles and step badges in grouped rows. -->
-    <dimen name="icon_tile">36dp</dimen>
+    <dimen name="icon_tile">24dp</dimen>
     <dimen name="step_badge">28dp</dimen>
     <!-- Segmented selectors: track inset, label padding and the auto-size floor (dp so large text
          shrinks inside a fixed segment instead of escaping it). -->
@@ -93,4 +93,9 @@
     <dimen name="segment_label_padding">2dp</dimen>
     <dimen name="segment_text_min">10dp</dimen>
     <dimen name="segment_text_max_floor">11dp</dimen>
+    <!-- Cap the autosize minimum so long values remain intact at 200% text. -->
+    <dimen name="reading_floor">18dp</dimen>
+    <dimen name="reading_gap">2dp</dimen>
+    <dimen name="status_dot">10dp</dimen>
+    <dimen name="wide_page_limit">640dp</dimen>
 </resources>
