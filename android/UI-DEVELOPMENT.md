@@ -4,7 +4,7 @@ This is the canonical engineering guide for Android user-interface work. It cove
 where styling lives, how to inspect the rendered app, how the automated visual
 regression suite works, and the self-review every UI change must pass before delivery.
 
-The #150 review candidate follows the [field UI changes](../docs/design-system.md#android-field-ui-under-review--27-december-2026).
+The #150 review candidate follows the [field UI changes](../docs/design-system.md).
 The owner requested autonomous implementation on this branch and retains visual approval before merge.
 The baseline design authority is the operator-approved
 [Android v3 prototype](../docs/design/approved/android-v3-simplified-interactive.html)

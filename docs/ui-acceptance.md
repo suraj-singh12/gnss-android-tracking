@@ -2196,7 +2196,7 @@ synthetic parties, recordings and offline map fixtures. The PR links the evidenc
 
 ## Android field review · 27 December 2026 · #150, #151, #152
 
-The owner requested a single autonomous Android implementation and qualification, with visual approval before integration. The reference for this candidate is the [field design decision](design-system.md#android-field-ui-under-review--27-december-2026). Baseline hashes record the engineering review. Operator approval remains open.
+The owner requested a single autonomous Android implementation and qualification, with visual approval before integration. The reference for this candidate is the [field design decision](design-system.md). Baseline hashes record the engineering review. Operator approval remains open.
 
 **Observed on dev** · `be57d9fb629afc2aaf479830c3d1ae4cde30cae2` matched the tree in [PR #149 emulator CI](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/51629352614) at `e8168065`. A fresh native graphics run captured 245 Activity and dialog views plus 16 notification content views. At 360 × 800 the active fixture put Sync below the viewport. The storage error fixture looked like normal tracking above the fold. Settings at 150% split the address across a narrow column.
 
