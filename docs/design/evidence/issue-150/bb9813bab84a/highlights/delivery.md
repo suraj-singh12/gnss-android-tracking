@@ -1,0 +1,10 @@
+# Health & synchronization
+
+[All workflows](README.md) · [Overview](../README.md)
+
+| State and display | Before · dev | After · PR #153 |
+|---|---|---|
+| Diagnostics<br>day-360x800-1.0 | <a href="../screenshots/before/visual-qa/day-360x800-1.0/diagnostics.png"><img width="218" alt="Original day-360x800-1.0 diagnostics" src="../screenshots/before/visual-qa/day-360x800-1.0/diagnostics.png"></a> | <a href="../screenshots/merge-render/visual-qa/day-360x800-1.0/diagnostics.png"><img width="218" alt="Revised day-360x800-1.0 diagnostics" src="../screenshots/merge-render/visual-qa/day-360x800-1.0/diagnostics.png"></a> |
+| Saved data sync · end<br>day-360x800-1.0 | <a href="../screenshots/before/visual-qa/day-360x800-1.0/diagnostics-bottom.png"><img width="218" alt="Original day-360x800-1.0 saved-data-sync-bottom" src="../screenshots/before/visual-qa/day-360x800-1.0/diagnostics-bottom.png"></a> | <a href="../screenshots/merge-render/visual-qa/day-360x800-1.0/diagnostics-bottom.png"><img width="218" alt="Revised day-360x800-1.0 saved-data-sync-bottom" src="../screenshots/merge-render/visual-qa/day-360x800-1.0/diagnostics-bottom.png"></a> |
+| Diagnostics<br>night-360x800-1.0 | <a href="../screenshots/before/visual-qa/night-360x800-1.0/diagnostics.png"><img width="218" alt="Original night-360x800-1.0 diagnostics" src="../screenshots/before/visual-qa/night-360x800-1.0/diagnostics.png"></a> | <a href="../screenshots/merge-render/visual-qa/night-360x800-1.0/diagnostics.png"><img width="218" alt="Revised night-360x800-1.0 diagnostics" src="../screenshots/merge-render/visual-qa/night-360x800-1.0/diagnostics.png"></a> |
+| Diagnostics<br>Emulator · day / 1.0 | <a href="../screenshots/emu-before/day-1.0-diagnostics.png"><img width="218" alt="Original Emulator · day / 1.0 diagnostics" src="../screenshots/emu-before/day-1.0-diagnostics.png"></a> | <a href="../screenshots/emu-after/day-1.0-diagnostics.png"><img width="218" alt="Revised Emulator · day / 1.0 diagnostics" src="../screenshots/emu-after/day-1.0-diagnostics.png"></a> |
