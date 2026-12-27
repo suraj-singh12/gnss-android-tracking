@@ -1,6 +1,10 @@
 # GNSS Android Tracking project state
 
-## Live tracker · 24 December 2026
+## Live tracker · 27 December 2026
+
+**Android visual review in progress** · [#150](https://github.com/suraj-singh12/gnss-android-tracking/issues/150) covers [Tracking and SOS](https://github.com/suraj-singh12/gnss-android-tracking/issues/151) and [setup and diagnostics](https://github.com/suraj-singh12/gnss-android-tracking/issues/152). The owner requested one autonomous Android pass on `feature/android-professional-ui` from `dev` `be57d9fb`, with visual approval before merge. This overrides the usual proposal pause and branch naming for this assignment. Preserve #119 and #125 behavior. PR checks use a temporary signer. Keep data-bearing phones on the trusted build.
+
+## Previous checkpoint · 24 December 2026
 
 **Published** · [v2.1.0](https://github.com/suraj-singh12/gnss-android-tracking/releases/tag/v2.1.0) is a software-qualified pre-release. [PR #142](https://github.com/suraj-singh12/gnss-android-tracking/pull/142) promoted `bbe541dc` to [691c00ca](https://github.com/suraj-singh12/gnss-android-tracking/commit/691c00ca2e5815d77aa6ab4bf93a94b86bb0746b). Main, the release branch and tag matched at publication. [Qualification attempt 1](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/51576671415/attempts/1) covers that source. The listing contains the Android APK (code 5), three Command builds, manifest and checksums. This review verified refs and the listing only. Installation and field acceptance remain open.
 
