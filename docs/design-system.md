@@ -5,6 +5,19 @@ Issue #6 builds on combined GNSS + SOS source
 service/backend state. Typography and semantics are shared; Android uses native
 controls and Command uses accessible HTML controls.
 
+## Android field UI under review · 27 December 2026
+
+[#150](https://github.com/suraj-singh12/gnss-android-tracking/issues/150) is an Android-only candidate. The owner requested implementation and verification in one pass with visual approval before merge. The following changes are relative to v3 and the later #78, #119 and #125 refinements. The published build is unchanged.
+
+- **Tracking** uses the collection state as its title. The party, cadence, unresolved SOS, alert and setup cues remain visible in context. Show storage and delivery failures before the collection action. One two-column Position group keeps fix age alongside accuracy. The Command row opens the existing saved data section in Health. It never starts a transfer.
+- **Settings** uses one list. The party name and address wrap, scaled summaries move below the label, and Field readiness explains issues alongside the permission or OS action. Back announces the parent. The three tab labels stay visible.
+- **Diagnostics** uses plain health states. The data source and text express urgency independently of colour. Filters sit beside Search activity. Categories scroll separately. The key test, ZIP export and logs no longer need separate explanatory headings.
+- **Common controls** use the existing native framework, 16dp page margins, a 640dp content limit on wide screens, 10dp groups, 8dp controls, 48dp minimum targets, 15sp list titles and 12sp supporting text. Keep text on a solid surface. Control outlines identify editable fields. A single SOS caption has the available width above the hold action in portrait and sits beside it in landscape. Keep the progress fill and confirmed Stop treatment.
+
+### Design references
+
+[Material navigation](https://github.com/material-components/material-components-android/blob/master/docs/components/BottomNavigation.md) supports three direct labelled destinations. [Now in Android](https://github.com/android/nowinandroid/blob/main/docs/ArchitectureLearningJourney.md) illustrates rendering offline state from the data owner. [GPSTest](https://github.com/barbeau/gpstest) and [OpenTracks](https://github.com/OpenTracksApp/OpenTracks) informed the distinction between receiver observations and the recording session. In GNSS the phone can still be collecting during a stale fix or lost link. Keep those facts separate. No library, artwork or reference app code was imported.
+
 ## Current Android v3 contract — Issue #68, operator approval 22 November 2026
 
 Android follows the operator-approved

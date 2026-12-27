@@ -1,6 +1,12 @@
 # GNSS Android Tracking — Project Handoff
 
-## Resume here · 24 December 2026
+## Resume here · Android review · 27 December 2026
+
+[Master #150](https://github.com/suraj-singh12/gnss-android-tracking/issues/150) links #151 and #152. Review `feature/android-professional-ui` against `dev` `be57d9fb`. The owner authorized one implementation pass and reserved the visual decision. [UI acceptance](ui-acceptance.md) records the observed defects and reviewed baselines. Compare Tracking errors, stale and fresh fixes, SOS, Recovery, Settings and Diagnostics in both themes. The linked PR owns the exact head, CI run and evidence. Check its proposed merge tree against the current target before integration.
+
+The owner must approve the visual result and any merge. Do not promote or publish. PR builds use a temporary certificate. A trusted in-place upgrade requires a separate owner-authorized permanent-signing run. Keep field installations, unsent data and the [device checklist](../android/DEVICE-ACCEPTANCE.md) intact.
+
+## Published baseline · 24 December 2026
 
 [v2.1.0](https://github.com/suraj-singh12/gnss-android-tracking/releases/tag/v2.1.0) was published as a pre-release at `691c00ca`. Start with the [live tracker](PROJECT_STATE.md) for software evidence and remaining acceptance. Preserve the operator-approved design.
 
