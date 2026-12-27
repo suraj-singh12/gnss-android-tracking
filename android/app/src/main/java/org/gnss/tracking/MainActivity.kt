@@ -3301,7 +3301,7 @@ class MainActivity : Activity() {
                 android.graphics.drawable.StateListDrawable().apply {
                     addState(
                         intArrayOf(android.R.attr.state_selected),
-                        ui.surface(R.color.positive_surface, 12),
+                        ui.shape(R.color.positive_surface, R.dimen.radius_dock),
                     )
                     addState(
                         intArrayOf(),
