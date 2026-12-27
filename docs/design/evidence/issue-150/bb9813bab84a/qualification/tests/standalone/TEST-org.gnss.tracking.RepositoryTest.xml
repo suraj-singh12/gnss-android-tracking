@@ -1,0 +1,15 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.RepositoryTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:17:06" time="8.845">
+  <testcase name="transientFailureKeepsBackoffWithoutConnectivityRestoration" classname="org.gnss.tracking.RepositoryTest" time="6.928" />
+  <testcase name="remoteVersionsErrorsAndQueuedEchoAreDurable" classname="org.gnss.tracking.RepositoryTest" time="0.287" />
+  <testcase name="concurrentAllocationNeverReusesSequence" classname="org.gnss.tracking.RepositoryTest" time="0.331" />
+  <testcase name="durableIdentityConfigOutboxAndSequenceRestore" classname="org.gnss.tracking.RepositoryTest" time="0.123" />
+  <testcase name="operatorRetryPreservesEnrollmentAndImmutablePayload" classname="org.gnss.tracking.RepositoryTest" time="0.19" />
+  <testcase name="invalidAuthorityIsVisibleButDeliveryPersists" classname="org.gnss.tracking.RepositoryTest" time="0.214" />
+  <testcase name="allocationAndInsertRollbackTogether" classname="org.gnss.tracking.RepositoryTest" time="0.159" />
+  <testcase name="reconnectRetriesSosBeforeCurrentAndBacklog" classname="org.gnss.tracking.RepositoryTest" time="0.201" />
+  <testcase name="reconnectResetPersistsWithoutRevivingQuarantineOrReceiverPause" classname="org.gnss.tracking.RepositoryTest" time="0.11" />
+  <testcase name="endpointPauseSurvivesRestartAndOldReplyCannotApply" classname="org.gnss.tracking.RepositoryTest" time="0.099" />
+  <testcase name="newestThenOldestAndHonestStatus" classname="org.gnss.tracking.RepositoryTest" time="0.096" />
+  <testcase name="reconnectRetriesFreshCurrentBeforeBacklogWithoutAnotherSnapshot" classname="org.gnss.tracking.RepositoryTest" time="0.106" />
+  </testsuite>

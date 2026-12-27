@@ -1,0 +1,15 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.V46RefinementTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:24:50" time="36.47">
+  <testcase name="fieldReadinessOffersTheResolvingActionOnlyWhenNeeded" classname="org.gnss.tracking.V46RefinementTest" time="9.552" />
+  <testcase name="alertCardFollowsActivityFiltersToTheNewestMatchingAlert" classname="org.gnss.tracking.V46RefinementTest" time="4.615" />
+  <testcase name="commandIndicatorFollowsActualCommandResponsesNotWifi" classname="org.gnss.tracking.V46RefinementTest" time="1.619" />
+  <testcase name="deliveredSosCardSurvivesTheFormerDeadlineWithoutADatabaseEmission" classname="org.gnss.tracking.V46RefinementTest" time="1.746" />
+  <testcase name="undeliverableSosSaysWhyAndKeepsTheUnblockingAction" classname="org.gnss.tracking.V46RefinementTest" time="1.812" />
+  <testcase name="sosDockHasNoSeparateTrackAndHoldProgressFillsTheButton" classname="org.gnss.tracking.V46RefinementTest" time="1.615" />
+  <testcase name="retiredDestinationsHaveNoEntriesAndRestoredRoutesLandOnTheirOwners" classname="org.gnss.tracking.V46RefinementTest" time="3.823" />
+  <testcase name="activitySearchAndFiltersSpanEveryRecordTypeAndRecordsOpenInASheet" classname="org.gnss.tracking.V46RefinementTest" time="3.022" />
+  <testcase name="trackingPolicyHasOnlyAdaptiveStorageAndPolicyDetails" classname="org.gnss.tracking.V46RefinementTest" time="1.748" />
+  <testcase name="savedSosWithFailedDeliveryStaysPendingWithoutARedFailureAndKeepsItsIdentity" classname="org.gnss.tracking.V46RefinementTest" time="1.712" />
+  <testcase name="eachSaveBarSavesOnlyItsOwnPageAndIgnoresTheOtherDraft" classname="org.gnss.tracking.V46RefinementTest" time="2.201" />
+  <testcase name="manageAccessShowsIdentityEvidenceDirectlyAndDiagnosticToolsShowOnlyRealResults" classname="org.gnss.tracking.V46RefinementTest" time="3.003" />
+  </testsuite>

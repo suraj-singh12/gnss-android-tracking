@@ -1,0 +1,7 @@
+2026-12-27T05:40:58.9978656Z   SOURCE_REVISION: bb9813bab84a4024af4bbe368f1b92e68d0eb220
+2026-12-27T05:41:05.0134362Z bb9813bab84a4024af4bbe368f1b92e68d0eb220
+2026-12-27T05:56:37.6948476Z VisualRegressionTest > everyScreenPassesLayoutAuditAndMatchesApprovedGeometry[night-360x800-1.0] FAILED
+2026-12-27T05:56:37.6958412Z     java.lang.AssertionError at VisualRegressionTest.kt:88
+2026-12-27T05:57:21.2949866Z 380 tests completed, 1 failed, 39 skipped
+2026-12-27T05:57:21.3933748Z BUILD FAILED in 15m 25s
+2026-12-27T05:57:24.9613117Z SHA256 digest of uploaded artifact zip is 1d36fd7906cce3fdd034cf3f061a62df31d2077240f7a2298df41d0a1a1f5cfd

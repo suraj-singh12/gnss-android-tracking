@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.PendingOutboxDiagnosticsTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:15:15" time="4.44">
+  <testcase name="typeCountFailureClearsAllCachedCounts" classname="org.gnss.tracking.PendingOutboxDiagnosticsTest" time="3.7" />
+  <testcase name="realRoomTypeCountsIncludeBlockedAndDeliveredHistory" classname="org.gnss.tracking.PendingOutboxDiagnosticsTest" time="0.213" />
+  <testcase name="suspendedRoomObservationDoesNotBlockCachedReadOrDiagnosticFailure" classname="org.gnss.tracking.PendingOutboxDiagnosticsTest" time="0.077" />
+  <testcase name="servicePopulatesDiagnosticsWithoutAnyActivity" classname="org.gnss.tracking.PendingOutboxDiagnosticsTest" time="0.303" />
+  <testcase name="roomEnqueueAndAckTransitionsReachZeroWithoutActivity" classname="org.gnss.tracking.PendingOutboxDiagnosticsTest" time="0.107" />
+  <testcase name="observationFailureClearsPreviousValueInsteadOfInventingZero" classname="org.gnss.tracking.PendingOutboxDiagnosticsTest" time="0.039" />
+  </testsuite>

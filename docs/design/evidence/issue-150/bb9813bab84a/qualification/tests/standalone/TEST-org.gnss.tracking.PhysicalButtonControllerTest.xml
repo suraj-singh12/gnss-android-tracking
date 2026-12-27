@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.PhysicalButtonControllerTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:15:43" time="0.031">
+  <testcase name="startStopAndRepeatsCountOnlyActualDownPressesWithoutSos" classname="org.gnss.tracking.PhysicalButtonControllerTest" time="0.03" />
+  <testcase name="pauseStopsListeningAndRestoresTheNormalAdapterContract" classname="org.gnss.tracking.PhysicalButtonControllerTest" time="0.0" />
+  </testsuite>

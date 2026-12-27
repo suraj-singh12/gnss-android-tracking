@@ -1,0 +1,4 @@
+3de1a2d1e210e4bbe73a89c7aa45796477c3098a8cf7474499d76f71762c1d37  GNSS-Android-bb9813bab-test.apk
+578fa34d2695a4d50766c547d5652b31dd5d4da1ec58e68c805be43d057b54c8  GNSS-Android-comparison.html
+cfa92c8cbc2fa4b7c5db2ad4bb1ed8930f52f0d69140cdf930e5e4541cce1d83  GNSS-Android-highlights.html
+c4e14de0a4882989e4d0f204d7ed1afbc6adeab29f1c7f9345fb077a59bcadff  GNSS-Android-evidence.zip

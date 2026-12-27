@@ -1,0 +1,14 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.ProductionPolishTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:15:52" time="45.711">
+  <testcase name="unenrolledPhoneKeepsReceivedSosUntilItCanLearnTheAcknowledgement" classname="org.gnss.tracking.ProductionPolishTest" time="13.963" />
+  <testcase name="alertCueNeverReplacesTheSosBanner" classname="org.gnss.tracking.ProductionPolishTest" time="2.148" />
+  <testcase name="unresolvedSelectionIsExactPerEvent" classname="org.gnss.tracking.ProductionPolishTest" time="0.042" />
+  <testcase name="newerNormalMessageCannotHideAnUnreadUrgentAlert" classname="org.gnss.tracking.ProductionPolishTest" time="1.64" />
+  <testcase name="bannerOutlivesReceiptAndClearsOnlyOnTheMatchingOperatorAcknowledgement" classname="org.gnss.tracking.ProductionPolishTest" time="5.663" />
+  <testcase name="commandAlertArrivesAsACueOpensReadsAndReopensAfterRelaunch" classname="org.gnss.tracking.ProductionPolishTest" time="5.593" />
+  <testcase name="syncNowStaysMountedWithStableGeometryAcrossStates" classname="org.gnss.tracking.ProductionPolishTest" time="3.765" />
+  <testcase name="acknowledgingTheNewerSosLeavesAnOlderUnresolvedOneVisible" classname="org.gnss.tracking.ProductionPolishTest" time="2.235" />
+  <testcase name="delayedAcknowledgementOfAnOlderSosNeverClearsANewerUnresolvedOne" classname="org.gnss.tracking.ProductionPolishTest" time="2.84" />
+  <testcase name="cueCoversBlockedNotificationsMultipleLongAndEmptyMessages" classname="org.gnss.tracking.ProductionPolishTest" time="1.799" />
+  <testcase name="largeTextKeepsDeliveryAndSafetyActionsLegible" classname="org.gnss.tracking.ProductionPolishTest" time="6.022" />
+  </testsuite>

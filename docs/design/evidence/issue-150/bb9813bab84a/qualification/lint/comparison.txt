@@ -1,0 +1,4 @@
+before-lint.xml Counter({'Warning': 142}) Counter({'SetTextI18n': 124, 'UsableSpace': 8, 'UnusedResources': 4, 'ImplicitSamInstance': 1, 'DiscouragedApi': 1, 'UnsafeDynamicallyLoadedCode': 1, 'ObsoleteSdkInt': 1, 'ViewConstructor': 1, 'ClickableViewAccessibility': 1})
+final-lint.xml Counter({'Warning': 141}) Counter({'SetTextI18n': 124, 'UsableSpace': 8, 'UnusedResources': 3, 'ImplicitSamInstance': 1, 'DiscouragedApi': 1, 'UnsafeDynamicallyLoadedCode': 1, 'ObsoleteSdkInt': 1, 'ViewConstructor': 1, 'ClickableViewAccessibility': 1})
+Added by rule, file and message: Counter()
+Removed by rule, file and message: Counter({('UnusedResources', 'colors.xml', 'The resource `R.color.on_accent` appears to be unused'): 1})

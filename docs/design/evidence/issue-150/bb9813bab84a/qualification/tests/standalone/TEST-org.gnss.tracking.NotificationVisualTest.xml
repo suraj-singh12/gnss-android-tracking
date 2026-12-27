@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.NotificationVisualTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:15:00" time="7.52">
+  <testcase name="trackingAndUrgentNativeContentRenderWithContainedActions" classname="org.gnss.tracking.NotificationVisualTest" time="7.52" />
+  </testsuite>

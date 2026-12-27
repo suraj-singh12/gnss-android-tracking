@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.DialogVisualTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:12:44" time="35.6">
+  <testcase name="appOwnedWindowsRenderAndCancelWithoutMutatingOperations" classname="org.gnss.tracking.DialogVisualTest" time="35.6" />
+  </testsuite>

@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.NetworkEvidenceTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:14:58" time="2.055">
+  <testcase name="offlineRouterDoesNotNeedInternetValidationAndRadioIsSeparate" classname="org.gnss.tracking.NetworkEvidenceTest" time="1.996" />
+  <testcase name="networkBindingInvalidationIsNonblockingAndRetainsGeneration" classname="org.gnss.tracking.NetworkEvidenceTest" time="0.059" />
+  </testsuite>

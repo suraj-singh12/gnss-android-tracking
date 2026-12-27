@@ -1,0 +1,8 @@
+29e0b76209a311d5b15dd057cb813b08dac37052 Use file links required by the Markdown contract and record Android validation (#150)
+0452d2c8b312c2c5ce458e4efc7596c24f36ebda Match the exact Day and Night ink assertions to the reviewed palette (#150)
+e139a8098dceff10b96d2bb6004d3a88d2e4f990 Update field instructions, design rationale, tracker and Android handoff (#150)
+b5a95e52da78ac9a33bf9750c1ea731feadaf332 Record the six reviewed Android layouts and document visual deltas
+a4e43e9255a22b443700d62920a3d3dadc128ee7 Remove retired health artwork and use the existing dock radius token (#152)
+2a507a4b092f283e70ed992524a0ba208035877a Exercise receiver status, missing permission, recovery and contrast on the real Activity (#150)
+13d6d57e7d0ed4855b0cc1eb39a9e1a7cf54bc38 Put collection, faults and recovery first across Android field workflows (#151, #152)
+e58524bc2985bd4a2dabd44b7ae15e7bc55edae6 Record Android review mandate and integration boundary (#150)

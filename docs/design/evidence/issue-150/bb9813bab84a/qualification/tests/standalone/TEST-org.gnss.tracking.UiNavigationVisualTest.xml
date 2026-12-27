@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.UiNavigationVisualTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:19:30" time="300.997">
+  <testcase name="navigationAndOperationalStatesRenderAtCompactLargeAndScaledSizes" classname="org.gnss.tracking.UiNavigationVisualTest" time="300.997" />
+  </testsuite>

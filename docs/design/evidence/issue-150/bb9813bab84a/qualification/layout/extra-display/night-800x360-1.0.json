@@ -1,0 +1,9 @@
+{
+ "profile": "night-800x360-1.0",
+ "kind": "Robolectric native View\/Skia render; not a physical-device capture",
+ "captures": [
+  "instruction-full-record-bottom"
+ ],
+ "findings": [],
+ "geometry_diffs": []
+}

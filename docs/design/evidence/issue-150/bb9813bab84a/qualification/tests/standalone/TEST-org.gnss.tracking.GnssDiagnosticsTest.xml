@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.GnssDiagnosticsTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:13:26" time="6.561">
+  <testcase name="silenceIsDifferentFromPoorOrStaleFixAndDoesNotRestartAnything" classname="org.gnss.tracking.GnssDiagnosticsTest" time="2.168" />
+  <testcase name="unavailablePowerApisStayNullOnMinimumSdk" classname="org.gnss.tracking.GnssDiagnosticsTest" time="0.892" />
+  <testcase name="powerPolicyStatesAndPermissionAreMeasuredWithoutChangingPolicy" classname="org.gnss.tracking.GnssDiagnosticsTest" time="3.501" />
+  </testsuite>

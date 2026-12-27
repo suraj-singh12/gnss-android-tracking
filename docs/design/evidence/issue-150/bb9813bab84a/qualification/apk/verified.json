@@ -1,0 +1,13 @@
+{
+  "application_id": "org.gnss.tracking",
+  "android_version": "2.1.0",
+  "android_version_code": 5,
+  "android_signer_sha256": "5056de3974e8375f6ed01245656a2cac468bd1c37a79183829c1ad1f0d3d8879",
+  "android_min_sdk": 26,
+  "android_target_sdk": 35,
+  "sha256": "3de1a2d1e210e4bbe73a89c7aa45796477c3098a8cf7474499d76f71762c1d37",
+  "bytes": 16456805,
+  "source_revision": "bb9813bab84a4024af4bbe368f1b92e68d0eb220",
+  "tree": "9d787ea9ad14cd55a06780c4674d9a92fafae20e",
+  "field_signer": false
+}

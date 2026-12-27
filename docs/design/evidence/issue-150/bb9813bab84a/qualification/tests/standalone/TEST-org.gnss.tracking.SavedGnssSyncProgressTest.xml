@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.SavedGnssSyncProgressTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:17:16" time="0.004">
+  <testcase name="pendingUnresolvedHistoryPreventsFalseCompletion" classname="org.gnss.tracking.SavedGnssSyncProgressTest" time="0.003" />
+  <testcase name="expandingQueueRecalculatesTotalAndCanLowerPercentage" classname="org.gnss.tracking.SavedGnssSyncProgressTest" time="0.0" />
+  <testcase name="countersResetOrDecreaseWithoutNegativeProgress" classname="org.gnss.tracking.SavedGnssSyncProgressTest" time="0.0" />
+  </testsuite>

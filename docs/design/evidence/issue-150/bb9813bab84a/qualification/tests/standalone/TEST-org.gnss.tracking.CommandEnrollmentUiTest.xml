@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.CommandEnrollmentUiTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:11:26" time="40.463">
+  <testcase name="olderCommandDoesNotFallBackToManualProvisioning" classname="org.gnss.tracking.CommandEnrollmentUiTest" time="6.092" />
+  <testcase name="enrollmentAndSixStatesPreservePublicIdentityAndNativeLayout" classname="org.gnss.tracking.CommandEnrollmentUiTest" time="13.385" />
+  <testcase name="credentialNormalizationKeepsTheCanonicalWireFormat" classname="org.gnss.tracking.CommandEnrollmentUiTest" time="0.032" />
+  <testcase name="enrollmentLayoutsScrollAndKeepPrivateDraftFocusAtLargeText" classname="org.gnss.tracking.CommandEnrollmentUiTest" time="16.342" />
+  <testcase name="pairingInputShowsInlineFeedbackAndEnforcesEightCharacters" classname="org.gnss.tracking.CommandEnrollmentUiTest" time="4.612" />
+  </testsuite>

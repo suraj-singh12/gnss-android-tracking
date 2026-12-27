@@ -1,0 +1,14 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.ObservationPersistenceTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:15:08" time="6.176">
+  <testcase name="slowDiskDoesNotBlockSubmitAndFailuresRetryOriginalIdentity" classname="org.gnss.tracking.ObservationPersistenceTest" time="3.022" />
+  <testcase name="boundedHandoffOverflowIsExplicitAndDoesNotInventDurableSuccess" classname="org.gnss.tracking.ObservationPersistenceTest" time="0.027" />
+  <testcase name="versionThreeRetainedHistoryUpgradeSeedsExactConstantTimeCounters" classname="org.gnss.tracking.ObservationPersistenceTest" time="2.603" />
+  <testcase name="stoppedAlertIntentAndCompletionSurviveDiskReopenWithoutBecomingRecipientAck" classname="org.gnss.tracking.ObservationPersistenceTest" time="0.054" />
+  <testcase name="manualAndReconnectResetPreservesDurable429DeadlineAfterReopen" classname="org.gnss.tracking.ObservationPersistenceTest" time="0.048" />
+  <testcase name="intermediateObservationsAreEligibleWithoutAnotherCurrentACK" classname="org.gnss.tracking.ObservationPersistenceTest" time="0.049" />
+  <testcase name="versionFourUpgradeAndRetryResetTouchOnlyDelayedRows" classname="org.gnss.tracking.ObservationPersistenceTest" time="0.167" />
+  <testcase name="creatingCallbackHandoffDoesNotInitializeRoomOnCallingThread" classname="org.gnss.tracking.ObservationPersistenceTest" time="0.041" />
+  <testcase name="everyCallbackPersistsDespiteSlowerLiveCadenceAndReopen" classname="org.gnss.tracking.ObservationPersistenceTest" time="0.085" />
+  <testcase name="versionOneUpgradePreservesIdentityConfigAndPendingPayload" classname="org.gnss.tracking.ObservationPersistenceTest" time="0.049" />
+  <testcase name="observationCommitRetryIsIdempotentAndRetainsEnvelope" classname="org.gnss.tracking.ObservationPersistenceTest" time="0.029" />
+  </testsuite>

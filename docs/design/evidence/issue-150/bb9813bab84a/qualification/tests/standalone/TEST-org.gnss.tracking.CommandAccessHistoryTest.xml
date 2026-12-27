@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.CommandAccessHistoryTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:10:47" time="17.989">
+  <testcase name="evidenceDisclosureGroupsRejectionReasonsAndKeepsEveryTrustFact" classname="org.gnss.tracking.CommandAccessHistoryTest" time="15.296" />
+  <testcase name="previousBindingResponseIsHistoricalUntilTheCurrentBindingVerifies" classname="org.gnss.tracking.CommandAccessHistoryTest" time="2.693" />
+  </testsuite>

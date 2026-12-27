@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.V46WorkflowTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:25:28" time="18.724">
+  <testcase name="customPolicyRoundTripsAndFilterCancellationIsTransactional" classname="org.gnss.tracking.V46WorkflowTest" time="12.638" />
+  <testcase name="globalSosCancelsAcrossEveryDestinationAndCommitsAfterFullHold" classname="org.gnss.tracking.V46WorkflowTest" time="2.227" />
+  <testcase name="customEditorKeepsLeadingPresetDigitAndRestoresExplicitChoice" classname="org.gnss.tracking.V46WorkflowTest" time="2.37" />
+  <testcase name="acknowledgedAlertHistoryIsEnabledAndUsesCanonicalRetainedJournal" classname="org.gnss.tracking.V46WorkflowTest" time="1.488" />
+  </testsuite>

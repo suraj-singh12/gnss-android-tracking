@@ -1,0 +1,1870 @@
+{
+  "day-360x800-1.0": {
+    "tracking-active": [
+      "fcd8f8fac5bdf142",
+      "2d68b74891e4ad4c"
+    ],
+    "tracking-stopped": [
+      "6fc11e113c987f0d",
+      "ad0184057c728f84"
+    ],
+    "tracking-permission": [
+      "d05b6fccbbe60ba0",
+      "8792013ca282b8a1"
+    ],
+    "tracking-error": [
+      "9f1f3eb08b3b4645",
+      "b4cf7f4ef3988f64"
+    ],
+    "tracking-offline": [
+      "69a903d9e7bf44ef",
+      "12cc47d89a6acf98"
+    ],
+    "tracking-reachable": [
+      "62f8d43f5d7ea9ce",
+      "20470b40d3cc1788"
+    ],
+    "tracking-sos-pending": [
+      "e2b239b97cf187ef",
+      "d469af1ffb63a635"
+    ],
+    "tracking-sos-received": [
+      "0d4ae6417f18e949",
+      "9800daeccdb007da"
+    ],
+    "tracking-sos-acknowledged": [
+      "3102b73e06410669",
+      "77c651aabba9c226"
+    ],
+    "sos-details-acknowledged": [
+      "6a17e6efd71e7c90",
+      "1bdfe210419ddac5"
+    ],
+    "tracking-urgent-alert": [
+      "755f0c27c0185071",
+      "6873b8f1d920f921"
+    ],
+    "tracking-urgent-alert-bottom": [
+      "879f114d5d29a1b1",
+      "db3115058ba321a8"
+    ],
+    "settings": [
+      "f5260f866f1e7686",
+      "0a688f4112150938"
+    ],
+    "party-command": [
+      "e788f5ca3ed4601f",
+      "407bd53dae7fde06"
+    ],
+    "party-command-keyboard": [
+      "4e64a81fedd82cbf",
+      "399c9b785337ee7e"
+    ],
+    "command-access": [
+      "95ede9e5f230fe32",
+      "ec113cdfc8fe23a2"
+    ],
+    "command-access-bottom": [
+      "9cefb9fc43497f60",
+      "bab5e249e9b28115"
+    ],
+    "field-readiness": [
+      "eb609baa8d4aa9cb",
+      "c8bbdfeeebcc670f"
+    ],
+    "tracking-policy": [
+      "9ad7fe187082197f",
+      "b190529740a06eec"
+    ],
+    "tracking-policy-bottom": [
+      "532a647edf52af72",
+      "9dd53813b253e615"
+    ],
+    "emergency": [
+      "6e5ae7e0b4ec87d4",
+      "ea3732e92610831c"
+    ],
+    "appearance": [
+      "02193ffa8c1cdb13",
+      "54668743eeb5bf8b"
+    ],
+    "diagnostics": [
+      "6290d86567f5a902",
+      "308a0dab184b9812"
+    ],
+    "diagnostics-bottom": [
+      "3de92023043807ce",
+      "500bf41a96d99c06"
+    ],
+    "saved-data-sync": [
+      "6290d86567f5a902",
+      "308a0dab184b9812"
+    ],
+    "saved-data-sync-bottom": [
+      "3de92023043807ce",
+      "500bf41a96d99c06"
+    ],
+    "command-instructions": [
+      "22423e2076e13350",
+      "3dce3d0b1fc74d3a"
+    ],
+    "command-instructions-bottom": [
+      "2b6211177d3d193d",
+      "a906e9764ad84f8a"
+    ],
+    "instruction-details": [
+      "2753a0112dce1b49",
+      "b4be9be0086f9860"
+    ],
+    "instruction-full-record": [
+      "fa29475d79e52e22",
+      "73f7a28eb75fbcee"
+    ],
+    "instruction-full-record-bottom": [
+      "2095aff27a05edff",
+      "1f69e4a90eec1a13"
+    ],
+    "history-search-filters": [
+      "6dd1da4b641c7378",
+      "9396f4b3fc8097b6"
+    ],
+    "history-search-filters-bottom": [
+      "8b87b826ff5c5d97",
+      null
+    ],
+    "instruction-filters": [
+      "29723bd25547adf2",
+      "b3d1ee03694cd359"
+    ],
+    "phone-alerts": [
+      "a28f3c1dbc8d2d14",
+      "ff215d13d745e744"
+    ],
+    "sos-event-history": [
+      "cf9dda537c3018e0",
+      "ee001a2c66299b41"
+    ],
+    "sos-details": [
+      "c76949dc905618ac",
+      "151b423813a6ba74"
+    ],
+    "diagnostic-tools": [
+      "5bb831fbb669b0a9",
+      "57a3e245aef754b2"
+    ],
+    "physical-button-listening": [
+      "24f11b593e20c5e2",
+      "c862e32872217f21"
+    ],
+    "physical-button-event": [
+      "321ad3f8ec49cb8f",
+      "ac2acc237bd82a5a"
+    ],
+    "advanced-logs": [
+      "979847367af3f7a9",
+      "2b0c562fb12b6777"
+    ],
+    "advanced-logs-bottom": [
+      "c58dbc05569a3cf0",
+      "76e504bad432045c"
+    ],
+    "dialog-stop-tracking": [
+      "ec224a1eb137fe0b",
+      "6d1c34a1369b850d"
+    ],
+    "dialog-review-authorization": [
+      "0b7b44df5a1953e3",
+      "e6c455865812fe3b"
+    ],
+    "dialog-disable-remote-control": [
+      "ecc95a40ea9ebd1b",
+      "a87209b0268bddc1"
+    ],
+    "dialog-re-enroll": [
+      "21b3347ef9201b81",
+      "13987578103ef468"
+    ],
+    "dialog-instruction-filter": [
+      "cc6772068d0e8928",
+      "f93f19d074a8e373"
+    ],
+    "dialog-retry": [
+      "cd70c3bc638e0385",
+      "218a6a2dee1afa8a"
+    ],
+    "dialog-phone-alert": [
+      "242661bca1220371",
+      "10ed48ce8e25970f"
+    ],
+    "dialog-invalid-interval": [
+      "ad835671262c248f",
+      "0f2858c0c39fb7e4"
+    ],
+    "dialog-unsaved-edits": [
+      "8bc84cf19ea9e1bf",
+      "7c55a8b84fafc786"
+    ]
+  },
+  "day-360x800-1.5": {
+    "tracking-active": [
+      "bb72aff1b666c2c1",
+      "f8eec9115027920e"
+    ],
+    "tracking-stopped": [
+      "c4a3c3bd251df526",
+      "586cef2e1bf9b150"
+    ],
+    "tracking-permission": [
+      "56d7af7d37186887",
+      "51d9324b09ae9282"
+    ],
+    "tracking-error": [
+      "4760c02a513e8d52",
+      "f300bb5abdc3b4bc"
+    ],
+    "tracking-offline": [
+      "3ecdcbb76a6bd852",
+      "58494bdd1f2a9877"
+    ],
+    "tracking-reachable": [
+      "1235ac1996884653",
+      "7eb1f09366b1fa24"
+    ],
+    "tracking-sos-pending": [
+      "27bce7f96f2fda32",
+      "2a9af0e8b8f19e7b"
+    ],
+    "tracking-sos-received": [
+      "177dcd98f3cde561",
+      "d9621f6c6e779587"
+    ],
+    "tracking-sos-acknowledged": [
+      "ff893b32ed7dd701",
+      "dbc0af2bb688bb6e"
+    ],
+    "sos-details-acknowledged": [
+      "9846a3c554b50ca3",
+      "ea71f25a8a6d6c90"
+    ],
+    "tracking-urgent-alert": [
+      "6abf5456b4871948",
+      "b665ff4000a0ab20"
+    ],
+    "tracking-urgent-alert-bottom": [
+      "76b6e6ca04779718",
+      "3307aae460de1d9b"
+    ],
+    "settings": [
+      "ae2065d8ea8ebfa5",
+      "f939b0ca446b6a0d"
+    ],
+    "party-command": [
+      "131de1e8b048ceb1",
+      "b4d3f99effa1abe7"
+    ],
+    "party-command-keyboard": [
+      "8d1c4f4e09599122",
+      "1a65721ef3b584f7"
+    ],
+    "command-access": [
+      "eff47d4203e668c8",
+      "672f376c36efe73a"
+    ],
+    "command-access-bottom": [
+      "2e375dc8be4c858b",
+      "9c3e488418079cdd"
+    ],
+    "field-readiness": [
+      "577d8e946af9271f",
+      "cf57a1c08df85282"
+    ],
+    "tracking-policy": [
+      "d190e145c5e83737",
+      "8b9de2632935fd7e"
+    ],
+    "tracking-policy-bottom": [
+      "b6827d89468e3990",
+      "c9c442d0095a0b73"
+    ],
+    "emergency": [
+      "f3d8b0586514ffd9",
+      "03896e11a9a22bd6"
+    ],
+    "appearance": [
+      "2f304225681221a0",
+      "b6a07c3291dc868d"
+    ],
+    "diagnostics": [
+      "eb32ec14dbb50d21",
+      "6afd30c5418b1619"
+    ],
+    "diagnostics-bottom": [
+      "b0d15fd3c30bf901",
+      "e1a612138fd96362"
+    ],
+    "saved-data-sync": [
+      "eb32ec14dbb50d21",
+      "6afd30c5418b1619"
+    ],
+    "saved-data-sync-bottom": [
+      "b0d15fd3c30bf901",
+      "e1a612138fd96362"
+    ],
+    "command-instructions": [
+      "59c7b9eb9f2f8a51",
+      "4e29f9db10193792"
+    ],
+    "command-instructions-bottom": [
+      "b802e6b89a92ecb2",
+      "aacdc65417eb5458"
+    ],
+    "instruction-details": [
+      "d629e1f56c4d07cf",
+      "a01673c835cbbbda"
+    ],
+    "instruction-full-record": [
+      "d629e1f56c4d07cf",
+      "a01673c835cbbbda"
+    ],
+    "instruction-full-record-bottom": [
+      "0b1f63bd2488a22f",
+      "8079a3f15cea4159"
+    ],
+    "history-search-filters": [
+      "e39b52537dd25595",
+      "a20abfccf5c9670d"
+    ],
+    "history-search-filters-bottom": [
+      "9a36c32b0a613972",
+      "c69e555ad68a4fb3"
+    ],
+    "instruction-filters": [
+      "7719a58425084e46",
+      "bdf1ae68af82d05e"
+    ],
+    "phone-alerts": [
+      "24af3a2568beccc3",
+      "4c85b9d9a80cf573"
+    ],
+    "sos-event-history": [
+      "579744349579e28d",
+      "e897a2fbef1f4488"
+    ],
+    "sos-details": [
+      "fd2740bf835176cf",
+      "983893d5e701725b"
+    ],
+    "diagnostic-tools": [
+      "65c5a677fd56eeac",
+      "cfdb43145aa4df61"
+    ],
+    "physical-button-listening": [
+      "956e441aca3f7ff1",
+      "f21fe24e12cdba69"
+    ],
+    "physical-button-event": [
+      "429b031355b05b17",
+      "1cebe8d0ea25c7e9"
+    ],
+    "advanced-logs": [
+      "48f513249e1b9e54",
+      "c9eb0da11727c4e0"
+    ],
+    "advanced-logs-bottom": [
+      "744e440396460e30",
+      "0cc299d84fc4fc56"
+    ],
+    "phone-alerts-bottom": [
+      "c443f4ed7136ac05",
+      "61da4144f5241a16"
+    ],
+    "dialog-stop-tracking": [
+      "657772273afd69e5",
+      "7c625488eaeb6b5a"
+    ],
+    "dialog-review-authorization": [
+      "a3bdabe1d8704e5f",
+      "2b0328e08631e84d"
+    ],
+    "dialog-disable-remote-control": [
+      "254ef889ae18545f",
+      "2031e85b963d29e7"
+    ],
+    "dialog-re-enroll": [
+      "87912e1f7f98691b",
+      "02c64f863972d40c"
+    ],
+    "dialog-instruction-filter": [
+      "8bc808f615f1f52a",
+      "953615836886265c"
+    ],
+    "dialog-retry": [
+      "c05c2499be641068",
+      "71cae892c43af700"
+    ],
+    "dialog-phone-alert": [
+      "be0e0f950840ff9a",
+      "071a2467a67a9281"
+    ],
+    "dialog-invalid-interval": [
+      "a0a2fb14f869c9c7",
+      "8b5b6226e61b9be3"
+    ],
+    "dialog-unsaved-edits": [
+      "358567bcfbaaeb00",
+      "f16ff20e8ef31950"
+    ]
+  },
+  "day-480x960-1.0": {
+    "tracking-active": [
+      "96a5bdb329865934",
+      "2d138e6e667a989a"
+    ],
+    "tracking-stopped": [
+      "74d1f11123076d9a",
+      "401d2a8d31509cda"
+    ],
+    "tracking-permission": [
+      "f667ab9b84cf9db7",
+      "cc7da867462753dc"
+    ],
+    "tracking-error": [
+      "9467115a9c423be2",
+      "b25bbb326aa8b6da"
+    ],
+    "tracking-offline": [
+      "060fdca35afc32a5",
+      "27d49d7dede7cbc3"
+    ],
+    "tracking-reachable": [
+      "6304b155c43b86f7",
+      "dc2d54a300fcf16a"
+    ],
+    "tracking-sos-pending": [
+      "c5c2cae9639a98c5",
+      "bae9f707e6141699"
+    ],
+    "tracking-sos-received": [
+      "dff79536c1bc279f",
+      "20bd905ef51b079d"
+    ],
+    "tracking-sos-acknowledged": [
+      "150c8e6ed26c2183",
+      "945c50d364d4cf69"
+    ],
+    "sos-details-acknowledged": [
+      "38f3b1a896eef49f",
+      "9048a1c7168ca8cb"
+    ],
+    "tracking-urgent-alert": [
+      "f22750c684486e40",
+      "5907b0c28b1ffc89"
+    ],
+    "tracking-urgent-alert-bottom": [
+      "a2779c4037e4a71e",
+      null
+    ],
+    "settings": [
+      "2eec6f6c17b6c0a6",
+      "1ffb7eb325b3389b"
+    ],
+    "party-command": [
+      "7658533029eaf849",
+      "705b4f49178d4712"
+    ],
+    "command-access": [
+      "8f69be5602bd05a6",
+      "fd743c1cbab929ab"
+    ],
+    "field-readiness": [
+      "a3f8c52947d938e0",
+      "dc8e4db876356f99"
+    ],
+    "tracking-policy": [
+      "d9f06e594e35972e",
+      "189b3d78231304fe"
+    ],
+    "emergency": [
+      "ab0a4070e9f36f29",
+      "a213ec56c5407922"
+    ],
+    "appearance": [
+      "801cd19b559ec454",
+      "5b3cbea7b8712bb9"
+    ],
+    "diagnostics": [
+      "aa1e1f3dc3f89146",
+      "c270c1495e04244d"
+    ],
+    "diagnostics-bottom": [
+      "70d2ebf4b73a2d9d",
+      "303832a86b6397e7"
+    ],
+    "saved-data-sync": [
+      "aa1e1f3dc3f89146",
+      "c270c1495e04244d"
+    ],
+    "saved-data-sync-bottom": [
+      "70d2ebf4b73a2d9d",
+      "303832a86b6397e7"
+    ],
+    "command-instructions": [
+      "79372a5b7ce06947",
+      "2383a498644c6d78"
+    ],
+    "instruction-details": [
+      "0ac82f625c330d11",
+      "9049033c40280cb0"
+    ],
+    "instruction-full-record": [
+      "7a3dd751fc1c5eaf",
+      "fb33048b6c488b27"
+    ],
+    "instruction-full-record-bottom": [
+      "88c8be8b0c3d1b73",
+      "c934181b644ac1d7"
+    ],
+    "history-search-filters": [
+      "a962e60acff2a402",
+      "d4f1520b39c313f9"
+    ],
+    "instruction-filters": [
+      "4d89590b60a2f4ab",
+      "b11f5268d61cdea8"
+    ],
+    "phone-alerts": [
+      "7f9eab951534198d",
+      "0b85a45477f3da85"
+    ],
+    "sos-event-history": [
+      "50facc78a4e4e022",
+      "53a5f7f8439db045"
+    ],
+    "sos-details": [
+      "31a9a46fde9f9388",
+      "7b0c71809123c3ab"
+    ],
+    "diagnostic-tools": [
+      "773b3013d62aa42c",
+      "b0033f6d9ca7d80a"
+    ],
+    "physical-button-listening": [
+      "613a5475620e824f",
+      "97f4b2232ea20b07"
+    ],
+    "physical-button-event": [
+      "b4a13be50d0b6065",
+      "0d0193dfdef8815c"
+    ],
+    "advanced-logs": [
+      "505371e9a41d7077",
+      "7e2d9941a5de280e"
+    ],
+    "advanced-logs-bottom": [
+      "b930fbe7deeb317c",
+      "1b378da63d249d88"
+    ]
+  },
+  "night-360x640-1.3": {
+    "tracking-active": [
+      "f1e57ba7c7baa3a9",
+      "02760ffcee124995"
+    ],
+    "tracking-stopped": [
+      "455088f6288d9e10",
+      "1badd2552e55bccc"
+    ],
+    "tracking-permission": [
+      "92eb08e3701552fc",
+      "bc3741c6f63f3e1f"
+    ],
+    "tracking-error": [
+      "87215bd41b1f11a8",
+      "e7afd5649b3d3005"
+    ],
+    "tracking-offline": [
+      "17be3966ac9dcbc6",
+      "241fad498db7d988"
+    ],
+    "tracking-reachable": [
+      "46883ec5a81fb677",
+      "7b9335ba7e80f8ee"
+    ],
+    "tracking-sos-pending": [
+      "0d62803e7788fd30",
+      "28ab289e87b018a5"
+    ],
+    "tracking-sos-received": [
+      "155f264616b6ca64",
+      "40480b45292cdf46"
+    ],
+    "tracking-sos-acknowledged": [
+      "55f93232d07763e2",
+      "26681e5d7e48566a"
+    ],
+    "sos-details-acknowledged": [
+      "9c9a0844e4e58c0c",
+      "e8aeef52b0e13802"
+    ],
+    "tracking-urgent-alert": [
+      "b0f0002a099a8717",
+      "c2b5339ef2e180dc"
+    ],
+    "tracking-urgent-alert-bottom": [
+      "4fc3d7bd767f89ca",
+      "a964a0db02679819"
+    ],
+    "settings": [
+      "d74cdcc2ddee6fd7",
+      "39be2eff6e5c471e"
+    ],
+    "party-command": [
+      "e6e5d44349c33633",
+      "ba0f9ee1c5b2541a"
+    ],
+    "party-command-keyboard": [
+      "88210475cf109924",
+      "3a5df0af6d6c79e5"
+    ],
+    "party-command-bottom": [
+      "6329ecdcb6e6654a",
+      null
+    ],
+    "command-access": [
+      "40ba0ae9cd192dea",
+      "96e6c67f4a3e380f"
+    ],
+    "command-access-bottom": [
+      "7255cf67ca95391a",
+      "a9217dd0507f25fc"
+    ],
+    "field-readiness": [
+      "7d478000c911dd41",
+      "ef9c9b4e693f02f1"
+    ],
+    "field-readiness-bottom": [
+      "9ba2f53a84ff52cd",
+      "0059f5a9df7e4648"
+    ],
+    "tracking-policy": [
+      "5e4e59152e4ac3f0",
+      "fc6670b6895f8fd1"
+    ],
+    "tracking-policy-bottom": [
+      "5a6ffdf42a3d5a1d",
+      "f9174f639cc8733d"
+    ],
+    "emergency": [
+      "de9047b1fd608938",
+      "d847fcf60986accd"
+    ],
+    "appearance": [
+      "244b2a43979f7b41",
+      "753e34a703272fda"
+    ],
+    "diagnostics": [
+      "0a7a903f6fd41d88",
+      "cc626a62a282540c"
+    ],
+    "diagnostics-bottom": [
+      "f8cfd7963034ac41",
+      "42e64f9d51fc4fb8"
+    ],
+    "saved-data-sync": [
+      "0a7a903f6fd41d88",
+      "cc626a62a282540c"
+    ],
+    "saved-data-sync-bottom": [
+      "f8cfd7963034ac41",
+      "42e64f9d51fc4fb8"
+    ],
+    "command-instructions": [
+      "27351af265121526",
+      "d2c855e4dfcc92c7"
+    ],
+    "command-instructions-bottom": [
+      "66a71d826c89c82e",
+      "f8ea1081b635912a"
+    ],
+    "instruction-details": [
+      "01ef79201d9cb4c0",
+      "5663807d6396015c"
+    ],
+    "instruction-full-record": [
+      "01ef79201d9cb4c0",
+      "5663807d6396015c"
+    ],
+    "instruction-full-record-bottom": [
+      "93ece453deed10be",
+      "0985d54b087d5fa6"
+    ],
+    "history-search-filters": [
+      "a92292c61024e7c7",
+      "4d138b34c0036f72"
+    ],
+    "history-search-filters-bottom": [
+      "3194a656802574bb",
+      "7861dcb180d9f6dc"
+    ],
+    "instruction-filters": [
+      "b19d6f898cc77cc4",
+      "d738e8de1018ded5"
+    ],
+    "phone-alerts": [
+      "113aebd3d38259f9",
+      "8bd67345a85db5d4"
+    ],
+    "sos-event-history": [
+      "67d858a6584c6cbd",
+      "b4786a015dd4e7ac"
+    ],
+    "sos-details": [
+      "250defb226e1f025",
+      "bc2d4c68dae6b1e4"
+    ],
+    "diagnostic-tools": [
+      "176fc5e0c0c7c1ae",
+      "8425dead3e8f97a4"
+    ],
+    "diagnostic-tools-bottom": [
+      "54b4c37a941863c9",
+      null
+    ],
+    "physical-button-listening": [
+      "1cd3bba868b8bb0a",
+      "77690ea86f30d3ac"
+    ],
+    "physical-button-event": [
+      "49d56f7a6124e376",
+      "704d7d8125247f0b"
+    ],
+    "advanced-logs": [
+      "fdb4de1ce3c4ed8e",
+      "03e358d389b2f54c"
+    ],
+    "advanced-logs-bottom": [
+      "cf0a606f39f278e6",
+      "5bec0d0334fde6d2"
+    ],
+    "settings-bottom": [
+      "162a91de2acb7b04",
+      "fbe01b52013f038c"
+    ],
+    "phone-alerts-bottom": [
+      "4a9da9b9cae33c5d",
+      "2a6900b84825f155"
+    ]
+  },
+  "night-360x800-1.0": {
+    "tracking-active": [
+      "3f77ec1ce3656e83",
+      "5213e46bbd7d78db"
+    ],
+    "tracking-stopped": [
+      "529d4ee4b28fca5f",
+      "0586cd66e9485e36"
+    ],
+    "tracking-permission": [
+      "25b3e0016aaab5b2",
+      "1bd16d79b5fd5fdd"
+    ],
+    "tracking-error": [
+      "c64290577b4537dd",
+      "15895058f33f87ea"
+    ],
+    "tracking-offline": [
+      "f2b878723bbaca69",
+      "037a880de8456f72"
+    ],
+    "tracking-reachable": [
+      "26c0b283422c26df",
+      "7963b8e5372bde4c"
+    ],
+    "tracking-sos-pending": [
+      "1523b0f911ce176b",
+      "79f1e69bf1b7fb52"
+    ],
+    "tracking-sos-received": [
+      "5a0db08d22f88c26",
+      "a6d2330c68a3fa13"
+    ],
+    "tracking-sos-acknowledged": [
+      "7e029601d12b58e7",
+      "d9c430f6d1bc35e5"
+    ],
+    "sos-details-acknowledged": [
+      "2da497abaa27933a",
+      "a1206af14508a912"
+    ],
+    "tracking-urgent-alert": [
+      "02e25ebfe19637bd",
+      "79f2498f7fe0a269"
+    ],
+    "tracking-urgent-alert-bottom": [
+      "cd5bc60439bd3c7e",
+      "431c41ea91b6eb06"
+    ],
+    "settings": [
+      "43a9058710c12064",
+      "79cc6222d2b9244c"
+    ],
+    "party-command": [
+      "311453f135c5e458",
+      "a07fbaf51c92473d"
+    ],
+    "command-access": [
+      "ed2f6f8c0c6afb8f",
+      "9890fd1e13941f90"
+    ],
+    "command-access-bottom": [
+      "9fc298e2444eee82",
+      "0b88c8da628677ad"
+    ],
+    "field-readiness": [
+      "aee8dabc486393c8",
+      "cf7f393b8abd153d"
+    ],
+    "tracking-policy": [
+      "2f9efbf059f3de5c",
+      "324d21112edb7d21"
+    ],
+    "tracking-policy-bottom": [
+      "1d7296073389f42e",
+      "6e22b9cc064e7a2a"
+    ],
+    "emergency": [
+      "f7476fb6c903b296",
+      "f62da1d5200c7801"
+    ],
+    "appearance": [
+      "bf193b6b9fae7600",
+      "c84af6f62f0a902f"
+    ],
+    "diagnostics": [
+      "0ab5a4b4d26c4b8a",
+      "fa4e7b9b8860a8a2"
+    ],
+    "diagnostics-bottom": [
+      "f36ad7cf6ddc8762",
+      "ddf729b004db8673"
+    ],
+    "saved-data-sync": [
+      "0ab5a4b4d26c4b8a",
+      "fa4e7b9b8860a8a2"
+    ],
+    "saved-data-sync-bottom": [
+      "f36ad7cf6ddc8762",
+      "ddf729b004db8673"
+    ],
+    "command-instructions": [
+      "a3a84aefa0110975",
+      "3888a21c24fb1de9"
+    ],
+    "command-instructions-bottom": [
+      "e6d708840ab312fd",
+      "8c536046cb30a5fc"
+    ],
+    "instruction-details": [
+      "c4f3bdf697c59d05",
+      "bce477590e34dbc9"
+    ],
+    "instruction-full-record": [
+      "5b43ef450db51ddb",
+      "dc89617b29fb2c64"
+    ],
+    "instruction-full-record-bottom": [
+      "76886ae282e990df",
+      "f76f400d64f8fb69"
+    ],
+    "history-search-filters": [
+      "c5f7bfa7c26383e7",
+      "2f6fcc6764bb5930"
+    ],
+    "history-search-filters-bottom": [
+      "c7cf7b860d775575",
+      null
+    ],
+    "instruction-filters": [
+      "3ebfbbff70fbb77b",
+      "1dbafa7fd7b3b8b3"
+    ],
+    "phone-alerts": [
+      "c065a875fe0e6b39",
+      "b5b1d72e5de4d3d5"
+    ],
+    "sos-event-history": [
+      "f2a47220470e8b89",
+      "f52f6cee53f26dd3"
+    ],
+    "sos-details": [
+      "83f37a9da81c699e",
+      "09423524cde9217d"
+    ],
+    "diagnostic-tools": [
+      "44587495efa05676",
+      "7c31b29301ccf261"
+    ],
+    "physical-button-listening": [
+      "ee55b483a1f8c5b6",
+      "db33afa16352b54a"
+    ],
+    "physical-button-event": [
+      "e7cce909dcfa7a98",
+      "b45d996ceb2290c1"
+    ],
+    "advanced-logs": [
+      "ab3754b416188e19",
+      "5a17ab16041f9a6b"
+    ],
+    "advanced-logs-bottom": [
+      "19cfb8cdb9d80de8",
+      "cb33687f8db960c0"
+    ],
+    "dialog-stop-tracking": [
+      "703881fae635ec7b",
+      "e5d5399a11798a75"
+    ],
+    "dialog-review-authorization": [
+      "834c0472b4b0962b",
+      "10d17eeec66abd90"
+    ],
+    "dialog-disable-remote-control": [
+      "d20af542306fbc22",
+      "951e5a91d440efde"
+    ],
+    "dialog-re-enroll": [
+      "f3864abc5dffd1ad",
+      "395209c09e607f42"
+    ],
+    "dialog-instruction-filter": [
+      "6059803727a756e8",
+      "2ad5ec74dc20ca93"
+    ],
+    "dialog-retry": [
+      "c0c56aeaa18eb2f0",
+      "3db449ff37e64edd"
+    ],
+    "dialog-phone-alert": [
+      "d17755e2cb131df2",
+      "1c17dfdb1dccd497"
+    ],
+    "dialog-invalid-interval": [
+      "15ca2c9762c19e48",
+      "ab47953872f67f3b"
+    ],
+    "dialog-unsaved-edits": [
+      "691f99e4b2da5ced",
+      "c1b6ea83f8b2921e"
+    ]
+  },
+  "night-800x360-1.0": {
+    "tracking-active": [
+      "1bf32b7673ffc812",
+      "b08a924beb2bca41"
+    ],
+    "tracking-stopped": [
+      "b8e1b97f0e51e457",
+      "5316e33c3f742bde"
+    ],
+    "tracking-permission": [
+      "7fd0c947a385bf92",
+      "a919d50ba655bd7a"
+    ],
+    "tracking-error": [
+      "1bf32b7673ffc812",
+      "22710b193e27361b"
+    ],
+    "tracking-offline": [
+      "1bf32b7673ffc812",
+      "b08a924beb2bca41"
+    ],
+    "tracking-reachable": [
+      "04a92a6c1f918a79",
+      "4d77fe3ac7d12bf5"
+    ],
+    "tracking-sos-pending": [
+      "e203710d925e5040",
+      "2450ac68a3931915"
+    ],
+    "tracking-sos-received": [
+      "9f1cf40b5ac35972",
+      "48d8d53f22bc8331"
+    ],
+    "tracking-sos-acknowledged": [
+      "f9ff4a384d00ee26",
+      "5143796984056774"
+    ],
+    "sos-details-acknowledged": [
+      "a6062c982ffe16a6",
+      "f50bb673a07aea49"
+    ],
+    "tracking-urgent-alert": [
+      "e203710d925e5040",
+      "2450ac68a3931915"
+    ],
+    "tracking-urgent-alert-bottom": [
+      "f7248e1901c68f7b",
+      "86c1d9f30159e5e4"
+    ],
+    "settings": [
+      "83d5c84a5f1768e8",
+      "a154ee47f4fb219a"
+    ],
+    "party-command": [
+      "704ee9b447bca495",
+      "289dbbcc75fb5a14"
+    ],
+    "party-command-bottom": [
+      "847044ef6dc4792e",
+      "7dc77664ec14a4a0"
+    ],
+    "command-access": [
+      "d0854e107b72e330",
+      "c0ffd3e8f0ecf866"
+    ],
+    "command-access-bottom": [
+      "3839079d941a4b3f",
+      "7f6a4445bc00aab6"
+    ],
+    "field-readiness": [
+      "95a212fe1c6bad91",
+      "81bff1f1d44ee2b6"
+    ],
+    "field-readiness-bottom": [
+      "5c06f49ffee2ed03",
+      "743e21d68bc8b129"
+    ],
+    "tracking-policy": [
+      "7eb8353e5993afcb",
+      "ebe4481146303840"
+    ],
+    "tracking-policy-bottom": [
+      "d4131127663bd2bf",
+      "974afe570811d652"
+    ],
+    "emergency": [
+      "91694fe4f641ee29",
+      "0028068b9f359980"
+    ],
+    "appearance": [
+      "f582dc8e563d69c4",
+      "03c55237bfd4dd65"
+    ],
+    "diagnostics": [
+      "c5085a521c581fad",
+      "e5d2481815893c52"
+    ],
+    "diagnostics-bottom": [
+      "759eae7643d44674",
+      "f21453cc4cd03df5"
+    ],
+    "saved-data-sync": [
+      "c5085a521c581fad",
+      "e5d2481815893c52"
+    ],
+    "saved-data-sync-bottom": [
+      "759eae7643d44674",
+      "f21453cc4cd03df5"
+    ],
+    "command-instructions": [
+      "ee32bc715f8d9dca",
+      "a72c19916b85b4ed"
+    ],
+    "command-instructions-bottom": [
+      "dcba6ae1b8cc2be6",
+      "42e4265dec1e981e"
+    ],
+    "instruction-details": [
+      "d18d0caee0abaa90",
+      "815003c332f790ba"
+    ],
+    "instruction-full-record": [
+      "d18d0caee0abaa90",
+      "815003c332f790ba"
+    ],
+    "instruction-full-record-bottom": [
+      "ff2390a71936df55",
+      "1f75e9eefd69ae19"
+    ],
+    "history-search-filters": [
+      "c5c93e344687af2b",
+      "20ad7ab71150717b"
+    ],
+    "history-search-filters-bottom": [
+      "6d4e86ddb35a2a0f",
+      "87cdecf2b98cabc3"
+    ],
+    "instruction-filters": [
+      "ad6dcf8f49c159c5",
+      "4844ce4c26bd013a"
+    ],
+    "phone-alerts": [
+      "702734df829e42e7",
+      "48ff8cc10d84e580"
+    ],
+    "sos-event-history": [
+      "3dfbd23352738515",
+      "a794ded14de1d0dd"
+    ],
+    "sos-details": [
+      "def0631cc834635a",
+      "735844c5c55e48f9"
+    ],
+    "diagnostic-tools": [
+      "0f100361f6dd0db4",
+      "c2858f319ce60414"
+    ],
+    "diagnostic-tools-bottom": [
+      "5aabc1964e66aa0a",
+      "57b9c5f6b68f9395"
+    ],
+    "physical-button-listening": [
+      "776294f793b3cc5d",
+      "b54068889740bca6"
+    ],
+    "physical-button-event": [
+      "0f100361f6dd0db4",
+      "c2858f319ce60414"
+    ],
+    "advanced-logs": [
+      "96cbe13f76129422",
+      "f265bdbc01930664"
+    ],
+    "advanced-logs-bottom": [
+      "f28ceca0f7bd6c43",
+      "82c42398e399f18a"
+    ],
+    "settings-bottom": [
+      "d2a1dddb6794dc2c",
+      "6f5bd02dd1f0a9eb"
+    ],
+    "emergency-bottom": [
+      "6ab954517768c3d8",
+      "db61a86db5377e03"
+    ],
+    "appearance-bottom": [
+      "de9f6c28b9174534",
+      "48ab2cc9bbf6c79d"
+    ],
+    "instruction-filters-bottom": [
+      "30e7daafeb38072c",
+      "76c968bd36b80a8f"
+    ],
+    "phone-alerts-bottom": [
+      "d41cad3e3ede1e98",
+      "a72b62eb65693cd2"
+    ],
+    "sos-event-history-bottom": [
+      "aebcbdfb63958cda",
+      "e68403e56cb99b4d"
+    ]
+  },
+  "Emulator \u00b7 day / 1.0": {
+    "tracking": [
+      "f7f22b4a2d899db4",
+      "f7765d23f7575eae"
+    ],
+    "tracking-bottom": [
+      "f7f22b4a2d899db4",
+      "f7765d23f7575eae"
+    ],
+    "settings": [
+      "71faa4646b956588",
+      "a0f40c34484eaec6"
+    ],
+    "settings-appearance": [
+      "841a149d37a01bf8",
+      "5db951c0b9219195"
+    ],
+    "settings-emergency": [
+      "6002da3b13788a7d",
+      "008487eddb6811ae"
+    ],
+    "settings-field-readiness": [
+      "736821dd2d43fb02",
+      "226ce35f9abbd5d3"
+    ],
+    "settings-party-command": [
+      "eec47c1ebb6b2c90",
+      "98a53d13307ad0f3"
+    ],
+    "settings-tracking-policy": [
+      "1ffe75db0d1abf05",
+      "16ff88e040dfa2ea"
+    ],
+    "settings-tracking-policy-bottom": [
+      "af1fd0390155c286",
+      "3d90c076a2ac0072"
+    ],
+    "diagnostics": [
+      "d373a33b58b889e0",
+      "2deb7dadc66f7940"
+    ],
+    "diagnostics-activity": [
+      "495b5465d7947fee",
+      "6c494cd87627b567"
+    ],
+    "diagnostics-activity-alerts": [
+      "c4d6c0ba0590dfdf",
+      "d27115bb4117a579"
+    ],
+    "diagnostics-activity-instructions": [
+      "e73de23c99c38155",
+      "68c0d9f3869c3d32"
+    ],
+    "diagnostics-activity-sos": [
+      "703bc727c9208f9b",
+      "37b925bdd4f42f29"
+    ],
+    "diagnostics-bottom": [
+      "440e56d7c86d07c1",
+      "82d5acf5b74a7688"
+    ],
+    "diagnostics-tools": [
+      "5c5ac736e41904a3",
+      "63bfc3c1aceffa28"
+    ]
+  },
+  "Emulator \u00b7 day / 1.5": {
+    "tracking": [
+      "8010ac7f81d97338",
+      "1c7c83d19ef1b378"
+    ],
+    "tracking-bottom": [
+      "be70998f67165292",
+      "1ae53791d17745fe"
+    ],
+    "settings": [
+      "49778a38e76f4f4e",
+      "f31f6467c596ce3b"
+    ],
+    "settings-appearance": [
+      "41c42b8ff5bd9cb8",
+      "85bf22704e8f0faf"
+    ],
+    "settings-emergency": [
+      "50ed116e66a75eec",
+      "9aaf80d558fdbe41"
+    ],
+    "settings-field-readiness": [
+      "39a97a2203546ad9",
+      "e45aeac78b38d859"
+    ],
+    "settings-party-command": [
+      "0661bfb949ca3434",
+      "65ac301952a950d2"
+    ],
+    "settings-tracking-policy": [
+      "d4213f0340cd37b9",
+      "2fbfc4b56fed88de"
+    ],
+    "settings-tracking-policy-bottom": [
+      "4710029f0d8a6119",
+      "5bcff6f85090cea4"
+    ],
+    "diagnostics": [
+      "2009cf9871984f97",
+      "ff09bc2991be0b6e"
+    ],
+    "diagnostics-activity": [
+      "227a50d199198b6d",
+      "8aa09369a0d35fe6"
+    ],
+    "diagnostics-activity-alerts": [
+      "7f493200ad458938",
+      "b455eb05aa673fea"
+    ],
+    "diagnostics-activity-instructions": [
+      "da8ed758753dcb00",
+      "f9299aad923b2653"
+    ],
+    "diagnostics-activity-sos": [
+      "00c3a4a1dfba2d04",
+      "8b1e4484142e3c7a"
+    ],
+    "diagnostics-bottom": [
+      "fcffec62143556a9",
+      "84e57255095df822"
+    ],
+    "diagnostics-tools": [
+      "b8e8f31e690373c7",
+      "31c4a554eafddb0b"
+    ]
+  },
+  "Emulator \u00b7 night / 1.0": {
+    "tracking": [
+      "d3ed9d8f5a620a44",
+      "93e6bc69b6fb320d"
+    ],
+    "tracking-bottom": [
+      "d3ed9d8f5a620a44",
+      "93e6bc69b6fb320d"
+    ],
+    "settings": [
+      "5852c62dceaf27ef",
+      "879001962b0bef5c"
+    ],
+    "settings-appearance": [
+      "4f3c1f51a91b95ca",
+      "f9f1f55798ab3ea0"
+    ],
+    "settings-emergency": [
+      "6a5415bed30d6166",
+      "9de04af901c73b2a"
+    ],
+    "settings-field-readiness": [
+      "2bb374d7b01a4090",
+      "d94fa9c3d8a8d105"
+    ],
+    "settings-party-command": [
+      "c3bf398b7d6d8725",
+      "bee813844867d699"
+    ],
+    "settings-tracking-policy": [
+      "7f7ddd934f78c6c3",
+      "d7da99cd8f7bab43"
+    ],
+    "settings-tracking-policy-bottom": [
+      "ec106b2785e4fea1",
+      "e703aaad9374704d"
+    ],
+    "diagnostics": [
+      "d7cf7e4e2ceb339f",
+      "96ad3839f92f974b"
+    ],
+    "diagnostics-activity": [
+      "f24c9ba41773765a",
+      "c88740b97454d0f8"
+    ],
+    "diagnostics-activity-alerts": [
+      "747ef56e4ca7006a",
+      "6f48d4822eacc548"
+    ],
+    "diagnostics-activity-instructions": [
+      "86701d873967d8c5",
+      "ab5b578fb7e9de2d"
+    ],
+    "diagnostics-activity-sos": [
+      "867145b9fb1bff23",
+      "f9e67f752893f24e"
+    ],
+    "diagnostics-bottom": [
+      "3d98ab9d3cfbfffb",
+      "f795531204856a45"
+    ],
+    "diagnostics-tools": [
+      "a345b0e05ac5b0d4",
+      "625e23819fbd10aa"
+    ]
+  },
+  "Emulator \u00b7 night / 1.5": {
+    "tracking": [
+      "a7004138ee014305",
+      "b797b47fc0124f0c"
+    ],
+    "tracking-bottom": [
+      "35cf9fb7300ad411",
+      "1d3a4a8feca148b9"
+    ],
+    "settings": [
+      "154f727bf91be857",
+      "a8c7b8da5eaa11e7"
+    ],
+    "settings-appearance": [
+      "d81ccac0bd921db6",
+      "e100a4b9f271281b"
+    ],
+    "settings-emergency": [
+      "369799fb100d8659",
+      "7eb763397dfdef01"
+    ],
+    "settings-field-readiness": [
+      "3d224ddc4c94f2ae",
+      "4b977b06e27e3113"
+    ],
+    "settings-party-command": [
+      "6f871e2f53210643",
+      "032ed25fb56a4f60"
+    ],
+    "settings-tracking-policy": [
+      "ce06cbf6fa208f7b",
+      "f0b5e2ef62de3189"
+    ],
+    "settings-tracking-policy-bottom": [
+      "d0670d94a96691fb",
+      "9a7572d71dc70e7b"
+    ],
+    "diagnostics": [
+      "faa2f05b3f35747f",
+      "17db02211f4707a9"
+    ],
+    "diagnostics-activity": [
+      "1b89b893acd9fd11",
+      "ef6042eb258c3de1"
+    ],
+    "diagnostics-activity-alerts": [
+      "754d74ea6375ab8f",
+      "175bd00a6f815990"
+    ],
+    "diagnostics-activity-instructions": [
+      "97fdef3897bc2c0e",
+      "3a8f7b9064b4885e"
+    ],
+    "diagnostics-activity-sos": [
+      "aa7124475782d8c1",
+      "d68e4c432df3c0f2"
+    ],
+    "diagnostics-bottom": [
+      "d3a082af621c61dc",
+      "b46ab995071b3dbc"
+    ],
+    "diagnostics-tools": [
+      "b984ccd6405fc6b9",
+      "64012ea10da6ce7b"
+    ]
+  },
+  "Command access \u00b7 Day": {
+    "390x800-large": [
+      "373504a3f2a4f2ec",
+      "5e94197f6057dc52"
+    ],
+    "390x800-recreated": [
+      "b588d10648f3f57f",
+      "074e1eb7818d5fac"
+    ],
+    "800x390-large": [
+      "98b477f112878cf3",
+      "515bc452942dea83"
+    ],
+    "800x390-recreated": [
+      "8e8ab57bb0789056",
+      "f94cf4a0e612e61d"
+    ],
+    "identity": [
+      "748976ae4b43ed44",
+      "ccfc7539b7b51a04"
+    ],
+    "not-enrolled": [
+      "0f95b3549f2a264f",
+      "296397bb014b2118"
+    ],
+    "Credential enrolled": [
+      "8f7344b13220c1fb",
+      "746661d4754831b6"
+    ],
+    "Contact verified": [
+      "94adeb181923f76c",
+      "64d18d82e51db886"
+    ],
+    "Contact unavailable": [
+      "374417fdd7dddfae",
+      "9810347943dc7c91"
+    ],
+    "Authentication failed": [
+      "5dcc26532706d57f",
+      "62ba2a9d58dd493d"
+    ],
+    "Disabled on this phone": [
+      "72b8a68b7df577a0",
+      "ccfc7539b7b51a04"
+    ]
+  },
+  "Command access \u00b7 Night": {
+    "390x800-large": [
+      "f38232c08f914c05",
+      "42a7dc08c9289612"
+    ],
+    "390x800-recreated": [
+      "8143069907304fae",
+      "d8fdeb4259b32219"
+    ],
+    "800x390-large": [
+      "2bf740615f52ee9b",
+      "52e88107d1b942c8"
+    ],
+    "800x390-recreated": [
+      "84b355d86bc7c94b",
+      "60a6784bad264f0f"
+    ],
+    "identity": [
+      "84698782af5c1761",
+      "63c482c1d4cf2954"
+    ],
+    "not-enrolled": [
+      "f4abb8bd8deb0613",
+      "20e7c10c6948696f"
+    ],
+    "Credential enrolled": [
+      "9b2a3637e4ce411b",
+      "c374be820534fac6"
+    ],
+    "Contact verified": [
+      "ad992736a1c6929a",
+      "6ad26924bd69f7f4"
+    ],
+    "Contact unavailable": [
+      "4afe7627e0a33aff",
+      "a76e06d563db5d48"
+    ],
+    "Authentication failed": [
+      "61bb1559d276ac60",
+      "653035b4d5c60dfc"
+    ],
+    "Disabled on this phone": [
+      "84698782af5c1761",
+      "63c482c1d4cf2954"
+    ]
+  },
+  "Workflow \u00b7 day 390x842 / 1.0": {
+    "adaptive-on": [
+      "1f7ecb8131066783",
+      "bf390abdb2ddc215"
+    ],
+    "manage-command-access": [
+      "c63e46eb46c38b2a",
+      "68f81b9ea9fd3a57"
+    ],
+    "policy-details": [
+      "2849162360ab8462",
+      "0cc590c42b9a110b"
+    ],
+    "tracking-alert-acknowledged": [
+      "4eeecadc5829f497",
+      "a813bf99b33605aa"
+    ],
+    "tracking-sos-pending": [
+      "ccc85579829d7a38",
+      "94b87618adcf922a"
+    ],
+    "tracking-urgent-alert": [
+      "61e8d47399e6771c",
+      "93b2965f37428b11"
+    ]
+  },
+  "Workflow \u00b7 day 960x480 / 1.5": {
+    "adaptive-on": [
+      "7a19953e78f82d0b",
+      "f76afe921c9536ce"
+    ],
+    "manage-command-access": [
+      "49f9c75ed6d51927",
+      "62d69d63ce10caf0"
+    ],
+    "policy-details": [
+      "c40c3b8d96756234",
+      "028e624224cec8d5"
+    ],
+    "tracking-alert-acknowledged": [
+      "9fea97e95c58edba",
+      "e195d892a218f7ff"
+    ],
+    "tracking-sos-pending": [
+      "224575b6f195f82f",
+      "88553ecc4d47ec37"
+    ],
+    "tracking-urgent-alert": [
+      "726d6d9657307863",
+      "b2b3e6252be07242"
+    ]
+  },
+  "Workflow \u00b7 night 390x842 / 1.0": {
+    "adaptive-on": [
+      "68e435a43ce74522",
+      "154c58a428a34215"
+    ],
+    "manage-command-access": [
+      "7cc2a38f481c353c",
+      "8036861716a0e756"
+    ],
+    "policy-details": [
+      "8913457a7d35bfe3",
+      "150b33563adda430"
+    ],
+    "tracking-alert-acknowledged": [
+      "a0ace21829cceaac",
+      "307d93e90d52940c"
+    ],
+    "tracking-sos-pending": [
+      "b26f4e65d01a2d09",
+      "866d7778e2f55193"
+    ],
+    "tracking-urgent-alert": [
+      "92519c36fcc6e6a7",
+      "eb4bea7c110fff58"
+    ]
+  },
+  "Workflow \u00b7 night 960x480 / 1.5": {
+    "adaptive-on": [
+      "5ab25634f29e70af",
+      "1784ecf1c8ec6094"
+    ],
+    "manage-command-access": [
+      "51387d23606e2c8b",
+      "eee96b15ce20753f"
+    ],
+    "policy-details": [
+      "910210f016b4a580",
+      "e0a7b289fe82e952"
+    ],
+    "tracking-alert-acknowledged": [
+      "76dc9f17955005cc",
+      "d64bb021d23a09dd"
+    ],
+    "tracking-sos-pending": [
+      "d07aad5497a9417e",
+      "eaeb1c785ff38676"
+    ],
+    "tracking-urgent-alert": [
+      "ecf46ed25f0137c0",
+      "a0b5b960a23b0627"
+    ]
+  },
+  "Dialogs \u00b7 day / 1.0": {
+    "dialog-authorize": [
+      "02b2e3ed3934062c",
+      "cf83eb884d840457"
+    ],
+    "dialog-change-command": [
+      "bee8e8b2c249ab9b",
+      "710ee9c198e30d5b"
+    ],
+    "dialog-clear-key-results": [
+      "6914841af8370304",
+      "47af682ec580395d"
+    ],
+    "dialog-disable-command": [
+      "e443a84316817359",
+      "2699225e71ad1319"
+    ],
+    "dialog-instruction-filter": [
+      "c0d6af8521df39fa",
+      "bdb1c3dfbd8401e7"
+    ],
+    "dialog-invalid-interval": [
+      "b88978b8534b98f3",
+      "640a1ebc0893b2cd"
+    ],
+    "dialog-phone-alert": [
+      "ad067ef0db5286cb",
+      "5e365187b63650a2"
+    ],
+    "dialog-retry": [
+      "3b6c2034df0ade71",
+      "22926929f3b2df32"
+    ],
+    "dialog-stop-tracking": [
+      "2cad6ebba4693d54",
+      "a22859fe895c3adc"
+    ],
+    "dialog-unsaved-edits": [
+      "14aa4ab2c84f0901",
+      "67b9ced2b03aa2c0"
+    ]
+  },
+  "Dialogs \u00b7 day / 1.5": {
+    "dialog-authorize": [
+      "31845b9b66952083",
+      "b58c863f323038a4"
+    ],
+    "dialog-change-command": [
+      "aa3b1329d3414214",
+      "80a798c31be3c802"
+    ],
+    "dialog-clear-key-results": [
+      "8a6c6809d834b500",
+      "8a38d7d16171eb3d"
+    ],
+    "dialog-disable-command": [
+      "a579b050bce4efdf",
+      "b9c7e4658f2a796f"
+    ],
+    "dialog-instruction-filter": [
+      "3458c725950f9ec4",
+      "00b84fe38919f9f7"
+    ],
+    "dialog-invalid-interval": [
+      "5d4c8a1f23c0b259",
+      "14d5f7266e09cb87"
+    ],
+    "dialog-phone-alert": [
+      "df81a14ce46a6bcb",
+      "1687ab8e1feece8e"
+    ],
+    "dialog-retry": [
+      "75f47a13dfc82512",
+      "1a53c184efece919"
+    ],
+    "dialog-stop-tracking": [
+      "316a6563282503c6",
+      "6cbd417e1e06b4d0"
+    ],
+    "dialog-unsaved-edits": [
+      "26bc56af5d3024c3",
+      "6707c04795b91fe8"
+    ]
+  },
+  "Dialogs \u00b7 night / 1.0": {
+    "dialog-authorize": [
+      "94642f7866a04b24",
+      "808952de3eb0b52c"
+    ],
+    "dialog-change-command": [
+      "cbc7c69284d0bf0e",
+      "b51991954c6779a8"
+    ],
+    "dialog-clear-key-results": [
+      "b7052e7b92d60d07",
+      "f0d1684c97cc653a"
+    ],
+    "dialog-disable-command": [
+      "141716b5bd64e252",
+      "3f524a4460c23b6a"
+    ],
+    "dialog-instruction-filter": [
+      "2fe1f1e23847240a",
+      "0d85b0df28f24655"
+    ],
+    "dialog-invalid-interval": [
+      "04ab84709aca8961",
+      "8ca8991d95e8fe7c"
+    ],
+    "dialog-phone-alert": [
+      "bd1a04bfa5e308de",
+      "baf992b50fa22d1a"
+    ],
+    "dialog-retry": [
+      "cde70d05bb5c789d",
+      "d7f855d7bba48c8e"
+    ],
+    "dialog-stop-tracking": [
+      "9b232e195d303f1a",
+      "c27835ff1e2ccc88"
+    ],
+    "dialog-unsaved-edits": [
+      "5df6ca057e9a5606",
+      "d27efb16bc0f5f82"
+    ]
+  },
+  "Dialogs \u00b7 night / 1.5": {
+    "dialog-authorize": [
+      "98b5306acb1aab73",
+      "3f6c14e872e54293"
+    ],
+    "dialog-change-command": [
+      "f1c7b21d4bdeb5b4",
+      "d5535407574a8750"
+    ],
+    "dialog-clear-key-results": [
+      "0dc424932f166320",
+      "68b755b07441eb67"
+    ],
+    "dialog-disable-command": [
+      "afc38ba921333362",
+      "1246a5176c27f8b1"
+    ],
+    "dialog-instruction-filter": [
+      "b6f26da0494634f5",
+      "d1ca7f1edbd2fad7"
+    ],
+    "dialog-invalid-interval": [
+      "366e95e10d895fcd",
+      "bb9725b53ee87890"
+    ],
+    "dialog-phone-alert": [
+      "ea9b525844bd923e",
+      "3afbdfcbb34db31c"
+    ],
+    "dialog-retry": [
+      "624dbd0efc5c790b",
+      "dfb8882d5e8ae045"
+    ],
+    "dialog-stop-tracking": [
+      "f73feb378a15ab04",
+      "f26d2e7d49889eb5"
+    ],
+    "dialog-unsaved-edits": [
+      "9993bf589ad25b94",
+      "41d43c7b611d4f4d"
+    ]
+  },
+  "Notifications \u00b7 day 360 / 1.0": {
+    "tracking": [
+      "76a7c026e69da8d0",
+      "adb9926d5aadb187"
+    ],
+    "urgent": [
+      "4ed4f5192af00127",
+      "555467263680d174"
+    ]
+  },
+  "Notifications \u00b7 day 360 / 1.5": {
+    "tracking": [
+      "17392d9d0fc1a074",
+      "4b40b39ed2ca0c46"
+    ],
+    "urgent": [
+      "3919ebffc821a2d0",
+      "e05ca440b4614a38"
+    ]
+  },
+  "Notifications \u00b7 day 480 / 1.0": {
+    "tracking": [
+      "3be1e33369634376",
+      "bd0e3c79ea623b63"
+    ],
+    "urgent": [
+      "65c0585f3b851c12",
+      "ffc1e897ed376a53"
+    ]
+  },
+  "Notifications \u00b7 day 480 / 1.5": {
+    "tracking": [
+      "b672e97a1aa8eb47",
+      "22afdb2ebd114a5f"
+    ],
+    "urgent": [
+      "b10c2624e1ec4302",
+      "e54b96f7451ecd16"
+    ]
+  },
+  "Notifications \u00b7 night 360 / 1.0": {
+    "tracking": [
+      "3ae7698575b63774",
+      "5301fff44e268612"
+    ],
+    "urgent": [
+      "972bc0e11e09249f",
+      "b1fddedcca91a201"
+    ]
+  },
+  "Notifications \u00b7 night 360 / 1.5": {
+    "tracking": [
+      "e3575be52f0c5c0c",
+      "76f521e8040fea4d"
+    ],
+    "urgent": [
+      "51230e86ab3b95de",
+      "b9f12aa7ae924bd4"
+    ]
+  },
+  "Notifications \u00b7 night 480 / 1.0": {
+    "tracking": [
+      "01a957826e2900d7",
+      "c5fe4dd26d235d59"
+    ],
+    "urgent": [
+      "ff20c6c8e9def78e",
+      "e7ebb8848db0a623"
+    ]
+  },
+  "Notifications \u00b7 night 480 / 1.5": {
+    "tracking": [
+      "7f0347615eced228",
+      "c4e273aaff74e0e1"
+    ],
+    "urgent": [
+      "134c8e33d2ec3431",
+      "bcc50eff6bf168f0"
+    ]
+  }
+}

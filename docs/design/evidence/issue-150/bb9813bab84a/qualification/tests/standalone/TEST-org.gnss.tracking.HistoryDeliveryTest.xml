@@ -1,0 +1,19 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.HistoryDeliveryTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:13:33" time="7.64">
+  <testcase name="ackedNewestObservationCannotRelabelOlderPendingAsLive" classname="org.gnss.tracking.HistoryDeliveryTest" time="3.552" />
+  <testcase name="batchACKMustMatchEveryOriginalMessageBeforeMarkingAnyDelivered" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.08" />
+  <testcase name="sessionsRemainOldestFirstAcrossClockRollback" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.082" />
+  <testcase name="futurePendingObservationCannotPinLaterGenuineLiveCandidate" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.047" />
+  <testcase name="committedHistoryNeedsNoCurrentACKAndRecoveryBlocksDoNotMix" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.097" />
+  <testcase name="negotiatedLimitsAndTrackingOffNeverCaptureOrRestartCollection" classname="org.gnss.tracking.HistoryDeliveryTest" time="1.124" />
+  <testcase name="indexedPermanentFailurePreservesBadRowAndSynchronizesOtherObservations" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.105" />
+  <testcase name="senderGrowsWithoutWaitingReducesReachableFailureAndPreservesRampAfterWifiReturn" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.766" />
+  <testcase name="intermediary413AndLargeValidSingletonNeverQuarantineOriginal" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.049" />
+  <testcase name="explicitNewOperationClosesPreviousSessionWhileStickyResumePreservesIt" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.039" />
+  <testcase name="lateOlderCallbackIsHistoricalAndCannotDisplacePendingCurrentObservation" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.035" />
+  <testcase name="transientDiscoveryRenegotiatesAndHistoryBackoffAllowsFreshLive" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.085" />
+  <testcase name="identitiesDeduplicateMeasurementsNotCoordinatesAndSessionSequenceSurvives" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.054" />
+  <testcase name="adaptationUsesCompleteObservationsAndBoundedGrowth" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.02" />
+  <testcase name="largerNegotiatedBatchAndAckStayBoundedAndApplyEveryOriginal" classname="org.gnss.tracking.HistoryDeliveryTest" time="1.395" />
+  <testcase name="measuredRampManualCoalescingAndStaleReceiptNeverCountAsApplied" classname="org.gnss.tracking.HistoryDeliveryTest" time="0.108" />
+  </testsuite>

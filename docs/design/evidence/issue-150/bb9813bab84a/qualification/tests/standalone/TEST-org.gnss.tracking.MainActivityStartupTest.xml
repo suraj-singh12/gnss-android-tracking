@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.MainActivityStartupTest" tests="18" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:13:56" time="50.18">
+  <testcase name="channelDisabledIsAnActionRequiredEvenWhenAppNotificationsAreAllowed" classname="org.gnss.tracking.MainActivityStartupTest" time="7.026" />
+  <testcase name="locationAndNotificationPermissionPromptsAreIndependentAndDenialIsExplained" classname="org.gnss.tracking.MainActivityStartupTest" time="8.747" />
+  <testcase name="initializationFailureIsVisibleAndCannotStartService" classname="org.gnss.tracking.MainActivityStartupTest" time="0.79" />
+  <testcase name="confirmedStopCancelsPendingStartBeforeSettingsReturn" classname="org.gnss.tracking.MainActivityStartupTest" time="1.787" />
+  <testcase name="loadingDisablesStartAndExplainsAnEarlyProgrammaticTap" classname="org.gnss.tracking.MainActivityStartupTest" time="1.089" />
+  <testcase name="settingsSaveFinishingWhileHiddenWaitsForResumeAndCoalescesTaps" classname="org.gnss.tracking.MainActivityStartupTest" time="1.161" />
+  <testcase name="preciseRevocationIsDetectedAndRequestedAgainOnResumeWithoutStarting" classname="org.gnss.tracking.MainActivityStartupTest" time="1.043" />
+  <testcase name="appNotificationDisablementAndBatterySaverAreRecheckedOnResume" classname="org.gnss.tracking.MainActivityStartupTest" time="1.218" />
+  <testcase name="optimizationExemptionRefreshStillExplainsOemSetup" classname="org.gnss.tracking.MainActivityStartupTest" time="0.784" />
+  <testcase name="runtimeNotificationPermissionGrantedWhilePausedDoesNotNeedSecondStart" classname="org.gnss.tracking.MainActivityStartupTest" time="4.429" />
+  <testcase name="failedSettingsSaveClearsStartingAndShowsActionableError" classname="org.gnss.tracking.MainActivityStartupTest" time="1.81" />
+  <testcase name="pendingStartSurvivesSavedActivityStateButDismissedActivityCancelsIt" classname="org.gnss.tracking.MainActivityStartupTest" time="3.52" />
+  <testcase name="settingsReturnRefreshesGpsAndContinuesOnlyAnExplicitPendingStart" classname="org.gnss.tracking.MainActivityStartupTest" time="0.997" />
+  <testcase name="readySingleTapStartsExactlyOnceAndBecomesActiveAfterDurableStartup[26]" classname="org.gnss.tracking.MainActivityStartupTest" time="7.392" />
+  <testcase name="readySingleTapStartsExactlyOnceAndBecomesActiveAfterDurableStartup[28]" classname="org.gnss.tracking.MainActivityStartupTest" time="2.175" />
+  <testcase name="readySingleTapStartsExactlyOnceAndBecomesActiveAfterDurableStartup" classname="org.gnss.tracking.MainActivityStartupTest" time="3.347" />
+  <testcase name="batteryWarningIsTruthfulAndDoesNotAutomaticallyRequestExemption" classname="org.gnss.tracking.MainActivityStartupTest" time="1.571" />
+  <testcase name="permissionResultBeforeVisibleResumePreservesExplicitStartWithoutSecondTap" classname="org.gnss.tracking.MainActivityStartupTest" time="1.292" />
+  </testsuite>

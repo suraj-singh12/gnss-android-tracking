@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.PhoneAlertNotificationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:15:20" time="10.081">
+  <testcase name="modernNotificationPermissionDeniedHasNoNotificationAndReportsBlocked" classname="org.gnss.tracking.PhoneAlertNotificationTest" time="4.864" />
+  <testcase name="failedLocalAckStorageDoesNotCrashOrFabricateHumanAcknowledgement" classname="org.gnss.tracking.PhoneAlertNotificationTest" time="4.862" />
+  <testcase name="actualNotificationButtonPersistsHumanAckAndDoesNotAcknowledgeSos" classname="org.gnss.tracking.PhoneAlertNotificationTest" time="0.355" />
+  </testsuite>

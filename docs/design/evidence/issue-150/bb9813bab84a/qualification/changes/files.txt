@@ -1,0 +1,31 @@
+README.md                                          |    4 +-
+ android/README.md                                  |   21 +-
+ android/UI-DEVELOPMENT.md                          |   32 +-
+ .../main/java/org/gnss/tracking/MainActivity.kt    |  279 +-
+ .../src/main/java/org/gnss/tracking/NativeUi.kt    |  102 +-
+ .../main/java/org/gnss/tracking/OperationalUi.kt   |   21 +-
+ .../app/src/main/res/drawable/ic_health_gnss.xml   |    3 -
+ .../src/main/res/drawable/ic_health_storage.xml    |    3 -
+ .../src/main/res/drawable/ic_health_transfer.xml   |    3 -
+ android/app/src/main/res/values-night/colors.xml   |   25 +-
+ android/app/src/main/res/values/colors.xml         |   30 +-
+ android/app/src/main/res/values/dimens.xml         |   65 +-
+ .../test/java/org/gnss/tracking/AppearanceTest.kt  |    4 +-
+ .../org/gnss/tracking/NativeUiAccessibilityTest.kt |    4 +
+ .../java/org/gnss/tracking/RefreshStabilityTest.kt |   45 +
+ .../org/gnss/tracking/SettingsDiagnosticsTest.kt   |    2 +-
+ .../java/org/gnss/tracking/VisualRegressionTest.kt |   24 +
+ .../test/resources/visual-baseline/APPROVALS.md    |   12 +-
+ .../resources/visual-baseline/day-360x800-1.0.json | 2949 +++++++---------
+ .../resources/visual-baseline/day-360x800-1.5.json | 3424 ++++++++-----------
+ .../resources/visual-baseline/day-480x960-1.0.json | 2401 ++++++-------
+ .../visual-baseline/night-360x640-1.3.json         | 3610 ++++++++------------
+ .../visual-baseline/night-360x800-1.0.json         | 2885 +++++++---------
+ .../visual-baseline/night-800x360-1.0.json         | 3300 ++++++++----------
+ docs/PROJECT_STATE.md                              |   10 +-
+ docs/design-system.md                              |   13 +
+ docs/project-handoff.md                            |    8 +-
+ docs/ui-acceptance.md                              |   12 +
+ docs/ui-preservation-matrix.md                     |    4 +
+ user-docs/DEPLOYMENT_CYCLE.md                      |    8 +
+ 30 files changed, 8288 insertions(+), 11015 deletions(-)

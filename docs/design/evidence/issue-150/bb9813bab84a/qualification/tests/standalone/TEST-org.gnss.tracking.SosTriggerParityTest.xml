@@ -1,0 +1,12 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.SosTriggerParityTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:18:24" time="33.557">
+  <testcase name="volumeFromNestedPageWithKeyboardDraftReturnsHomeAndKeepsDraft" classname="org.gnss.tracking.SosTriggerParityTest" time="9.353" />
+  <testcase name="volumeShortcutFromSettingsGivesOneSharedSuccessAndReturnsHomeButCoalescedRepeatDoesNot" classname="org.gnss.tracking.SosTriggerParityTest" time="3.533" />
+  <testcase name="bothTriggersGiveTheSameDedicatedVibrationWithSystemTouchFeedbackOff" classname="org.gnss.tracking.SosTriggerParityTest" time="5.65" />
+  <testcase name="successSavedWhileScreenIsRecreatedIsDeliveredOnceToTheNewScreen" classname="org.gnss.tracking.SosTriggerParityTest" time="5.38" />
+  <testcase name="successNotPickedUpWithinTheWindowIsDroppedNotReplayedLater" classname="org.gnss.tracking.SosTriggerParityTest" time="2.44" />
+  <testcase name="alreadyHomeHoldStaysWithoutRenavigatingAndEarlyReleaseGivesNothing" classname="org.gnss.tracking.SosTriggerParityTest" time="1.597" />
+  <testcase name="failedSaveDisabledShortcutAndDiagnosticTestGiveNoSuccessOrNavigation" classname="org.gnss.tracking.SosTriggerParityTest" time="2.711" />
+  <testcase name="completedHoldFromSettingsUsesSameSuccessAfterSaveAndKeepsStartTickSeparate" classname="org.gnss.tracking.SosTriggerParityTest" time="1.408" />
+  <testcase name="volumeWithRecordSheetOpenDismissesItAndReturnsHome" classname="org.gnss.tracking.SosTriggerParityTest" time="1.485" />
+  </testsuite>

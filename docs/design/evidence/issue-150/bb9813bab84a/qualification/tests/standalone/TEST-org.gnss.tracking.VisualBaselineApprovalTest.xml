@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.VisualBaselineApprovalTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:25:55" time="0.064">
+  <testcase name="everyBaselineFileHasARecordedApproval" classname="org.gnss.tracking.VisualBaselineApprovalTest" time="0.064" />
+  </testsuite>

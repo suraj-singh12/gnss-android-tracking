@@ -1,0 +1,120 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.CommandIntegrationTest" tests="39" skipped="39" failures="0" errors="0" timestamp="2026-12-27T05:12:07" time="2.95">
+  <testcase name="androidRoomRestorationRetainsIdentitySequenceConfigAndExactRetry" classname="org.gnss.tracking.CommandIntegrationTest" time="1.805">
+    <skipped />
+  </testcase>
+  <testcase name="enrollmentCredentialTransferredLikeAPersonEnrollsThePhoneEndToEnd" classname="org.gnss.tracking.CommandIntegrationTest" time="0.045">
+    <skipped />
+  </testcase>
+  <testcase name="adaptiveAgainstDenseReferencesUsesRealRoomSenderAndCommandQualification" classname="org.gnss.tracking.CommandIntegrationTest" time="0.035">
+    <skipped />
+  </testcase>
+  <testcase name="commandProcessRestartPreservesDedupeConfigRecordingAndDistance" classname="org.gnss.tracking.CommandIntegrationTest" time="0.038">
+    <skipped />
+  </testcase>
+  <testcase name="staleReconnectCapturesCurrentAndSosKeepsReservedPriority" classname="org.gnss.tracking.CommandIntegrationTest" time="0.045">
+    <skipped />
+  </testcase>
+  <testcase name="fiveIndependentDevicesAndLateJoinDuringRecording" classname="org.gnss.tracking.CommandIntegrationTest" time="0.032">
+    <skipped />
+  </testcase>
+  <testcase name="badGnssRemainsRawAndRealGeometrySurvivesQualityGaps" classname="org.gnss.tracking.CommandIntegrationTest" time="0.037">
+    <skipped />
+  </testcase>
+  <testcase name="fiveSecondLocalAndOverrideConvergeAndClearToFifteen" classname="org.gnss.tracking.CommandIntegrationTest" time="0.028">
+    <skipped />
+  </testcase>
+  <testcase name="nativeTwoOutageRecoveryEqualsContinuousGeometryBeforeAndAfterQualityEdit" classname="org.gnss.tracking.CommandIntegrationTest" time="0.022">
+    <skipped />
+  </testcase>
+  <testcase name="shortReconnectUsesNewerNativeObservationBeforeRecentPendingLiveSnapshot" classname="org.gnss.tracking.CommandIntegrationTest" time="0.029">
+    <skipped />
+  </testcase>
+  <testcase name="completeTwoDayOfflineRetainedSessionsAcrossFivePhones" classname="org.gnss.tracking.CommandIntegrationTest" time="0.05">
+    <skipped />
+  </testcase>
+  <testcase name="currentFirstReconnectReconcilesHistoricalBacklog" classname="org.gnss.tracking.CommandIntegrationTest" time="0.041">
+    <skipped />
+  </testcase>
+  <testcase name="statusFloodCannotStarveOfflineRectangleHistoryAndRestart" classname="org.gnss.tracking.CommandIntegrationTest" time="0.025">
+    <skipped />
+  </testcase>
+  <testcase name="arrivalPermutationsHaveIdenticalFinalTruth" classname="org.gnss.tracking.CommandIntegrationTest" time="0.028">
+    <skipped />
+  </testcase>
+  <testcase name="completeSevenDayOfflineRetainedSessionsAcrossFivePhones" classname="org.gnss.tracking.CommandIntegrationTest" time="0.032">
+    <skipped />
+  </testcase>
+  <testcase name="normalLocationStatusAndFirstAuthorityEnrollment" classname="org.gnss.tracking.CommandIntegrationTest" time="0.042">
+    <skipped />
+  </testcase>
+  <testcase name="shortCodePairingUsesNativeOpaqueAndRecoversLostReceiptAfterRestart" classname="org.gnss.tracking.CommandIntegrationTest" time="0.023">
+    <skipped />
+  </testcase>
+  <testcase name="completeOneDayOfflineRetainedSessionsAcrossFivePhones" classname="org.gnss.tracking.CommandIntegrationTest" time="0.027">
+    <skipped />
+  </testcase>
+  <testcase name="sosOperatorAcknowledgementReachesEnrolledPhoneAfterReconnect" classname="org.gnss.tracking.CommandIntegrationTest" time="0.027">
+    <skipped />
+  </testcase>
+  <testcase name="elapsedFixAgeAndClockAnomaliesRemainHonest" classname="org.gnss.tracking.CommandIntegrationTest" time="0.025">
+    <skipped />
+  </testcase>
+  <testcase name="maximumWireSequenceIsEchoedExactlyAndCannotWrap" classname="org.gnss.tracking.CommandIntegrationTest" time="0.025">
+    <skipped />
+  </testcase>
+  <testcase name="nativeResolutionHistoryReconstructsIntermediateTurnsBetweenThirtySecondReports" classname="org.gnss.tracking.CommandIntegrationTest" time="0.024">
+    <skipped />
+  </testcase>
+  <testcase name="phoneAlertsUseRealSenderRoomAndCommandCustodyForFrozenFleets" classname="org.gnss.tracking.CommandIntegrationTest" time="0.032">
+    <skipped />
+  </testcase>
+  <testcase name="activeAdaptiveLiveCommitDoesNotChaseCallbacksAndSosUsesLatest" classname="org.gnss.tracking.CommandIntegrationTest" time="0.022">
+    <skipped />
+  </testcase>
+  <testcase name="lostResponseRetriesExactlyOnceWithOriginalReceiptAndDistance" classname="org.gnss.tracking.CommandIntegrationTest" time="0.043">
+    <skipped />
+  </testcase>
+  <testcase name="authenticatedRemoteControlRealRoomSenderFleetAndReconciliation" classname="org.gnss.tracking.CommandIntegrationTest" time="0.033">
+    <skipped />
+  </testcase>
+  <testcase name="sosGetsNextRequestAfterInFlightNativeHistoryAndSurvivesDuplicateRetry" classname="org.gnss.tracking.CommandIntegrationTest" time="0.027">
+    <skipped />
+  </testcase>
+  <testcase name="trackingOffTwentyPhonesAndLateJoinResumeOriginalRowsAfterLostResponses" classname="org.gnss.tracking.CommandIntegrationTest" time="0.022">
+    <skipped />
+  </testcase>
+  <testcase name="freshSosAndLiveArriveDuringRealHistoryHttpWithDurableRoomTimings" classname="org.gnss.tracking.CommandIntegrationTest" time="0.035">
+    <skipped />
+  </testcase>
+  <testcase name="invalidAcksStorageFailureConflictsAndRetryAfterAreSafe" classname="org.gnss.tracking.CommandIntegrationTest" time="0.027">
+    <skipped />
+  </testcase>
+  <testcase name="interruptedHttp408RetainsSavedSOSAndRetriesTheOriginalIdentity" classname="org.gnss.tracking.CommandIntegrationTest" time="0.025">
+    <skipped />
+  </testcase>
+  <testcase name="sosEngineOfflineBacklogLostAckOperatorAckAndBothRestarts" classname="org.gnss.tracking.CommandIntegrationTest" time="0.021">
+    <skipped />
+  </testcase>
+  <testcase name="invalidReceiptFieldsNeverDeliverOrEnroll" classname="org.gnss.tracking.CommandIntegrationTest" time="0.028">
+    <skipped />
+  </testcase>
+  <testcase name="substantialTrackingOffNormalAndManualUseOriginalRowsAndMeasureRamp" classname="org.gnss.tracking.CommandIntegrationTest" time="0.025">
+    <skipped />
+  </testcase>
+  <testcase name="nativeBatchACKLossPreservesEveryIdentityAndIntermediateTurn" classname="org.gnss.tracking.CommandIntegrationTest" time="0.024">
+    <skipped />
+  </testcase>
+  <testcase name="sosWrongAckDoesNotClaimReceiptAndDuplicateCannotResetHumanAck" classname="org.gnss.tracking.CommandIntegrationTest" time="0.023">
+    <skipped />
+  </testcase>
+  <testcase name="remoteOverrideLocalEditClearAndImmutableQueuedConfig" classname="org.gnss.tracking.CommandIntegrationTest" time="0.021">
+    <skipped />
+  </testcase>
+  <testcase name="continuousCurrentReportsStillGrantHistoryDelivery" classname="org.gnss.tracking.CommandIntegrationTest" time="0.021">
+    <skipped />
+  </testcase>
+  <testcase name="recordingStopResumeClearAndLateBacklogCannotResurrect" classname="org.gnss.tracking.CommandIntegrationTest" time="0.029">
+    <skipped />
+  </testcase>
+  </testsuite>

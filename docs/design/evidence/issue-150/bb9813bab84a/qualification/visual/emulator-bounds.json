@@ -1,0 +1,870 @@
+{
+  "before": [
+    {
+      "frame": "day-1.0-diagnostics-activity-alerts",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 15
+    },
+    {
+      "frame": "day-1.0-diagnostics-activity-instructions",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 14
+    },
+    {
+      "frame": "day-1.0-diagnostics-activity-sos",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 13
+    },
+    {
+      "frame": "day-1.0-diagnostics-activity",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 16
+    },
+    {
+      "frame": "day-1.0-diagnostics-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.0-diagnostics-tools",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "day-1.0-diagnostics",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.0-settings-appearance",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "day-1.0-settings-command-access-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "day-1.0-settings-command-access",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "day-1.0-settings-emergency",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 6
+    },
+    {
+      "frame": "day-1.0-settings-field-readiness",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.0-settings-party-command",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "day-1.0-settings-tracking-policy-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "day-1.0-settings-tracking-policy",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "day-1.0-settings",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 10
+    },
+    {
+      "frame": "day-1.0-tracking-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.0-tracking",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.5-diagnostics-activity-alerts",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 15
+    },
+    {
+      "frame": "day-1.5-diagnostics-activity-instructions",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 14
+    },
+    {
+      "frame": "day-1.5-diagnostics-activity-sos",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 13
+    },
+    {
+      "frame": "day-1.5-diagnostics-activity",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 16
+    },
+    {
+      "frame": "day-1.5-diagnostics-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.5-diagnostics-tools",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "day-1.5-diagnostics",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.5-settings-appearance",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "day-1.5-settings-command-access-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "day-1.5-settings-command-access",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "day-1.5-settings-emergency",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 6
+    },
+    {
+      "frame": "day-1.5-settings-field-readiness",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.5-settings-party-command",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "day-1.5-settings-tracking-policy-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "day-1.5-settings-tracking-policy",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "day-1.5-settings",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 10
+    },
+    {
+      "frame": "day-1.5-tracking-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.5-tracking",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.0-diagnostics-activity-alerts",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 15
+    },
+    {
+      "frame": "night-1.0-diagnostics-activity-instructions",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 14
+    },
+    {
+      "frame": "night-1.0-diagnostics-activity-sos",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 13
+    },
+    {
+      "frame": "night-1.0-diagnostics-activity",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 16
+    },
+    {
+      "frame": "night-1.0-diagnostics-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.0-diagnostics-tools",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "night-1.0-diagnostics",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.0-settings-appearance",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "night-1.0-settings-command-access-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "night-1.0-settings-command-access",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "night-1.0-settings-emergency",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 6
+    },
+    {
+      "frame": "night-1.0-settings-field-readiness",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.0-settings-party-command",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "night-1.0-settings-tracking-policy-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "night-1.0-settings-tracking-policy",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "night-1.0-settings",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 10
+    },
+    {
+      "frame": "night-1.0-tracking-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.0-tracking",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.5-diagnostics-activity-alerts",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 15
+    },
+    {
+      "frame": "night-1.5-diagnostics-activity-instructions",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 14
+    },
+    {
+      "frame": "night-1.5-diagnostics-activity-sos",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 13
+    },
+    {
+      "frame": "night-1.5-diagnostics-activity",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 16
+    },
+    {
+      "frame": "night-1.5-diagnostics-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.5-diagnostics-tools",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "night-1.5-diagnostics",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.5-settings-appearance",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "night-1.5-settings-command-access-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "night-1.5-settings-command-access",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "night-1.5-settings-emergency",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 6
+    },
+    {
+      "frame": "night-1.5-settings-field-readiness",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.5-settings-party-command",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "night-1.5-settings-tracking-policy-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "night-1.5-settings-tracking-policy",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "night-1.5-settings",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 10
+    },
+    {
+      "frame": "night-1.5-tracking-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.5-tracking",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 51.05,
+      "clickableNodes": 7
+    }
+  ],
+  "after": [
+    {
+      "frame": "day-1.0-diagnostics-activity-alerts",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 15
+    },
+    {
+      "frame": "day-1.0-diagnostics-activity-instructions",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 14
+    },
+    {
+      "frame": "day-1.0-diagnostics-activity-sos",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 13
+    },
+    {
+      "frame": "day-1.0-diagnostics-activity",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 16
+    },
+    {
+      "frame": "day-1.0-diagnostics-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.0-diagnostics-tools",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "day-1.0-diagnostics",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.0-settings-appearance",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "day-1.0-settings-command-access-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "day-1.0-settings-command-access",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "day-1.0-settings-emergency",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 6
+    },
+    {
+      "frame": "day-1.0-settings-field-readiness",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.0-settings-party-command",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "day-1.0-settings-tracking-policy-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "day-1.0-settings-tracking-policy",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "day-1.0-settings",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 10
+    },
+    {
+      "frame": "day-1.0-tracking-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "day-1.0-tracking",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "day-1.5-diagnostics-activity-alerts",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 15
+    },
+    {
+      "frame": "day-1.5-diagnostics-activity-instructions",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 14
+    },
+    {
+      "frame": "day-1.5-diagnostics-activity-sos",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 13
+    },
+    {
+      "frame": "day-1.5-diagnostics-activity",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 16
+    },
+    {
+      "frame": "day-1.5-diagnostics-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.5-diagnostics-tools",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "day-1.5-diagnostics",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.5-settings-appearance",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "day-1.5-settings-command-access-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "day-1.5-settings-command-access",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "day-1.5-settings-emergency",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 6
+    },
+    {
+      "frame": "day-1.5-settings-field-readiness",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "day-1.5-settings-party-command",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "day-1.5-settings-tracking-policy-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "day-1.5-settings-tracking-policy",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "day-1.5-settings",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 10
+    },
+    {
+      "frame": "day-1.5-tracking-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "day-1.5-tracking",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "night-1.0-diagnostics-activity-alerts",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 15
+    },
+    {
+      "frame": "night-1.0-diagnostics-activity-instructions",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 14
+    },
+    {
+      "frame": "night-1.0-diagnostics-activity-sos",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 13
+    },
+    {
+      "frame": "night-1.0-diagnostics-activity",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 16
+    },
+    {
+      "frame": "night-1.0-diagnostics-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.0-diagnostics-tools",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "night-1.0-diagnostics",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.0-settings-appearance",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "night-1.0-settings-command-access-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "night-1.0-settings-command-access",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "night-1.0-settings-emergency",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 6
+    },
+    {
+      "frame": "night-1.0-settings-field-readiness",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.0-settings-party-command",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "night-1.0-settings-tracking-policy-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "night-1.0-settings-tracking-policy",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "night-1.0-settings",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 10
+    },
+    {
+      "frame": "night-1.0-tracking-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "night-1.0-tracking",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 49.14,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "night-1.5-diagnostics-activity-alerts",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 15
+    },
+    {
+      "frame": "night-1.5-diagnostics-activity-instructions",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 14
+    },
+    {
+      "frame": "night-1.5-diagnostics-activity-sos",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 13
+    },
+    {
+      "frame": "night-1.5-diagnostics-activity",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 16
+    },
+    {
+      "frame": "night-1.5-diagnostics-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.5-diagnostics-tools",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "night-1.5-diagnostics",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.5-settings-appearance",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "night-1.5-settings-command-access-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "night-1.5-settings-command-access",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 9
+    },
+    {
+      "frame": "night-1.5-settings-emergency",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 6
+    },
+    {
+      "frame": "night-1.5-settings-field-readiness",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 7
+    },
+    {
+      "frame": "night-1.5-settings-party-command",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "night-1.5-settings-tracking-policy-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "night-1.5-settings-tracking-policy",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 11
+    },
+    {
+      "frame": "night-1.5-settings",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 10
+    },
+    {
+      "frame": "night-1.5-tracking-bottom",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 8
+    },
+    {
+      "frame": "night-1.5-tracking",
+      "holdHeightDp": 48.0,
+      "minNavHeightDp": 54.86,
+      "clickableNodes": 8
+    }
+  ]
+}

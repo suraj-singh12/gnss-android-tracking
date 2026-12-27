@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.NativeUiAccessibilityTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:14:47" time="9.93">
+  <testcase name="semanticTextPairsMeetNormalTextContrastInBothThemes" classname="org.gnss.tracking.NativeUiAccessibilityTest" time="9.93" />
+  </testsuite>

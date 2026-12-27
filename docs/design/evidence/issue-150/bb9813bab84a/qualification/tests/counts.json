@@ -1,0 +1,14 @@
+{
+  "standalone": {
+    "tests": 380,
+    "skipped": 39,
+    "failures": 0,
+    "errors": 0
+  },
+  "command_bridge": {
+    "tests": 39,
+    "skipped": 0,
+    "failures": 0,
+    "errors": 0
+  }
+}

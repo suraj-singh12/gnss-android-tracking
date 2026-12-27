@@ -1,0 +1,17 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.VisualAuditSelfTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:25:47" time="7.284">
+  <testcase name="ellipsizedUnlessDeclaredBounded" classname="org.gnss.tracking.VisualAuditSelfTest" time="5.604" />
+  <testcase name="offscreen" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.103" />
+  <testcase name="duplicateHeaderBackLinkAndTitle" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.216" />
+  <testcase name="overlap" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.083" />
+  <testcase name="radiusTokenInsideRippleAndStateListWrappers" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.093" />
+  <testcase name="escapesParent" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.235" />
+  <testcase name="rowMismatch" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.09" />
+  <testcase name="sharedComponentsProduceNoFindings" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.224" />
+  <testcase name="textClipped" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.081" />
+  <testcase name="typeToken" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.073" />
+  <testcase name="overlapIgnoresContentScrolledOutOfItsViewport" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.261" />
+  <testcase name="emptyGap" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.058" />
+  <testcase name="touchTarget" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.091" />
+  <testcase name="safeArea" classname="org.gnss.tracking.VisualAuditSelfTest" time="0.069" />
+  </testsuite>

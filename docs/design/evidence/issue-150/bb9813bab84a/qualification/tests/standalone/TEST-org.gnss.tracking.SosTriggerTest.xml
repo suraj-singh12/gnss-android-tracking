@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.SosTriggerTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:18:58" time="0.022">
+  <testcase name="restorationRequiresALaterDifferentProcessBoundary" classname="org.gnss.tracking.SosTriggerTest" time="0.016" />
+  <testcase name="threeShortPairsTriggerOnceButHeldKeysNeverDo" classname="org.gnss.tracking.SosTriggerTest" time="0.001" />
+  <testcase name="missingEvidenceNeverProducesPass" classname="org.gnss.tracking.SosTriggerTest" time="0.004" />
+  <testcase name="slowMixedCanceledHeldAndLifecycleResetCannotCompletePattern" classname="org.gnss.tracking.SosTriggerTest" time="0.0" />
+  </testsuite>

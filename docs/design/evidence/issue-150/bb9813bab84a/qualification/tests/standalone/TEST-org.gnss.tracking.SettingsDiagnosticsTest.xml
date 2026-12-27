@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.SettingsDiagnosticsTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:17:18" time="17.129">
+  <testcase name="restoredDraftIsVisibleAndResavableBeforeAsyncStorageLoads" classname="org.gnss.tracking.SettingsDiagnosticsTest" time="7.954" />
+  <testcase name="defaultScreensStayCompactAndTechnicalActionsAreDisclosed" classname="org.gnss.tracking.SettingsDiagnosticsTest" time="2.347" />
+  <testcase name="draftSurvivesRefreshRecreationAndCancelSaveAreExplicit" classname="org.gnss.tracking.SettingsDiagnosticsTest" time="3.295" />
+  <testcase name="journalPagesFiltersAndDisclosureSurviveRecreation" classname="org.gnss.tracking.SettingsDiagnosticsTest" time="3.488" />
+  <testcase name="presentationKeepsTrustAndRequestOutcomeSeparateFromAppliedAndAck" classname="org.gnss.tracking.SettingsDiagnosticsTest" time="0.044" />
+  </testsuite>

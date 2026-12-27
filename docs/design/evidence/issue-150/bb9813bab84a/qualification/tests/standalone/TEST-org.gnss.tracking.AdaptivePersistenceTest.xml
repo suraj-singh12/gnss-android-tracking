@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.AdaptivePersistenceTest" tests="15" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:09:17" time="32.517">
+  <testcase name="turnReversalRapidSpeedAndBoundaryPromotePreviousAndCurrentOriginals" classname="org.gnss.tracking.AdaptivePersistenceTest" time="1.906" />
+  <testcase name="targetsAndHysteresisRetainOnlyOriginalsWithBoundedIntervals" classname="org.gnss.tracking.AdaptivePersistenceTest" time="0.129" />
+  <testcase name="measuredRoomStorageRetainsEvidenceAndReportsActualBytes" classname="org.gnss.tracking.AdaptivePersistenceTest" time="11.186" />
+  <testcase name="continuousSevenDayReplayCountsOneTwoAndSevenDayFleetVolumes" classname="org.gnss.tracking.AdaptivePersistenceTest" time="17.898" />
+  <testcase name="reorderedMeasurementTimeDoesNotInventCallbackGap" classname="org.gnss.tracking.AdaptivePersistenceTest" time="0.029" />
+  <testcase name="failedPolicyCommitNeverPublishesAdaptiveConsent" classname="org.gnss.tracking.AdaptivePersistenceTest" time="0.035" />
+  <testcase name="weakMissingReorderedClockAnomalyRecoveryAndFailureAreConservative" classname="org.gnss.tracking.AdaptivePersistenceTest" time="0.028" />
+  <testcase name="gapWithoutPendingCandidateResetsStationaryConfidence" classname="org.gnss.tracking.AdaptivePersistenceTest" time="0.027" />
+  <testcase name="livePromotionCommitsOneGoalDespiteContinuousNewCandidates" classname="org.gnss.tracking.AdaptivePersistenceTest" time="0.058" />
+  <testcase name="failedEvaluationStillCommitsOriginalAndReportsDenseFallback" classname="org.gnss.tracking.AdaptivePersistenceTest" time="0.024" />
+  <testcase name="denseDefaultRetainsEveryOriginalAndSwitchOffIsProspective" classname="org.gnss.tracking.AdaptivePersistenceTest" time="0.021" />
+  <testcase name="rejectedDisableRetainsSavedConsentButUsesDenseFallback" classname="org.gnss.tracking.AdaptivePersistenceTest" time="0.049" />
+  <testcase name="failedWritesKeepIdentityAndForceFutureDenseFallback" classname="org.gnss.tracking.AdaptivePersistenceTest" time="1.035" />
+  <testcase name="silenceFlushesLastAvailableFixWithoutInventingRecovery" classname="org.gnss.tracking.AdaptivePersistenceTest" time="0.029" />
+  <testcase name="absentUpgradeUnknownAndExplicitOptInSurviveRecreation" classname="org.gnss.tracking.AdaptivePersistenceTest" time="0.06" />
+  </testsuite>

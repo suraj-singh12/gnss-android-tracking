@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.SosAcknowledgementUiTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:17:36" time="19.706">
+  <testcase name="unenrolledPhoneSaysAcknowledgementCannotBeShown" classname="org.gnss.tracking.SosAcknowledgementUiTest" time="11.796" />
+  <testcase name="receivedSosOnEnrolledPhoneIsNotShownAsAcknowledged" classname="org.gnss.tracking.SosAcknowledgementUiTest" time="2.407" />
+  <testcase name="noticeForAnotherEventDoesNotAcknowledgeThisSos" classname="org.gnss.tracking.SosAcknowledgementUiTest" time="2.193" />
+  <testcase name="appliedCommandNoticeShowsTheOperatorAcknowledgement" classname="org.gnss.tracking.SosAcknowledgementUiTest" time="2.049" />
+  <testcase name="savedSosWaitsForCommandReceiptBeforeAnyAcknowledgement" classname="org.gnss.tracking.SosAcknowledgementUiTest" time="1.258" />
+  </testsuite>

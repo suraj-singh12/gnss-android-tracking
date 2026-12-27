@@ -1,6 +1,6 @@
 # Health & synchronization
 
-[All workflows](README.md) · [Overview](../README.md)
+[All workflows](README.md) · [Overview](../README.md) · [Qualification](../qualification/README.md)
 
 | State and display | Before · dev | After · PR #153 |
 |---|---|---|

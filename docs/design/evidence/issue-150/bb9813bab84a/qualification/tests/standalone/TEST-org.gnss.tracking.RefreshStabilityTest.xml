@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.RefreshStabilityTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:16:40" time="24.673">
+  <testcase name="readinessKeepsMountedActionsThroughTicksAndMovesOnlyTheChangedRequirement" classname="org.gnss.tracking.RefreshStabilityTest" time="15.807" />
+  <testcase name="trackingOnlyAssignsCanonicalStatusTextWhenItsValueChanges" classname="org.gnss.tracking.RefreshStabilityTest" time="5.616" />
+  <testcase name="trackingExposesStorageFaultAndJumpsToExistingRecoveryControls" classname="org.gnss.tracking.RefreshStabilityTest" time="3.25" />
+  </testsuite>

@@ -1,0 +1,35 @@
+{
+  "application_id": "org.***.tracking",
+  "android_version": "2.1.0",
+  "android_version_code": 5,
+  "android_signer_sha256": "a0372425bd13a181e1c0720ab53ee1ac75e39a0892b0764090946a438c02479c",
+  "android_min_sdk": 26,
+  "android_target_sdk": 35,
+  "assets": {
+    "GNSS-Tracker-debug.apk": {
+      "sha256": "e53df38c2c2240f4ac165defad5d0f2f80a39790e75efe6597537a8416bb1e6c",
+      "bytes": 16522661
+    },
+    "GNSS-Command-macos-arm64": {
+      "sha256": "8a5be97de415129afd1045da210d94063664d9801f1d0ff863e91d86cb1203ec",
+      "bytes": 29095698
+    },
+    "GNSS-Command-windows-x64.exe": {
+      "sha256": "d90df486dee9b5ad51944235373b9ce34571c0bd73ea20255ff0f35d81bf7a25",
+      "bytes": 30629376
+    },
+    "GNSS-Command-linux-x64": {
+      "sha256": "502d3bfc570233bee3830da28c85813e9d2ecc36595693cf026238465a551893",
+      "bytes": 30127623
+    }
+  },
+  "source_revision": "bb9813bab84a4024af4bbe368f1b92e68d0eb220",
+  "command_protocol": 1,
+  "build": {
+    "go": "go version go1.26.0 linux/amd64",
+    "workflow_run": "https://github.com/suraj-singh12/***-android-tracking/actions/runs/52064108805",
+    "attempt": 2,
+    "event": "pull_request",
+    "ref": "refs/pull/153/merge"
+  }
+}

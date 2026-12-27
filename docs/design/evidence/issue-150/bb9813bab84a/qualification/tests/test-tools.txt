@@ -1,0 +1,4 @@
+ok  	gnss-android-tracking/test-tools/contract	2.051s
+ok  	gnss-android-tracking/test-tools/mock-receiver	1.069s
+?   	gnss-android-tracking/test-tools/mock-receiver/cmd/mock-receiver	[no test files]
+ok  	gnss-android-tracking/test-tools/phone-simulator	1.036s

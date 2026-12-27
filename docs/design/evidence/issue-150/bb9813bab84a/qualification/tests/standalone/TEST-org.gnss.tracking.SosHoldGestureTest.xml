@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.SosHoldGestureTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:18:16" time="7.355">
+  <testcase name="earlyReleaseNeverActivates" classname="org.gnss.tracking.SosHoldGestureTest" time="5.542" />
+  <testcase name="interruptedAccessibilityAttemptCannotCompleteAfterEligibilityLossOrDisposal" classname="org.gnss.tracking.SosHoldGestureTest" time="0.149" />
+  <testcase name="accessibilityActionWaitsFullProtectionAndRepeatedActionsCannotDuplicate" classname="org.gnss.tracking.SosHoldGestureTest" time="0.084" />
+  <testcase name="actualNewAccessibilityFocusCancelsButAnnouncementsAndSameFocusDoNot" classname="org.gnss.tracking.SosHoldGestureTest" time="1.115" />
+  <testcase name="smallMotionWithinSlopRetainsHoldButLeavingCancels" classname="org.gnss.tracking.SosHoldGestureTest" time="0.12" />
+  <testcase name="completeHoldActivatesExactlyOnceWithProgress" classname="org.gnss.tracking.SosHoldGestureTest" time="0.061" />
+  <testcase name="accessibilityCancelActionAndTouchCancelCannotActivateOrStartAnotherHold" classname="org.gnss.tracking.SosHoldGestureTest" time="0.056" />
+  <testcase name="cancellationPointerChangeAndLifecycleLossNeverActivate" classname="org.gnss.tracking.SosHoldGestureTest" time="0.079" />
+  <testcase name="newGestureDoesNotInheritPreviousTime" classname="org.gnss.tracking.SosHoldGestureTest" time="0.071" />
+  <testcase name="keyboardRequiresContinuousFullHoldAndCanCancelAccessibilityAttempt" classname="org.gnss.tracking.SosHoldGestureTest" time="0.076" />
+  </testsuite>

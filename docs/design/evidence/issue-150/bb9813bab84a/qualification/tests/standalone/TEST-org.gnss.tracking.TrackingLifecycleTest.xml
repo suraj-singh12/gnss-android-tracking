@@ -1,0 +1,19 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.TrackingLifecycleTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:18:58" time="15.719">
+  <testcase name="stopDuringBlockedSessionCommitPreservesAcceptedCallbacksInOriginalSession" classname="org.gnss.tracking.TrackingLifecycleTest" time="3.637" />
+  <testcase name="temporaryInitializationFailureKeepsSourceAndRetriesSessionStorage" classname="org.gnss.tracking.TrackingLifecycleTest" time="1.167" />
+  <testcase name="lockMaintenanceAndNativeRegistrationDoNotWaitForRoomStartup" classname="org.gnss.tracking.TrackingLifecycleTest" time="0.063" />
+  <testcase name="stickyRecreationRestoresResourcesWithoutInventingFix" classname="org.gnss.tracking.TrackingLifecycleTest" time="0.097" />
+  <testcase name="inactiveStickyRestartNeverRegistersGpsOrCreatesNewSession" classname="org.gnss.tracking.TrackingLifecycleTest" time="0.065" />
+  <testcase name="localSyncControlsWhileStoppedStartOnlyDataTransferNeverLocation" classname="org.gnss.tracking.TrackingLifecycleTest" time="3.794" />
+  <testcase name="userTransferLifetimePromotesWithoutLocationAndPausePreservesData" classname="org.gnss.tracking.TrackingLifecycleTest" time="3.508" />
+  <testcase name="targetSdkForegroundPromotionUsesLocationType" classname="org.gnss.tracking.TrackingLifecycleTest" time="0.156" />
+  <testcase name="precisePermissionLossStopsSourceAndReleasesLock" classname="org.gnss.tracking.TrackingLifecycleTest" time="0.09" />
+  <testcase name="asynchronousStartCannotCreateLocationServiceAfterActivityHidden" classname="org.gnss.tracking.TrackingLifecycleTest" time="0.979" />
+  <testcase name="adaptiveConsentSurvivesStickyServiceRecreation" classname="org.gnss.tracking.TrackingLifecycleTest" time="0.102" />
+  <testcase name="adaptivePolicyChangesKeepNativeListenerAndSosLatestIndependent" classname="org.gnss.tracking.TrackingLifecycleTest" time="0.093" />
+  <testcase name="connectivityStorageFailureIsContainedAndDiagnosed" classname="org.gnss.tracking.TrackingLifecycleTest" time="0.09" />
+  <testcase name="pausingHistoryKeepsExistingForegroundLifetimeForSavedSOS" classname="org.gnss.tracking.TrackingLifecycleTest" time="0.662" />
+  <testcase name="knownCollectionLossSurvivesServiceStopAndTemporaryRoomFailure" classname="org.gnss.tracking.TrackingLifecycleTest" time="1.081" />
+  <testcase name="remoteTrackingUsesActualLifecycleAndRejectsBackgroundStart" classname="org.gnss.tracking.TrackingLifecycleTest" time="0.134" />
+  </testsuite>

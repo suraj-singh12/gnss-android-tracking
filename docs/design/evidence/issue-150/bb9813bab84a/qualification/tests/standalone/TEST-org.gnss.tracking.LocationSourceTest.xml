@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.LocationSourceTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:13:50" time="5.391">
+  <testcase name="serviceResourcesRenewBoundedLockAndReleaseOnStopAndFailure" classname="org.gnss.tracking.LocationSourceTest" time="1.716" />
+  <testcase name="trackingServiceOwnsRegistrationAcrossActualActivityDestruction" classname="org.gnss.tracking.LocationSourceTest" time="3.545" />
+  <testcase name="callbackHistoryIncludesIntermediateAndOlderValidObservationsWithoutChangingLive" classname="org.gnss.tracking.LocationSourceTest" time="0.038" />
+  <testcase name="nativeSourceContinuesWithoutActivityAndStopsExplicitly" classname="org.gnss.tracking.LocationSourceTest" time="0.057" />
+  <testcase name="wakeEventsAreBoundedAndDiagnosticsCannotPreventRenewOrRelease" classname="org.gnss.tracking.LocationSourceTest" time="0.034" />
+  </testsuite>

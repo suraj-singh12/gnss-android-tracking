@@ -2,7 +2,7 @@
 
 [PR #153](https://github.com/suraj-singh12/gnss-android-tracking/pull/153) · [Design #150](https://github.com/suraj-singh12/gnss-android-tracking/issues/150) · [Tracking #151](https://github.com/suraj-singh12/gnss-android-tracking/issues/151) · [Setup #152](https://github.com/suraj-singh12/gnss-android-tracking/issues/152) · [CI run 52064108805](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/52064108805)
 
-**448 matched pairs · 5 additional original views · 28 profiles**
+**448 matched pairs · 35 highlights · 3,019 distinct PNGs**
 27 December 2026 · Proposed merge `bb9813bab84a` · Software checks passed · Operator review pending
 
 | Tracking before | Tracking after | Settings before | Settings after |
@@ -18,8 +18,9 @@ The active 360 × 800 example puts **Sync now** within the initial viewport. Com
 | 35 selected comparisons | [Highlights by workflow](highlights/README.md) | [highlights.html](highlights.html) |
 | 448 comparisons | [All workflows](comparison/README.md) | [comparison.html](comparison.html) |
 | Native and emulator PNGs | [Original screenshots](screenshots/README.md) | [Source inventory](screenshots/inventory.tsv) |
+| Software verification | [Qualification record](qualification/README.md) | [Build identity](qualification/apk/verified.json) |
 
-[Download highlights ZIP](https://github.com/suraj-singh12/gnss-android-tracking/archive/d4240abcf540e73adcd614d1f3dc76577454f487.zip)
+[Download highlights ZIP](https://github.com/suraj-singh12/gnss-android-tracking/archive/d4240abcf540e73adcd614d1f3dc76577454f487.zip) · [Download full gallery ZIP](https://github.com/suraj-singh12/gnss-android-tracking/archive/ea828f9d82764b9af10601347ee2e613a33a1807.zip)
 
 Extract the complete ZIP before opening an HTML file. Leave the screenshots beside the gallery. Both the original pixels and the comparison controls work offline. Select either image to enlarge it. Use the profile and screen menus or the arrow keys. GitHub displays HTML as source.
 

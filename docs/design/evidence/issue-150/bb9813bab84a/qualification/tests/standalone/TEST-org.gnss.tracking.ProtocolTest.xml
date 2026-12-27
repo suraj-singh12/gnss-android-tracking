@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.ProtocolTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:16:39" time="0.253">
+  <testcase name="malformedOrMismatchedReceiptNeverAccepted" classname="org.gnss.tracking.ProtocolTest" time="0.118" />
+  <testcase name="localAndRemoteIntervals" classname="org.gnss.tracking.ProtocolTest" time="0.001" />
+  <testcase name="rejectRequestDrift" classname="org.gnss.tracking.ProtocolTest" time="0.004" />
+  <testcase name="invalidConfigDoesNotUndoValidReceipt" classname="org.gnss.tracking.ProtocolTest" time="0.002" />
+  <testcase name="nativeMetadataAndHistoricalBatchFixturesAgree" classname="org.gnss.tracking.ProtocolTest" time="0.015" />
+  <testcase name="nullableFieldsRemainPresentAndSosIsReserved" classname="org.gnss.tracking.ProtocolTest" time="0.002" />
+  <testcase name="allWireFixturesRoundTrip" classname="org.gnss.tracking.ProtocolTest" time="0.108" />
+  <testcase name="retryClassification" classname="org.gnss.tracking.ProtocolTest" time="0.001" />
+  </testsuite>

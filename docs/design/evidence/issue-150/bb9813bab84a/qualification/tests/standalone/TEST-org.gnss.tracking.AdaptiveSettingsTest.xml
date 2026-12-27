@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.AdaptiveSettingsTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:09:50" time="18.013">
+  <testcase name="settingsOptInPersistsAcrossActivityRecreationWithoutStartingGnss" classname="org.gnss.tracking.AdaptiveSettingsTest" time="16.036" />
+  <testcase name="appliedStorageShowsDenseWhileSamplerFallbackOverridesAnEnabledSwitch" classname="org.gnss.tracking.AdaptiveSettingsTest" time="1.976" />
+  </testsuite>

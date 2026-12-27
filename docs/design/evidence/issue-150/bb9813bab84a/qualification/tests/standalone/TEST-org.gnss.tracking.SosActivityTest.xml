@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.SosActivityTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:17:56" time="11.777">
+  <testcase name="centralEngineWorksWhileServiceActiveAndActivityHiddenWithoutNewLocationListener" classname="org.gnss.tracking.SosActivityTest" time="7.678" />
+  <testcase name="protectedAccessibilityAttemptCancelsOnPauseButCommittedActivationSurvivesDestroy" classname="org.gnss.tracking.SosActivityTest" time="1.657" />
+  <testcase name="ordinaryTapCannotActivateAndLongPressSurvivesActivityDestruction" classname="org.gnss.tracking.SosActivityTest" time="1.125" />
+  <testcase name="touchHoldSavesOnceOfflineButEarlyReleaseAndActivityPauseSaveNothing" classname="org.gnss.tracking.SosActivityTest" time="1.317" />
+  </testsuite>

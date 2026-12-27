@@ -1,0 +1,8 @@
+2026-12-27T06:00:24.7401331Z   SOURCE_REVISION: bb9813bab84a4024af4bbe368f1b92e68d0eb220
+2026-12-27T06:00:29.8553460Z bb9813bab84a4024af4bbe368f1b92e68d0eb220
+2026-12-27T06:19:16.3987277Z BUILD SUCCESSFUL in 18m
+2026-12-27T06:19:16.7900821Z Android full suite: {'tests': 380, 'failures': 0, 'errors': 0, 'skipped': 39}
+2026-12-27T06:48:52.0325133Z BUILD SUCCESSFUL in 17m 42s
+2026-12-27T06:48:52.1309895Z Real Android-to-Command: {'tests': '39', 'failures': '0', 'errors': '0', 'skipped': '0'}
+2026-12-27T06:56:26.0339331Z SHA256 digest of uploaded artifact zip is 760d03e4127f164026f184bebbb2b234af46a01c8aa1975497f831bd7455d28c
+2026-12-27T06:56:31.3644357Z SHA256 digest of uploaded artifact zip is babb0699ab104f92d6710a41fa4e5fea78fe2326f85fab2d2b42436285898e31

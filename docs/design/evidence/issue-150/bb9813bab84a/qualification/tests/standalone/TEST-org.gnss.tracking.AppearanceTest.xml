@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.AppearanceTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:10:22" time="23.797">
+  <testcase name="legacyChoiceIsHonouredAndSettingsAppearanceSwitchesWithoutStartingTracking" classname="org.gnss.tracking.AppearanceTest" time="23.749" />
+  <testcase name="systemModeFollowsThePhoneDarkTheme" classname="org.gnss.tracking.AppearanceTest" time="0.048" />
+  </testsuite>

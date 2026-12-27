@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.DiagnosticsExportApi35Test" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:12:31" time="12.244">
+  <testcase name="exportUsesOfflineDocumentPickerWithoutStartingOrStoppingTracking" classname="org.gnss.tracking.DiagnosticsExportApi35Test" time="8.23" />
+  <testcase name="failedDestinationAndCancelledPickerNeverReportAnExportedDocument" classname="org.gnss.tracking.DiagnosticsExportApi35Test" time="1.226" />
+  <testcase name="actualDocumentExportKeepsNativeSourceAndWakeLockRunning" classname="org.gnss.tracking.DiagnosticsExportApi35Test" time="2.787" />
+  </testsuite>

@@ -1,0 +1,10 @@
+{
+ "profile": "day-480x960-1.0",
+ "kind": "Robolectric native View\/Skia render; not a physical-device capture",
+ "captures": [
+  "tracking-reachable",
+  "tracking-permission"
+ ],
+ "findings": [],
+ "geometry_diffs": []
+}

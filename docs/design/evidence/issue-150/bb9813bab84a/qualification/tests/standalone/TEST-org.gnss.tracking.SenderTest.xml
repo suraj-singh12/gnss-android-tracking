@@ -1,0 +1,17 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.SenderTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:17:16" time="0.248">
+  <testcase name="effectiveIntervalChangesRescheduleLiveWithoutWaitingForOldCadence" classname="org.gnss.tracking.SenderTest" time="0.162" />
+  <testcase name="unavailableAndStaleGnssNeverAppearFresh" classname="org.gnss.tracking.SenderTest" time="0.0" />
+  <testcase name="fixAgeUsesElapsedTimeAcrossWallClockEdits" classname="org.gnss.tracking.SenderTest" time="0.002" />
+  <testcase name="currentFirstThenOldestWhileNewReportsInterruptBacklog" classname="org.gnss.tracking.SenderTest" time="0.015" />
+  <testcase name="responseLossRetriesExactDurableIdentity" classname="org.gnss.tracking.SenderTest" time="0.01" />
+  <testcase name="malformedAckKeepsPendingAndPermanentReceiverFailureDoesNotHotLoop" classname="org.gnss.tracking.SenderTest" time="0.006" />
+  <testcase name="reservedSosPrecedesCurrentAndBacklog" classname="org.gnss.tracking.SenderTest" time="0.006" />
+  <testcase name="retryAfterAndRestartedEndpointPauseAreHonored" classname="org.gnss.tracking.SenderTest" time="0.004" />
+  <testcase name="deliveryEvidenceCannotBreakSendingAndHasNoRawIdentity" classname="org.gnss.tracking.SenderTest" time="0.004" />
+  <testcase name="pendingLiveCommitDefersHistoryButNeverSos" classname="org.gnss.tracking.SenderTest" time="0.006" />
+  <testcase name="controlExecutionCanRequestExistingDrainWithoutHoldingSenderLock" classname="org.gnss.tracking.SenderTest" time="0.023" />
+  <testcase name="interruptedRequestBodyIsTransientRatherThanQuarantined" classname="org.gnss.tracking.SenderTest" time="0.0" />
+  <testcase name="staleRecoverySavesCurrentBeforeBacklog" classname="org.gnss.tracking.SenderTest" time="0.005" />
+  <testcase name="lateErrorFromPreviousEndpointDoesNotPauseNewReceiver" classname="org.gnss.tracking.SenderTest" time="0.003" />
+  </testsuite>

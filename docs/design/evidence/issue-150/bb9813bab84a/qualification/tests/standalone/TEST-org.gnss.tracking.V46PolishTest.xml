@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.V46PolishTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:24:31" time="18.154">
+  <testcase name="selectorArtworkKeepsContrastAfterNativeBackgroundTintReset" classname="org.gnss.tracking.V46PolishTest" time="11.107" />
+  <testcase name="savedMetricsDisplayActualRoomCountsAndLongEvidenceRemainsSelectable" classname="org.gnss.tracking.V46PolishTest" time="2.341" />
+  <testcase name="systemSideInsetsKeyboardAndScrollEndKeepProtectedSosAndLastControlsReachable" classname="org.gnss.tracking.V46PolishTest" time="2.934" />
+  <testcase name="filterActionsAreSentenceCasePaddedAndCancelRetainsAppliedSelection" classname="org.gnss.tracking.V46PolishTest" time="1.772" />
+  </testsuite>

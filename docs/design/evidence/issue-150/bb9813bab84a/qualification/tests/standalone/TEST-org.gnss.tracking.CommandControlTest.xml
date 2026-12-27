@@ -1,0 +1,37 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.CommandControlTest" tests="34" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:11:17" time="7.991">
+  <testcase name="alertAuthenticationTargetReplayAndLocalRevocation" classname="org.gnss.tracking.CommandControlTest" time="4.552" />
+  <testcase name="staleEnrollmentReviewCannotReplaceBindingOrWritePrivateKeys" classname="org.gnss.tracking.CommandControlTest" time="0.064" />
+  <testcase name="sosAcknowledgementsForDifferentEventsAreNeverSuperseded" classname="org.gnss.tracking.CommandControlTest" time="0.184" />
+  <testcase name="secureEnrollmentCannotDowngradeViaLegacyAckOrLocalDisable" classname="org.gnss.tracking.CommandControlTest" time="0.135" />
+  <testcase name="invalidSosAcknowledgementPayloadsAreRejectedWithoutRecording" classname="org.gnss.tracking.CommandControlTest" time="0.303" />
+  <testcase name="interruptedAttemptRemainsUnknownAndDoesNotRepeatEffect" classname="org.gnss.tracking.CommandControlTest" time="0.086" />
+  <testcase name="contactFreshnessIsMonotonicAndCannotCrossBindings" classname="org.gnss.tracking.CommandControlTest" time="0.044" />
+  <testcase name="urgentRepeatsBoundedActualExpiryAndAuthenticatedCancel" classname="org.gnss.tracking.CommandControlTest" time="0.065" />
+  <testcase name="sharedAuthenticationVector" classname="org.gnss.tracking.CommandControlTest" time="0.044" />
+  <testcase name="firstContactCannotCaptureAuthorityOrReportingSettings" classname="org.gnss.tracking.CommandControlTest" time="0.076" />
+  <testcase name="failedOutputCancellationRetainsIntentWithoutClaimingCompletedStopOrAck" classname="org.gnss.tracking.CommandControlTest" time="0.116" />
+  <testcase name="receivedWithoutAttemptResumesOnceEvenAfterReceiptCustody" classname="org.gnss.tracking.CommandControlTest" time="0.081" />
+  <testcase name="sosAcknowledgementStepWordingNeverImpliesUnprovenAcknowledgement" classname="org.gnss.tracking.CommandControlTest" time="0.066" />
+  <testcase name="sharedAlertPayloadFixtures" classname="org.gnss.tracking.CommandControlTest" time="0.043" />
+  <testcase name="concurrentLocalStopAndAcknowledgementCannotDowngradeHumanAck" classname="org.gnss.tracking.CommandControlTest" time="0.111" />
+  <testcase name="sosAcknowledgementNoticeAppliesWithoutEffectsAndDedupes" classname="org.gnss.tracking.CommandControlTest" time="0.238" />
+  <testcase name="emptyAuthenticatedPollPersistsHistoryButRestartRequiresFreshContact" classname="org.gnss.tracking.CommandControlTest" time="0.087" />
+  <testcase name="remoteStopFlushesResultBeforeTheSendingLifetimeEnds" classname="org.gnss.tracking.CommandControlTest" time="0.107" />
+  <testcase name="forgedCommandAndResponseReplayHaveZeroEffectsAndSanitizedAudit" classname="org.gnss.tracking.CommandControlTest" time="0.151" />
+  <testcase name="sosAcknowledgementForUnknownEventIsStillRecorded" classname="org.gnss.tracking.CommandControlTest" time="0.113" />
+  <testcase name="normalOneAttemptBlockedLocalAckAndLateExpiry" classname="org.gnss.tracking.CommandControlTest" time="0.09" />
+  <testcase name="authenticatedWrongTargetAndInvalidPayloadAreDenied" classname="org.gnss.tracking.CommandControlTest" time="0.048" />
+  <testcase name="mismatchedLocalCredentialIsAuthenticationFailureWithoutAnExchange" classname="org.gnss.tracking.CommandControlTest" time="0.042" />
+  <testcase name="sharedSosAcknowledgementFixtures" classname="org.gnss.tracking.CommandControlTest" time="0.05" />
+  <testcase name="processRestartNeverRestartsOutputAndDurationIsAuthoritative" classname="org.gnss.tracking.CommandControlTest" time="0.092" />
+  <testcase name="appliedSosAcknowledgementSurvivesHistoryPruning" classname="org.gnss.tracking.CommandControlTest" time="0.247" />
+  <testcase name="skewedWallClockAndSuspendedResponseCannotStartExpiredAlert" classname="org.gnss.tracking.CommandControlTest" time="0.071" />
+  <testcase name="roomFiveToSixMigrationPreservesInstallationAndOriginalRows" classname="org.gnss.tracking.CommandControlTest" time="0.114" />
+  <testcase name="alertLocalButtonPersistsOnceAndStopsDuplicateReplay" classname="org.gnss.tracking.CommandControlTest" time="0.099" />
+  <testcase name="durableDuplicateOrderingExpiryBlockedAndLostCustody" classname="org.gnss.tracking.CommandControlTest" time="0.172" />
+  <testcase name="forgedOrMisaddressedSosAcknowledgementIsNeverShownAsAcknowledged" classname="org.gnss.tracking.CommandControlTest" time="0.106" />
+  <testcase name="stopOnlyIsDurableIdempotentAndStillAllowsExplicitAck" classname="org.gnss.tracking.CommandControlTest" time="0.094" />
+  <testcase name="stopOnlyStorageFailureDoesNotInventAckOrSavedStop" classname="org.gnss.tracking.CommandControlTest" time="0.047" />
+  <testcase name="malformedAlertModeIsDurablyRejectedWithoutOutput" classname="org.gnss.tracking.CommandControlTest" time="0.045" />
+  </testsuite>

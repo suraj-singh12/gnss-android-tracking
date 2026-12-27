@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.LocationFailureTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:13:46" time="3.434">
+  <testcase name="providerEventsAndAcquisitionEventsCannotInventFixOrReviveStoppedSource" classname="org.gnss.tracking.LocationFailureTest" time="1.994" />
+  <testcase name="partialRegistrationFailureCleansBothCallbacksAndWakeLock" classname="org.gnss.tracking.LocationFailureTest" time="0.035" />
+  <testcase name="callbacksWithBadMeasurementTimeAreVisibleAndCannotFakeFreshness" classname="org.gnss.tracking.LocationFailureTest" time="0.031" />
+  <testcase name="diagnosticsFailuresCannotBreakRegistrationCallbacksOrCleanup" classname="org.gnss.tracking.LocationFailureTest" time="0.029" />
+  <testcase name="eventsDistinguishAcceptedRejectedAndProviderCallbacksWithoutCoordinates" classname="org.gnss.tracking.LocationFailureTest" time="0.027" />
+  <testcase name="unavailableSatelliteTelemetryDoesNotDisableRealGpsUpdates" classname="org.gnss.tracking.LocationFailureTest" time="0.025" />
+  <testcase name="nativeGnssEventsIncludeRealSatelliteCountsAndCannotCreateObservation" classname="org.gnss.tracking.LocationFailureTest" time="1.29" />
+  </testsuite>

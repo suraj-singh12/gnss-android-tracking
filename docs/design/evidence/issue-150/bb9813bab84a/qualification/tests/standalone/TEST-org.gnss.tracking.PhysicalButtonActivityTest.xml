@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.PhysicalButtonActivityTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:15:31" time="11.201">
+  <testcase name="diagnosticSuppressesSosOnlyWhileListeningAndRetainsInterruptedEvidence" classname="org.gnss.tracking.PhysicalButtonActivityTest" time="11.201" />
+  </testsuite>

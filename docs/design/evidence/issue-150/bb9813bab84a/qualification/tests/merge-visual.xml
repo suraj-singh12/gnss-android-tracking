@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.VisualRegressionTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-27T06:01:21" time="98.42">
+  <testcase name="everyScreenPassesLayoutAuditAndMatchesApprovedGeometry[day-360x800-1.0]" classname="org.gnss.tracking.VisualRegressionTest" time="29.498" />
+  <testcase name="everyScreenPassesLayoutAuditAndMatchesApprovedGeometry[night-360x800-1.0]" classname="org.gnss.tracking.VisualRegressionTest" time="16.929" />
+  <testcase name="everyScreenPassesLayoutAuditAndMatchesApprovedGeometry[day-360x800-1.5]" classname="org.gnss.tracking.VisualRegressionTest" time="17.616" />
+  <testcase name="everyScreenPassesLayoutAuditAndMatchesApprovedGeometry[night-360x640-1.3]" classname="org.gnss.tracking.VisualRegressionTest" time="11.437" />
+  <testcase name="everyScreenPassesLayoutAuditAndMatchesApprovedGeometry[day-480x960-1.0]" classname="org.gnss.tracking.VisualRegressionTest" time="11.346" />
+  <testcase name="everyScreenPassesLayoutAuditAndMatchesApprovedGeometry[night-800x360-1.0]" classname="org.gnss.tracking.VisualRegressionTest" time="11.588" />
+  </testsuite>

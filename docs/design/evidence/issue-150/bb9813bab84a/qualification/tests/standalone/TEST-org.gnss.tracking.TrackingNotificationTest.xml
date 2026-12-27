@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.TrackingNotificationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:19:15" time="13.662">
+  <testcase name="nativeActionsOpenVisibleSyncAndProtectedStopWithoutStartingGnss" classname="org.gnss.tracking.TrackingNotificationTest" time="11.068" />
+  <testcase name="themeRefreshRetainsAlertIdentityAndHumanAckAction" classname="org.gnss.tracking.TrackingNotificationTest" time="0.075" />
+  <testcase name="emergencyPaletteHasAccessibleContrastWithoutAnAppBarThemeToggle" classname="org.gnss.tracking.TrackingNotificationTest" time="2.519" />
+  </testsuite>

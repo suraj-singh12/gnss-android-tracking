@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.PhysicalButtonJournalTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:15:44" time="7.072">
+  <testcase name="interruptedAndCompletedEmptyRunsAreDistinguished" classname="org.gnss.tracking.PhysicalButtonJournalTest" time="6.536" />
+  <testcase name="evidenceSurvivesNewControllerClearIsBoundedAndExportsMetadata" classname="org.gnss.tracking.PhysicalButtonJournalTest" time="0.53" />
+  </testsuite>

@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.IncidentRecorderTest" tests="25" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:13:42" time="3.919">
+  <testcase name="pendingTransitionsPersistImmediatelyAndExportLongAfterward" classname="org.gnss.tracking.IncidentRecorderTest" time="2.185" />
+  <testcase name="rejectedOrOldCallbackAndSatelliteEventsCannotRecover" classname="org.gnss.tracking.IncidentRecorderTest" time="0.046" />
+  <testcase name="relapseRetainsEvidenceAndRestartsPostWindow" classname="org.gnss.tracking.IncidentRecorderTest" time="0.062" />
+  <testcase name="ageRetentionIsEnforcedOnReopenAndExport" classname="org.gnss.tracking.IncidentRecorderTest" time="0.047" />
+  <testcase name="providerPermissionRegistrationAndLoopFailuresFreezeEvidence" classname="org.gnss.tracking.IncidentRecorderTest" time="0.049" />
+  <testcase name="exportedDeliveryAndNetworkEvidenceExcludeOperationalSecrets" classname="org.gnss.tracking.IncidentRecorderTest" time="0.038" />
+  <testcase name="callbackCountersInExportNeverRegressWithinOneSourceGeneration" classname="org.gnss.tracking.IncidentRecorderTest" time="0.04" />
+  <testcase name="nativeCallbackCannotRecoverWhileProviderIsOff" classname="org.gnss.tracking.IncidentRecorderTest" time="0.033" />
+  <testcase name="independentLocationAndStatusSilenceAreVisibleWithoutRecoveryAction" classname="org.gnss.tracking.IncidentRecorderTest" time="0.034" />
+  <testcase name="corruptAndTornRecordsAreRemovedButCompleteEvidenceSurvives" classname="org.gnss.tracking.IncidentRecorderTest" time="0.051" />
+  <testcase name="multipleIncidentsRotateByCountAndPreserveRecentOnes" classname="org.gnss.tracking.IncidentRecorderTest" time="0.122" />
+  <testcase name="serviceGenerationAndProcessInterruptionAreHonestAndCountersArePerGeneration" classname="org.gnss.tracking.IncidentRecorderTest" time="0.076" />
+  <testcase name="healthyTimelineIsCoarseButPolicyChangesAreImmediate" classname="org.gnss.tracking.IncidentRecorderTest" time="0.057" />
+  <testcase name="stickyEventThenFirstNewGenerationSampleCreatesOnlyOneIncident" classname="org.gnss.tracking.IncidentRecorderTest" time="0.04" />
+  <testcase name="thresholdIsStrictAndPreFaultContextSurvives" classname="org.gnss.tracking.IncidentRecorderTest" time="0.078" />
+  <testcase name="corruptSummaryCannotBlockExportOfPreservedEvents" classname="org.gnss.tracking.IncidentRecorderTest" time="0.103" />
+  <testcase name="postContextFinalizesAndMuchLaterExportRetainsIncident" classname="org.gnss.tracking.IncidentRecorderTest" time="0.062" />
+  <testcase name="staleIncidentStaysActiveAndNeverInventsFreshFix" classname="org.gnss.tracking.IncidentRecorderTest" time="0.292" />
+  <testcase name="eventWritesImmediatelyWithoutWaitingForHeartbeat" classname="org.gnss.tracking.IncidentRecorderTest" time="0.045" />
+  <testcase name="byteBoundsKeepStartSummaryAndPreContextAndReportTruncation" classname="org.gnss.tracking.IncidentRecorderTest" time="0.08" />
+  <testcase name="nativeFreshCallbackRecoversAtItsExactTimestampEvenIfGnssStatusRemainsSilent" classname="org.gnss.tracking.IncidentRecorderTest" time="0.04" />
+  <testcase name="exportedTypedSchemaExcludesSensitiveDataEvenFromCorruptInjectedFields" classname="org.gnss.tracking.IncidentRecorderTest" time="0.058" />
+  <testcase name="ioFailureDoesNotCancelWorkerAndExportFailsExplicitlyRatherThanHanging" classname="org.gnss.tracking.IncidentRecorderTest" time="0.107" />
+  <testcase name="blockedDiagnosticWorkerCannotBlockProducerAndOverflowIsReported" classname="org.gnss.tracking.IncidentRecorderTest" time="0.037" />
+  <testcase name="totalByteBudgetRotatesOldIncidentsBeforeAffectingCurrentEvidence" classname="org.gnss.tracking.IncidentRecorderTest" time="0.127" />
+  </testsuite>

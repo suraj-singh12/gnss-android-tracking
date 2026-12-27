@@ -1,0 +1,15 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="org.gnss.tracking.SosEngineTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-27T05:18:09" time="5.506">
+  <testcase name="duplicateAdaptersCoalesceAcrossReopenAndDeliberateRepeatIsDistinct" classname="org.gnss.tracking.SosEngineTest" time="3.686" />
+  <testcase name="freshAndDisabledLastKnownObservationsRemainTruthful" classname="org.gnss.tracking.SosEngineTest" time="0.081" />
+  <testcase name="storageFailureRollsBackSequenceAndPreservesFailureEvidence" classname="org.gnss.tracking.SosEngineTest" time="0.143" />
+  <testcase name="wrongAckTimeoutAndReopenKeepIdentityUntilMatchingAck" classname="org.gnss.tracking.SosEngineTest" time="0.158" />
+  <testcase name="preemptsHundredsOfReportsWithoutRecoveryCapture" classname="org.gnss.tracking.SosEngineTest" time="0.825" />
+  <testcase name="bypassesOrdinaryBackoffAndFailedSosAllowsTracking" classname="org.gnss.tracking.SosEngineTest" time="0.092" />
+  <testcase name="trackingStopAndConfigCannotDeleteOrRewriteSos" classname="org.gnss.tracking.SosEngineTest" time="0.062" />
+  <testcase name="concurrentEnginesShareTransactionalDebounce" classname="org.gnss.tracking.SosEngineTest" time="0.098" />
+  <testcase name="offlineCreationHasOneDurableIdentityAndNoInventedFix" classname="org.gnss.tracking.SosEngineTest" time="0.068" />
+  <testcase name="staleLastKnownFixRetainsTimeAgeAndUnavailableHealth" classname="org.gnss.tracking.SosEngineTest" time="0.052" />
+  <testcase name="unknownHealthDoesNotFabricateOfflineEvidence" classname="org.gnss.tracking.SosEngineTest" time="0.089" />
+  <testcase name="privacySafeExportIncludesAutomaticEvidenceAndConservativeVerdicts" classname="org.gnss.tracking.SosEngineTest" time="0.15" />
+  </testsuite>
