@@ -118,3 +118,12 @@ Include foreseeable documentation changes in the original PR. After integration 
 **At each meaningful milestone**, update the owning record. Date the outcome, link evidence and record the decision, rationale, remaining risk and next action. Preserve prior entries. Keep credentials and private data out of Git. Separate proposals from owner approvals, and planned, in progress, blocked and completed work. Track implementation, merge, release, deployment or installation and independent verification separately. Distinguish production from development and software checks from hardware or field acceptance.
 
 **Before handoff**, record results, skipped checks, limitations, dependencies, responsible person and the exact next action with its acceptance criterion. The next agent must be able to resume from this repository alone. **A task is not complete until its relevant project records are current.**
+
+## Permanent milestone evidence
+
+Before closing, handing off or reporting any milestone as complete, preserve its authentic evidence in GitHub. Follow the [operating procedure](docs/SOP.md). A local workspace, a chat attachment or expiring CI artifacts alone cannot satisfy this requirement.
+
+- Keep large media on a separate `evidence/issue-<number>-<description>` branch. Preserve the original screenshots, before-and-after comparisons, available recordings, test reports, CI failures and retries, build provenance and SHA-256 manifest. Identify simulations, intermediate builds, missing evidence and unverified claims explicitly.
+- Use an immutable commit link and a revision-specific path. Add new snapshots without replacing earlier files or rewriting history. Link the archive from the issue, PR, live tracker, handoff and affected documentation. Record the exact source head, tested merge, tree, run and attempt.
+- Review all files for sensitive data before uploading. Never publish credentials, private field data, sensitive logs or debug-signed binaries. Retain restricted artifacts only in an authorized private destination. If unavailable, preserve safe metadata and checksums, and report the gap.
+- Verify the published snapshot from a clean, isolated read-only checkout or archive export. Check hashes, links, original media, offline galleries and qualification records. The single-workspace rule allows this disposable verification copy. Record the outcome and any remaining owner action before closeout. Preservation never grants acceptance or permission to merge or release.

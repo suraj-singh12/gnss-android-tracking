@@ -1,5 +1,13 @@
 # GNSS Android Tracking — Project Handoff
 
+## Android archive handoff · 27 December 2026
+
+[PR #153](https://github.com/suraj-singh12/gnss-android-tracking/pull/153) remains a draft against `dev`. Its head is `29e0b76209a311d5b15dd057cb813b08dac37052`. The proposed merge `bb9813bab84a4024af4bbe368f1b92e68d0eb220` passed [qualification on retry](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/52064108805/attempts/2). Keep the [failure and retry record](https://github.com/suraj-singh12/gnss-android-tracking/tree/68efc9271d400c80b88cdf9bbb3c40b2789335df/docs/design/evidence/issue-150/bb9813bab84a/qualification) with the build. The Night assertion has no confirmed root cause.
+
+The owner should start with [35 highlights](https://github.com/suraj-singh12/gnss-android-tracking/tree/68efc9271d400c80b88cdf9bbb3c40b2789335df/docs/design/evidence/issue-150/bb9813bab84a/highlights), then inspect the [full comparison](https://github.com/suraj-singh12/gnss-android-tracking/tree/68efc9271d400c80b88cdf9bbb3c40b2789335df/docs/design/evidence/issue-150/bb9813bab84a/comparison) and record a decision against that revision. The [archive guide](https://github.com/suraj-singh12/gnss-android-tracking/tree/68efc9271d400c80b88cdf9bbb3c40b2789335df/docs/design/evidence/issue-150/bb9813bab84a) explains offline access and recovery of the standalone originals. No device recording or failed CI screenshot was recoverable. There is no authorized private APK mirror. A test certificate cannot update a field installation. Follow [device acceptance](../android/DEVICE-ACCEPTANCE.md) separately.
+
+The documentation branch for [#144](https://github.com/suraj-singh12/gnss-android-tracking/issues/144) carries the new evidence policy. Integrate only through the ordinary reviewed and qualified flow with owner approval. Keep earlier evidence and the PR head intact. Recheck the [live tracker](PROJECT_STATE.md) before resuming.
+
 ## Resume here · 24 December 2026
 
 [v2.1.0](https://github.com/suraj-singh12/gnss-android-tracking/releases/tag/v2.1.0) was published as a pre-release at `691c00ca`. Start with the [live tracker](PROJECT_STATE.md) for software evidence and remaining acceptance. Preserve the operator-approved design.
