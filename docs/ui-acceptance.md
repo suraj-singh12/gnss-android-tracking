@@ -2193,3 +2193,15 @@ synthetic parties, recordings and offline map fixtures. The PR links the evidenc
    Close and relaunch, reopen in Activity and acknowledge explicitly. Check the
    separate Command receipt. Repeat with notifications enabled and check audio,
    vibration, TalkBack, keyboard focus, Back and the system export picker.
+
+## Android field review · 27 December 2026 · #150, #151, #152
+
+The owner requested a single autonomous Android implementation and qualification, with visual approval before integration. The reference for this candidate is the [field design decision](design-system.md#android-field-ui-under-review--27-december-2026). Baseline hashes record the engineering review. Operator approval remains open.
+
+**Observed on dev** · `be57d9fb629afc2aaf479830c3d1ae4cde30cae2` matched the tree in [PR #149 emulator CI](https://github.com/suraj-singh12/gnss-android-tracking/actions/runs/51629352614) at `e8168065`. A fresh native graphics run captured 245 Activity and dialog views plus 16 notification content views. At 360 × 800 the active fixture put Sync below the viewport. The storage error fixture looked like normal tracking above the fold. Settings at 150% split the address across a narrow column.
+
+**Intended baseline differences** · All six profiles change through the shared typography, colour and dock. One Position group replaces four separate shapes. Collection state replaces the duplicate title and errors precede the action. The Command row leads directly to saved delivery controls. The raised time moves into the saved SOS step. Setup fits in one labelled form. Settings, health rows, filters, tools and dialogs use the same control sizes and quieter status text. Additional cases cover denied precise location and a reachable Command with an outstanding Room record. Scroll-end captures follow actual overflow. API 35 native graphics, a test sender state and fixed Room data do not establish radio or sensor performance.
+
+**Review corrections** · The first pass measured a 42dp Fix control. Shared buttons now enforce a 48dp minimum. The contrast regression exposed a light disabled fill in Night. Night now has its own disabled surface. The shorter footer let the compact readiness test start at zero scroll. The test explicitly scrolls before requesting visibility and still requires nonzero scroll and uninterrupted Android accessibility and keyboard focus. No audit exception or threshold changed.
+
+**Repeat** · Follow [Android visual QA](../android/UI-DEVELOPMENT.md) and run the full Android gate and [real bridge](../test-tools/integration/README.md). Check the linked PR on [#150](https://github.com/suraj-singh12/gnss-android-tracking/issues/150) for exact checks and APK identity. Reproduce a baseline from `be57d9fb` in the same checkout only with a clean tree. Use separate `GNSS_SCREENSHOT_DIR` values. Keep the secure Command access window protected. Test the trusted upgrade, OEM background policy, TalkBack, IME, hardware keys, outdoor GNSS and offline LAN on handsets via [device acceptance](../android/DEVICE-ACCEPTANCE.md).
